@@ -1,0 +1,2210 @@
+const SURAHS = [
+  [1,"الفاتحة","Al-Fatihah",7],[2,"البقرة","Al-Baqarah",286],[3,"آل عمران","Ali 'Imran",200],
+  [4,"النساء","An-Nisa",176],[5,"المائدة","Al-Ma'idah",120],[6,"الأنعام","Al-An'am",165],
+  [7,"الأعراف","Al-A'raf",206],[8,"الأنفال","Al-Anfal",75],[9,"التوبة","At-Tawbah",129],
+  [10,"يونس","Yunus",109],[11,"هود","Hud",123],[12,"يوسف","Yusuf",111],
+  [13,"الرعد","Ar-Ra'd",43],[14,"إبراهيم","Ibrahim",52],[15,"الحجر","Al-Hijr",99],
+  [16,"النحل","An-Nahl",128],[17,"الإسراء","Al-Isra",111],[18,"الكهف","Al-Kahf",110],
+  [19,"مريم","Maryam",98],[20,"طه","Taha",135],[21,"الأنبياء","Al-Anbiya",112],
+  [22,"الحج","Al-Hajj",78],[23,"المؤمنون","Al-Mu'minun",118],[24,"النور","An-Nur",64],
+  [25,"الفرقان","Al-Furqan",77],[26,"الشعراء","Ash-Shu'ara",227],[27,"النمل","An-Naml",93],
+  [28,"القصص","Al-Qasas",88],[29,"العنكبوت","Al-'Ankabut",69],[30,"الروم","Ar-Rum",60],
+  [31,"لقمان","Luqman",34],[32,"السجدة","As-Sajdah",30],[33,"الأحزاب","Al-Ahzab",73],
+  [34,"سبأ","Saba",54],[35,"فاطر","Fatir",45],[36,"يس","Ya-Sin",83],
+  [37,"الصافات","As-Saffat",182],[38,"ص","Sad",88],[39,"الزمر","Az-Zumar",75],
+  [40,"غافر","Ghafir",85],[41,"فصلت","Fussilat",54],[42,"الشورى","Ash-Shuraa",53],
+  [43,"الزخرف","Az-Zukhruf",89],[44,"الدخان","Ad-Dukhan",59],[45,"الجاثية","Al-Jathiyah",37],
+  [46,"الأحقاف","Al-Ahqaf",35],[47,"محمد","Muhammad",38],[48,"الفتح","Al-Fath",29],
+  [49,"الحجرات","Al-Hujurat",18],[50,"ق","Qaf",45],[51,"الذاريات","Adh-Dhariyat",60],
+  [52,"الطور","At-Tur",49],[53,"النجم","An-Najm",62],[54,"القمر","Al-Qamar",55],
+  [55,"الرحمن","Ar-Rahman",78],[56,"الواقعة","Al-Waqi'ah",96],[57,"الحديد","Al-Hadid",29],
+  [58,"المجادلة","Al-Mujadila",22],[59,"الحشر","Al-Hashr",24],[60,"الممتحنة","Al-Mumtahanah",13],
+  [61,"الصف","As-Saf",14],[62,"الجمعة","Al-Jumu'ah",11],[63,"المنافقون","Al-Munafiqun",11],
+  [64,"التغابن","At-Taghabun",18],[65,"الطلاق","At-Talaq",12],[66,"التحريم","At-Tahrim",12],
+  [67,"الملك","Al-Mulk",30],[68,"القلم","Al-Qalam",52],[69,"الحاقة","Al-Haqqah",52],
+  [70,"المعارج","Al-Ma'arij",44],[71,"نوح","Nuh",28],[72,"الجن","Al-Jinn",28],
+  [73,"المزمل","Al-Muzzammil",20],[74,"المدثر","Al-Muddaththir",56],[75,"القيامة","Al-Qiyamah",40],
+  [76,"الإنسان","Al-Insan",31],[77,"المرسلات","Al-Mursalat",50],[78,"النبأ","An-Naba",40],
+  [79,"النازعات","An-Nazi'at",46],[80,"عبس","'Abasa",42],[81,"التكوير","At-Takwir",29],
+  [82,"الانفطار","Al-Infitar",19],[83,"المطففين","Al-Mutaffifin",36],[84,"الانشقاق","Al-Inshiqaq",25],
+  [85,"البروج","Al-Buruj",22],[86,"الطارق","At-Tariq",17],[87,"الأعلى","Al-A'la",19],
+  [88,"الغاشية","Al-Ghashiyah",26],[89,"الفجر","Al-Fajr",30],[90,"البلد","Al-Balad",20],
+  [91,"الشمس","Ash-Shams",15],[92,"الليل","Al-Layl",21],[93,"الضحى","Ad-Duhaa",11],
+  [94,"الشرح","Ash-Sharh",8],[95,"التين","At-Tin",8],[96,"العلق","Al-'Alaq",19],
+  [97,"القدر","Al-Qadr",5],[98,"البينة","Al-Bayyinah",8],[99,"الزلزلة","Az-Zalzalah",8],
+  [100,"العاديات","Al-'Adiyat",11],[101,"القارعة","Al-Qari'ah",11],[102,"التكاثر","At-Takathur",8],
+  [103,"العصر","Al-'Asr",3],[104,"الهمزة","Al-Humazah",9],[105,"الفيل","Al-Fil",5],
+  [106,"قريش","Quraysh",4],[107,"الماعون","Al-Ma'un",7],[108,"الكوثر","Al-Kawthar",3],
+  [109,"الكافرون","Al-Kafirun",6],[110,"النصر","An-Nasr",3],[111,"المسد","Al-Masad",5],
+  [112,"الإخلاص","Al-Ikhlas",4],[113,"الفلق","Al-Falaq",5],[114,"الناس","An-Nas",6]
+];
+const padSurah = (n, len = 3) => (len > 0 ? String(n).padStart(len, "0") : String(n));
+function normalizeAr(str) {
+  return str
+    .replace(/[\\u064B-\\u065F\\u0670]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي");
+}
+
+const AUTOPLAY_CACHE_NAME = "listen2quran-autoplay-v1";
+
+class QuranAudioEngine {
+  constructor() {
+    this.audio = new Audio();
+    this.audio.preload = "metadata";
+    this.abAudio = new Audio();
+    this.abAudio.preload = "metadata";
+    this.abMode = "restored";
+    this.abUrls = { restored: "", original: "" };
+    this.abActive = false;
+    this.activeBlobUrl = null;
+  }
+
+  async resolveCachedUrl(url) {
+    try {
+      if (typeof caches === "undefined") return null;
+      const cache = await caches.open(AUTOPLAY_CACHE_NAME);
+      const hit = await cache.match(url);
+      if (!hit) return null;
+      const blob = await hit.blob();
+      if (this.activeBlobUrl) {
+        try { URL.revokeObjectURL(this.activeBlobUrl); } catch (_) {}
+      }
+      this.activeBlobUrl = URL.createObjectURL(blob);
+      return this.activeBlobUrl;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async warmCache(url) {
+    try {
+      if (typeof caches === "undefined" || !url) return;
+      const cache = await caches.open(AUTOPLAY_CACHE_NAME);
+      if (await cache.match(url)) return;
+      const keys = await cache.keys();
+      await Promise.all(keys.map((k) => cache.delete(k)));
+      const res = await fetch(url, { mode: "cors" });
+      if (res.ok) await cache.put(url, res);
+    } catch (_) {}
+  }
+
+  async playTrack(url, startAt = 0, opts = {}) {
+    this.stopAB();
+    const cachedBlob = opts.useCache ? await this.resolveCachedUrl(url) : null;
+    const targetSrc = cachedBlob || url;
+
+    if (this.audio.src !== targetSrc) this.audio.src = targetSrc;
+    if (startAt > 0) {
+      const seekOnce = () => {
+        if (this.audio.duration && startAt < this.audio.duration - 2) this.audio.currentTime = startAt;
+        this.audio.removeEventListener("loadedmetadata", seekOnce);
+      };
+      if (this.audio.readyState >= 1) seekOnce();
+      else this.audio.addEventListener("loadedmetadata", seekOnce);
+    }
+    const result = await this.audio.play();
+    if (opts.cacheAfterPlay && !cachedBlob) this.warmCache(url);
+    return result;
+  }
+
+  togglePlay() {
+    if (this.audio.paused) {
+      this.stopAB();
+      return this.audio.play();
+    }
+    this.audio.pause();
+    return Promise.resolve();
+  }
+
+  seek(sec) { if (Number.isFinite(sec)) this.audio.currentTime = sec; }
+
+  loadAB(restoredUrl, originalUrl) {
+    this.stopAB();
+    this.abUrls = { restored: restoredUrl || "", original: originalUrl || "" };
+    this.abMode = "restored";
+    if (this.abUrls.restored) {
+      this.abAudio.src = this.abUrls.restored;
+      this.abAudio.load();
+    }
+  }
+
+  async toggleABPlay() {
+    this.audio.pause();
+    const url = this.abUrls[this.abMode];
+    if (!url) return false;
+    if (this.abAudio.src !== url) this.abAudio.src = url;
+    if (this.abAudio.paused) {
+      this.abActive = true;
+      await this.abAudio.play();
+      return true;
+    }
+    this.abAudio.pause();
+    return false;
+  }
+
+  async switchABMode(mode) {
+    if (!this.abUrls[mode]) return false;
+    const wasPlaying = !this.abAudio.paused;
+    const currentT = this.abAudio.currentTime || 0;
+    this.abMode = mode;
+
+    if (this.abAudio.src !== this.abUrls[mode]) {
+      this.abAudio.src = this.abUrls[mode];
+      this.abAudio.load();
+      await new Promise((resolve) => {
+        const timer = setTimeout(done, 5000);
+        function done() {
+          clearTimeout(timer);
+          resolve();
+        }
+        if (this.abAudio.readyState >= 1) done();
+        else {
+          this.abAudio.addEventListener("loadedmetadata", done, { once: true });
+          this.abAudio.addEventListener("error", done, { once: true });
+        }
+      });
+      if (currentT > 0 && Number.isFinite(this.abAudio.duration) && currentT < this.abAudio.duration - 0.5) {
+        this.abAudio.currentTime = currentT;
+      }
+    }
+    if (wasPlaying) {
+      this.audio.pause();
+      await this.abAudio.play();
+    }
+    return true;
+  }
+
+  stopAB() {
+    this.abActive = false;
+    this.abAudio.pause();
+  }
+}
+
+function formatTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = Math.floor(sec % 60);
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+
+const CANONICAL_API_BASE = "https://listen2quraan.pages.dev";
+const SOURCE_DATASET_URL = "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text";
+const SVG_PLAY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+const SVG_PAUSE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+const SVG_DL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+const SVG_BM = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
+const SVG_BM_FILL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
+const SVG_LAMP_ON = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#e6be6a" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14" fill="#e6be6a" fill-opacity="0.28"/><path d="M12 2v1M4.22 4.22l.7.7M19.08 4.92l.7-.7M2 10h1M21 10h1"/></svg>';
+const SVG_LAMP_OFF = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>';
+const SVG_SPINNER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
+
+const FALLBACK_CATALOG = {
+  "version": "1.2",
+  "updated": "2026-12-05",
+  "pipeline": "SAWT V6.2 Pro",
+  "base_url": "https://listen2quraan.pages.dev",
+  "source_dataset": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text",
+  "default_reciter_id": "yasser-al-dosari-murattal-hafs",
+  "default_surah": 76,
+  "reciters": [
+    {
+      "id": "yasser-al-dosari-murattal-hafs",
+      "slug": "yasser-al-dosari",
+      "name_en": "Yasser Al-Dosari",
+      "name_ar": "ياسر الدوسري",
+      "country_en": "Saudi Arabia",
+      "country_ar": "السعودية",
+      "rewayah": "Hafs",
+      "rewayah_ar": "حفص عن عاصم",
+      "style": "Murattal",
+      "theme": "emerald",
+      "recommended": true,
+      "is_default": true,
+      "sample_rate_hz": 48000,
+      "channels": 1,
+      "master_format": "flac",
+      "stream_format": "flac",
+      "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Yasser_Ad_Dussary_Murattal",
+      "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Yasser_Ad_Dussary_Murattal",
+      "stream_base_url": "",
+      "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Yasser_Ad_Dussary_Murattal",
+      "original_base_url": "https://download.quranicaudio.com/quran/yasser_ad-dussary",
+      "original_pad": 3,
+      "original_source_name": "Quran.com",
+      "original_source_page": "https://quran.com/reciters/97",
+      "download_all_zip_url": "",
+      "available_surahs": [
+        1,
+        13,
+        14,
+        15,
+        19,
+        25,
+        29,
+        30,
+        31,
+        32,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114
+      ]
+    },
+    {
+      "id": "husary-murattal-hafs",
+      "slug": "husary",
+      "name_en": "Mahmoud Khalil Al-Husary",
+      "name_ar": "محمود خليل الحصري",
+      "country_en": "Egypt",
+      "country_ar": "مصر",
+      "rewayah": "Hafs",
+      "rewayah_ar": "حفص عن عاصم",
+      "style": "Murattal",
+      "theme": "indigo",
+      "recommended": true,
+      "is_default": false,
+      "sample_rate_hz": 48000,
+      "channels": 1,
+      "master_format": "flac",
+      "stream_format": "flac",
+      "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mahmoud_Khalil_Al-Husary_Murattal",
+      "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mahmoud_Khalil_Al-Husary_Murattal",
+      "stream_base_url": "",
+      "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Mahmoud_Khalil_Al-Husary_Murattal",
+      "original_base_url": "https://download.quranicaudio.com/qdc/khalil_al_husary/murattal",
+      "original_pad": 0,
+      "original_source_name": "Quran.com",
+      "original_source_page": "https://quran.com/reciters/6",
+      "download_all_zip_url": "",
+      "available_surahs": [
+        1,
+        32,
+        44,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114
+      ]
+    },
+    {
+      "id": "minshawi-murattal-hafs",
+      "slug": "minshawi",
+      "name_en": "Mohamed Siddiq al-Minshawi",
+      "name_ar": "محمد صديق المنشاوي",
+      "country_en": "Egypt",
+      "country_ar": "مصر",
+      "rewayah": "Hafs",
+      "rewayah_ar": "حفص عن عاصم",
+      "style": "Murattal",
+      "theme": "slate",
+      "recommended": false,
+      "is_default": false,
+      "sample_rate_hz": 48000,
+      "channels": 1,
+      "master_format": "flac",
+      "stream_format": "flac",
+      "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohamed_Siddiq_al-Minshawi_Murattal",
+      "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohamed_Siddiq_al-Minshawi_Murattal",
+      "stream_base_url": "",
+      "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Mohamed_Siddiq_al-Minshawi_Murattal",
+      "original_base_url": "https://download.quranicaudio.com/qdc/siddiq_minshawi/murattal",
+      "original_pad": 0,
+      "original_source_name": "Quran.com",
+      "original_source_page": "https://quran.com/reciters/9",
+      "download_all_zip_url": "",
+      "available_surahs": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114
+      ]
+    },
+    {
+      "id": "abdul-basit-murattal-hafs",
+      "slug": "abdul-basit",
+      "name_en": "Abdul Basit Abdul Samad",
+      "name_ar": "عبد الباسط عبد الصمد",
+      "country_en": "Egypt",
+      "country_ar": "مصر",
+      "rewayah": "Hafs",
+      "rewayah_ar": "حفص عن عاصم",
+      "style": "Murattal",
+      "theme": "emerald",
+      "recommended": false,
+      "is_default": false,
+      "sample_rate_hz": 48000,
+      "channels": 1,
+      "master_format": "flac",
+      "stream_format": "flac",
+      "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/AbdulBaset_AbdulSamad_Murattal",
+      "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/AbdulBaset_AbdulSamad_Murattal",
+      "stream_base_url": "",
+      "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/AbdulBaset_AbdulSamad_Murattal",
+      "original_base_url": "https://download.quranicaudio.com/qdc/abdul_baset/murattal",
+      "original_pad": 0,
+      "original_source_name": "Quran.com",
+      "original_source_page": "https://quran.com/reciters/2",
+      "download_all_zip_url": "",
+      "available_surahs": [
+        1,
+        31,
+        32,
+        44,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114
+      ]
+    },
+    {
+      "id": "hatem-farid-murattal-hafs",
+      "slug": "hatem-farid",
+      "name_en": "Hatem Farid Alwaer",
+      "name_ar": "حاتم فريد الواعر",
+      "country_en": "Egypt",
+      "country_ar": "مصر",
+      "rewayah": "Hafs",
+      "rewayah_ar": "حفص عن عاصم",
+      "style": "Murattal",
+      "theme": "amber",
+      "recommended": false,
+      "is_default": false,
+      "sample_rate_hz": 48000,
+      "channels": 1,
+      "master_format": "flac",
+      "stream_format": "flac",
+      "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Hatem_Fareed_Alwaer_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Hatem_Fareed_Alwaer_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "stream_base_url": "",
+      "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Hatem_Fareed_Alwaer_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "original_base_url": "https://cdn.mp3quran.net/audio/hatem-waer/r1",
+      "original_pad": 3,
+      "original_source_name": "MP3Quran.net",
+      "original_source_page": "https://mp3quran.net",
+      "download_all_zip_url": "",
+      "available_surahs": [
+        1,
+        13,
+        14,
+        15,
+        19,
+        23,
+        25,
+        29,
+        30,
+        31,
+        32,
+        34,
+        35,
+        36,
+        37,
+        38,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114
+      ]
+    },
+    {
+      "id": "ahmad-al-ajmy-murattal-hafs",
+      "slug": "ahmad-al-ajmy",
+      "name_en": "Ahmad Al-Ajmy",
+      "name_ar": "أحمد العجمي",
+      "country_en": "Saudi Arabia",
+      "country_ar": "السعودية",
+      "rewayah": "Hafs",
+      "rewayah_ar": "حفص عن عاصم",
+      "style": "Murattal",
+      "theme": "indigo",
+      "recommended": false,
+      "is_default": false,
+      "sample_rate_hz": 48000,
+      "channels": 1,
+      "master_format": "flac",
+      "stream_format": "flac",
+      "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Ahmad_Al-Ajmy_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Ahmad_Al-Ajmy_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "stream_base_url": "",
+      "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Ahmad_Al-Ajmy_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "original_base_url": "https://download.quranicaudio.com/quran/ahmed_ibn_3ali_al-3ajamy",
+      "original_pad": 3,
+      "original_source_name": "Quran.com",
+      "original_source_page": "https://quran.com/reciters/5",
+      "download_all_zip_url": "",
+      "available_surahs": [
+        1,
+        14,
+        15,
+        31,
+        32,
+        35,
+        36,
+        41,
+        42,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114
+      ]
+    },
+    {
+      "id": "islam-sobhi-murattal-hafs",
+      "slug": "islam-sobhi",
+      "name_en": "Islam Sobhi",
+      "name_ar": "إسلام صبحي",
+      "country_en": "Egypt",
+      "country_ar": "مصر",
+      "rewayah": "Hafs",
+      "rewayah_ar": "حفص عن عاصم",
+      "style": "Murattal",
+      "theme": "slate",
+      "recommended": false,
+      "is_default": false,
+      "sample_rate_hz": 48000,
+      "channels": 1,
+      "master_format": "flac",
+      "stream_format": "flac",
+      "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "stream_base_url": "",
+      "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      "original_base_url": "https://server14.mp3quran.net/islam/Rewayat-Hafs-A-n-Assem",
+      "original_pad": 3,
+      "original_source_name": "MP3Quran.net",
+      "original_source_page": "https://mp3quran.net",
+      "download_all_zip_url": "",
+      "available_surahs": [
+        1,
+        62,
+        73,
+        75,
+        78,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114
+      ]
+    }
+  ]
+};
+
+const I18N = {
+  en: {
+    brand: "Listen2Quran",
+    navReciters: "Reciters",
+    navCompare: "Before & After",
+    navApi: "API",
+    dirTitle: "Listen to the Great Quran",
+    heroBadge: "Restored Audio Recordings · Zero Background Noise",
+    dirSub: "Unlike standard audio files shared online, these recordings are cleaned from microphone hiss, hum, and background noise—so you hear the reciter's voice clearly and comfortably.",
+    heroCompareBtn: "Hear the Difference",
+    searchReciters: "Search reciters...",
+    continueListening: "Continue",
+    resume: "Resume",
+    recommended: "Recommended",
+    surahsCount: "Surahs",
+    featureTitle: "Hear the difference yourself",
+    featureDesc: "Switch between the original recording and the cleaned audio file at the exact same second, or connect your app via our free API.",
+    compareBtn: "Before & After",
+    apiBtn: "Open API",
+    backReciters: "← All Reciters",
+    playFirst: "Play Surah",
+    downloadAll: "Download All",
+    filterSurahs: "Filter surahs by name or number...",
+    filterAll: "All",
+    filterSaved: "Saved",
+    viewGrid: "Grid",
+    viewList: "List",
+    ayahs: "Ayahs",
+    noResults: "No matching results.",
+    selectSurah: "Select a surah to play",
+    compareTitle: "Before & After",
+    compareDesc: "Switch between the cleaned audio file and the original recording at the exact same second.",
+    restored: "Denoised",
+    original: "Original",
+    playSample: "Play",
+    pauseSample: "Pause",
+    loadingSample: "Loading...",
+    downloadSurah: "Download Denoised",
+    statusReadyDenoised: "Ready · Denoised 48 kHz",
+    statusPlayingDenoised: "Playing · Denoised 48 kHz",
+    statusPausedDenoised: "Paused · Denoised 48 kHz",
+    statusReadyOrig: "Ready · Original",
+    statusPlayingOrig: "Playing · Original",
+    statusPausedOrig: "Paused · Original",
+    apiTitle: "Developer API",
+    apiDesc: "Free, keyless REST & direct audio endpoints — works dynamically for every reciter.",
+    footerSawt: "Restored with SAWT V6.2 Pro · 48 kHz Audio Restoration",
+    footerUpdated: "Last updated",
+    copy: "Copy",
+    copied: "Copied",
+    linkCopied: "Link copied",
+    fileSaved: "Downloaded",
+    audioError: "Could not load audio.",
+  },
+  ar: {
+    brand: "استمع للقرآن",
+    navReciters: "القراء",
+    navCompare: "قبل وبعد",
+    navApi: "واجهة API",
+    dirTitle: "استمع إلى القرآن العظيم",
+    heroBadge: "تسجيلات صوتية مُنقّاة · بلا ضوضاء خلفية",
+    dirSub: "بخلاف التسجيلات المنتشرة على الإنترنت، نُقّيت هذه الملفات الصوتية من ضوضاء التسجيل والتشويش الخلفي، لتسمع صوت القارئ بوضوحٍ تام وراحة للأذن.",
+    heroCompareBtn: "اسمع الفرق",
+    searchReciters: "ابحث عن قارئ...",
+    continueListening: "أكمل من حيث توقفت",
+    resume: "متابعة",
+    recommended: "مُختار",
+    surahsCount: "سورة",
+    featureTitle: "اسمع الفرق بنفسك",
+    featureDesc: "بدّل في اللحظة نفسها بين التسجيل الأصلي والملف الصوتي المُنقّى، أو اربط تطبيقك بواجهة API المجانية.",
+    compareBtn: "قبل وبعد",
+    apiBtn: "واجهة المطورين",
+    backReciters: "← كل القراء",
+    playFirst: "تشغيل التلاوة",
+    downloadAll: "تحميل السور",
+    filterSurahs: "ابحث باسم السورة أو رقمها...",
+    filterAll: "الكل",
+    filterSaved: "المحفوظة",
+    viewGrid: "شبكة",
+    viewList: "قائمة",
+    ayahs: "آية",
+    noResults: "لم نعثر على نتائج مطابقة.",
+    selectSurah: "اختر سورة للاستماع",
+    compareTitle: "قبل وبعد",
+    compareDesc: "بدّل فوراً بين الملف الصوتي المُنقّى والتسجيل الأصلي عند نفس الثانية لتسمع الفرق بوضوح.",
+    restored: "الصوت المُنقّى",
+    original: "التسجيل الأصلي",
+    playSample: "تشغيل",
+    pauseSample: "إيقاف",
+    loadingSample: "جارٍ التحميل...",
+    downloadSurah: "تحميل الصوت المُنقّى",
+    statusReadyDenoised: "جاهز · صوت مُنقّى 48 kHz",
+    statusPlayingDenoised: "قيد التشغيل · صوت مُنقّى 48 kHz",
+    statusPausedDenoised: "متوقف مؤقتاً · صوت مُنقّى 48 kHz",
+    statusReadyOrig: "جاهز · التسجيل الأصلي",
+    statusPlayingOrig: "قيد التشغيل · التسجيل الأصلي",
+    statusPausedOrig: "متوقف مؤقتاً · التسجيل الأصلي",
+    apiTitle: "واجهة المطورين (API)",
+    apiDesc: "واجهة مجانية ومباشرة بدون مفتاح API، تعمل تلقائياً مع جميع القراء والسور.",
+    footerSawt: "مُعالَج بنموذج SAWT V6.2 Pro · تنقية صوتية 48 kHz",
+    footerUpdated: "آخر تحديث",
+    copy: "نسخ",
+    copied: "تم النسخ",
+    linkCopied: "تم نسخ الرابط",
+    fileSaved: "تم حفظ الملف",
+    audioError: "تعذّر تشغيل الصوت حالياً، حاول مرة أخرى.",
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+const player = new QuranAudioEngine();
+
+const state = {
+  catalog: null,
+  lang: localStorage.getItem("l2q_lang") || "en",
+  theme: localStorage.getItem("l2q_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+  view: "home",
+  viewedReciter: null,
+  playingReciter: null,
+  currentSurah: null,
+  loop: false,
+  surahFilter: "all",
+  viewMode: "grid",
+  bookmarks: JSON.parse(localStorage.getItem("l2q_bookmarks") || "[]"),
+  compareReciterId: null,
+  compareSurah: 76,
+  abLoading: false,
+  apiReciterId: null,
+  apiCodeLang: "js",
+  apiEndpoint: "surah",
+};
+
+function t(k) { return (I18N[state.lang] || I18N.en)[k] || k; }
+
+let toastTimer;
+function showToast(msg) {
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("is-show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("is-show"), 2000);
+}
+
+function getAvailableSurahs(rec) {
+  if (rec && Array.isArray(rec.available_surahs) && rec.available_surahs.length) return rec.available_surahs;
+  return Array.from({ length: 114 }, (_, i) => i + 1);
+}
+function getReciterById(id) {
+  return (state.catalog?.reciters || []).find((r) => r.id === id || r.slug === id) || null;
+}
+function getMasterUrl(rec, num) {
+  const base = (rec.master_base_url || rec.base_url || rec.server || "").replace(/\/$/, "");
+  return `${base}/${padSurah(num)}.${rec.master_format || "flac"}`;
+}
+function getStreamUrl(rec, num) {
+  if (rec.stream_base_url) return `${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.${rec.stream_format || "m4a"}`;
+  return getMasterUrl(rec, num);
+}
+function getDownloadUrl(rec, num) { return getMasterUrl(rec, num); }
+function getOriginalUrl(rec, num) {
+  if (!rec.original_base_url) return "";
+  const fname = rec.original_pad === 3 ? padSurah(num) : String(num);
+  return `${rec.original_base_url.replace(/\/$/, "")}/${fname}.mp3`;
+}
+function bmKey(recId, num) { return `${recId}:${num}`; }
+function isBookmarked(recId, num) { return state.bookmarks.includes(bmKey(recId, num)); }
+function toggleBookmark(recId, num) {
+  const key = bmKey(recId, num);
+  const idx = state.bookmarks.indexOf(key);
+  if (idx >= 0) state.bookmarks.splice(idx, 1);
+  else state.bookmarks.push(key);
+  localStorage.setItem("l2q_bookmarks", JSON.stringify(state.bookmarks));
+}
+
+function applyTheme(save = false) {
+  document.documentElement.dataset.theme = state.theme;
+  $("themeBtn").innerHTML = state.theme === "dark" ? SVG_LAMP_ON : SVG_LAMP_OFF;
+  if (save) localStorage.setItem("l2q_theme", state.theme);
+}
+
+function applyLang() {
+  const isAr = state.lang === "ar";
+  document.documentElement.lang = isAr ? "ar" : "en";
+  document.documentElement.dir = isAr ? "rtl" : "ltr";
+  $("langBtn").textContent = isAr ? "EN" : "العربية";
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  if ($("reciterSearch")) $("reciterSearch").placeholder = t("searchReciters");
+  if ($("surahSearch")) $("surahSearch").placeholder = t("filterSurahs");
+  if ($("footerDate") && state.catalog?.updated) {
+    $("footerDate").textContent = `${t("footerUpdated")} ${state.catalog.updated}`;
+  }
+  localStorage.setItem("l2q_lang", state.lang);
+  renderReciters();
+  if (state.viewedReciter) renderReciterHeader();
+  renderSurahs();
+  renderPlayerUI();
+  renderCompareSelectors();
+  updateCompareStatusUI();
+  renderApiReciterSelect();
+  renderApi();
+  renderResumeBar();
+}
+
+function showView(view) {
+  state.view = view;
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("is-active"));
+  const target = $("view-" + view);
+  if (target) target.classList.add("is-active");
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    const active = b.dataset.nav === view || (view === "reciter" && b.dataset.nav === "home");
+    b.classList.toggle("is-active", active);
+  });
+  if (view === "compare") renderCompare();
+  if (view === "api") renderApi();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+function openReciter(recId) {
+  const rec = getReciterById(recId);
+  if (!rec) return;
+  state.viewedReciter = rec;
+  $("surahSearch").value = "";
+  state.surahFilter = "all";
+  $("filterAllBtn").classList.add("is-active");
+  $("filterSavedBtn").classList.remove("is-active");
+  renderReciterHeader();
+  renderSurahs();
+  showView("reciter");
+}
+
+function renderResumeBar() {
+  const bar = $("resumeBar");
+  try {
+    const saved = JSON.parse(localStorage.getItem("l2q_last") || "null");
+    if (!saved || !state.catalog) { bar.style.display = "none"; return; }
+    const rec = getReciterById(saved.recId);
+    if (!rec || !saved.num) { bar.style.display = "none"; return; }
+    const s = SURAHS[saved.num - 1];
+    const isAr = state.lang === "ar";
+    $("resumeTitle").textContent = `${saved.num}. ${isAr ? s[1] : s[2]}`;
+    $("resumeMeta").textContent = `${isAr ? rec.name_ar : rec.name_en} · ${formatTime(saved.time || 0)}`;
+    bar.style.display = "flex";
+  } catch (_) {
+    bar.style.display = "none";
+  }
+}
+
+function renderReciters() {
+  if (!state.catalog) return;
+  const q = normalizeAr($("reciterSearch").value || "");
+  const isAr = state.lang === "ar";
+  const grid = $("reciterGrid");
+  const list = state.catalog.reciters.filter((r) => {
+    if (!q) return true;
+    return normalizeAr(`${r.name_en} ${r.name_ar} ${r.country_en} ${r.country_ar}`).includes(q);
+  });
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty-state">${t("noResults")}</div>`;
+    return;
+  }
+  grid.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  list.forEach((rec) => {
+    const avail = getAvailableSurahs(rec);
+    const card = document.createElement("article");
+    card.className = "reciter-card";
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.innerHTML = `
+      <div class="nameplate" data-tone="${rec.theme || "emerald"}">
+        ${rec.recommended ? `<span class="nameplate-badge">${t("recommended")}</span>` : ""}
+        <div class="nameplate-ar" lang="ar" dir="rtl">${rec.name_ar}</div>
+        <div class="nameplate-rule"></div>
+        <div class="nameplate-style">${isAr ? "مرتّل" : (rec.style || "Murattal")}</div>
+        <button type="button" class="quick-play-btn" aria-label="Play ${rec.name_en}">${SVG_PLAY}</button>
+      </div>
+      <div class="reciter-name">${isAr ? rec.name_ar : rec.name_en}</div>
+      <div class="reciter-meta">${(isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country)) || ""} · ${avail.length} ${t("surahsCount")}</div>
+    `;
+    card.querySelector(".quick-play-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const targetNum = avail.includes(76) ? 76 : avail[0];
+      playSurah(rec, targetNum);
+    });
+    card.addEventListener("click", () => openReciter(rec.id));
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openReciter(rec.id); }
+    });
+    frag.appendChild(card);
+  });
+  grid.appendChild(frag);
+}
+
+function renderReciterHeader() {
+  const rec = state.viewedReciter;
+  if (!rec) return;
+  const isAr = state.lang === "ar";
+  const avail = getAvailableSurahs(rec);
+  const words = rec.name_ar.trim().split(/\s+/);
+  $("recCrest").textContent = words[words.length - 1] || rec.name_ar;
+  $("recName").textContent = isAr ? rec.name_ar : rec.name_en;
+  $("recSubtitle").textContent = `${(isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country)) || ""} · ${isAr ? (rec.rewayah_ar || rec.rewayah || "حفص عن عاصم") : (rec.rewayah || "Hafs")} · ${avail.length} ${t("surahsCount")} · 48 kHz`;
+  if ($("recDlAllBtn")) $("recDlAllBtn").href = rec.hf_tree_url || rec.master_base_url || "#";
+}
+
+function renderSurahs() {
+  const rec = state.viewedReciter;
+  const container = $("surahContainer");
+  if (!rec || !container) return;
+  const isAr = state.lang === "ar";
+  const availSet = new Set(getAvailableSurahs(rec));
+  const q = normalizeAr($("surahSearch").value || "");
+
+  const filtered = SURAHS.filter(([num, ar, en]) => {
+    if (!availSet.has(num)) return false;
+    if (state.surahFilter === "saved" && !isBookmarked(rec.id, num)) return false;
+    if (!q) return true;
+    return String(num) === q || padSurah(num).includes(q) || normalizeAr(`${ar} ${en}`).includes(q);
+  });
+
+  container.className = state.viewMode === "list" ? "surah-grid is-list" : "surah-grid";
+  if (!filtered.length) {
+    container.innerHTML = `<div class="empty-state">${t("noResults")}</div>`;
+    return;
+  }
+
+  container.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  filtered.forEach(([num, ar, en, ayahs]) => {
+    const active = state.playingReciter?.id === rec.id && state.currentSurah === num;
+    const playingNow = active && !player.audio.paused;
+    const saved = isBookmarked(rec.id, num);
+    const dlUrl = getDownloadUrl(rec, num);
+    const row = document.createElement("div");
+    row.className = "surah-card" + (active ? " is-playing" : "");
+    row.setAttribute("role", "button");
+    row.setAttribute("tabindex", "0");
+    row.dataset.surah = String(num);
+    row.innerHTML = `
+      <div class="surah-left">
+        <span class="surah-badge">${playingNow ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : `<span class="surah-badge-num">${num}</span><span class="surah-badge-play" aria-hidden="true">${SVG_PLAY}</span>`}</span>
+        <div class="surah-meta">
+          <div class="surah-en">${isAr ? ar : en}</div>
+          <div class="surah-ayahs">${ayahs} ${t("ayahs")}</div>
+        </div>
+      </div>
+      <div class="surah-right">
+        ${isAr ? "" : `<span class="surah-ar" lang="ar" dir="rtl">${ar}</span>`}
+        <div class="surah-actions">
+          <button type="button" class="surah-action bm-btn ${saved ? "is-saved" : ""}" aria-label="Save">${saved ? SVG_BM_FILL : SVG_BM}</button>
+          <a class="surah-action dl-btn" href="${dlUrl}" target="_blank" rel="noopener" aria-label="${t("downloadSurah")}">${SVG_DL}</a>
+        </div>
+      </div>
+    `;
+    row.querySelector(".bm-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleBookmark(rec.id, num);
+      renderSurahs();
+    });
+    row.querySelector(".dl-btn").addEventListener("click", (e) => e.stopPropagation());
+    row.addEventListener("click", () => playSurah(rec, num));
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playSurah(rec, num); }
+    });
+    frag.appendChild(row);
+  });
+  container.appendChild(frag);
+}
+
+function renderPlayerUI() {
+  const rec = state.playingReciter;
+  const num = state.currentSurah;
+  const isAr = state.lang === "ar";
+  if (rec && num) {
+    const s = SURAHS[num - 1];
+    $("playerTitle").textContent = `${num}. ${isAr ? s[1] : s[2]}`;
+    $("playerSub").textContent = isAr ? rec.name_ar : rec.name_en;
+    $("playerDl").href = getDownloadUrl(rec, num);
+    $("playerDl").setAttribute("aria-label", t("downloadSurah"));
+    const art = $("playerArt");
+    if (art) {
+      art.className = `player-art theme-${rec.theme || "emerald"}`;
+      const words = (rec.name_ar || "قرآن").trim().split(/\s+/);
+      art.textContent = words[words.length - 1] || "قرآن";
+    }
+  } else {
+    $("playerTitle").textContent = t("selectSurah");
+    $("playerSub").textContent = "";
+    $("playerDl").removeAttribute("href");
+  }
+  const isPlaying = !player.audio.paused && !!num;
+  if (!$("playPauseBtn").classList.contains("is-loading")) {
+    $("playPauseBtn").innerHTML = isPlaying ? SVG_PAUSE : SVG_PLAY;
+  }
+  $("playPauseBtn").classList.toggle("is-playing", isPlaying);
+  $("playPauseBtn").classList.toggle("awaiting-gesture", false);
+  $("loopBtn").classList.toggle("is-active", state.loop);
+  // Sync phone lock-screen / Bluetooth / OS media controls & browser tab title
+  if (rec && num) {
+    const s = SURAHS[num - 1];
+    const surahTitle = `${num}. ${isAr ? s[1] : s[2]}`;
+    const recName = isAr ? rec.name_ar : rec.name_en;
+    document.title = isPlaying ? `▶ ${surahTitle} · ${recName}` : (isAr ? "استمع للقرآن - استمع إلى القرآن العظيم" : "Listen2Quran - Listen to the Great Quran");
+    if ("mediaSession" in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: surahTitle,
+          artist: recName,
+          album: "Listen2Quran · 48 kHz Restored",
+          artwork: [{ src: "/assets/logo.png?v=22", sizes: "192x192", type: "image/png" }],
+        });
+        navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+      } catch (_) {}
+    }
+  }
+
+}
+
+async function playSurah(rec, num, startAt = 0, opts = {}) {
+  if (!rec) return;
+  state.playingReciter = rec;
+  state.currentSurah = num;
+  renderPlayerUI();
+  renderSurahs();
+  try {
+    await player.playTrack(getStreamUrl(rec, num), startAt, opts);
+    renderPlayerUI();
+    renderSurahs();
+  } catch (_) {
+    showToast(t("audioError"));
+  }
+}
+
+function stepSurah(delta) {
+  const rec = state.playingReciter;
+  if (!rec || !state.currentSurah) return;
+  const avail = getAvailableSurahs(rec);
+  const idx = avail.indexOf(state.currentSurah);
+  if (idx < 0) return;
+  const nextIdx = (idx + delta + avail.length) % avail.length;
+  playSurah(rec, avail[nextIdx]);
+}
+
+// ── Compare Page (Fixed Audio + Live Status Pill + Zero Button Jumping) ──
+function renderCompareSelectors() {
+  if (!state.catalog) return;
+  const isAr = state.lang === "ar";
+  const recSel = $("compareReciterSel");
+  recSel.innerHTML = state.catalog.reciters.map((r) => `<option value="${r.id}">${isAr ? r.name_ar : r.name_en}</option>`).join("");
+  if (state.compareReciterId) recSel.value = state.compareReciterId;
+  syncCustomSelect(recSel);
+  populateCompareSurahs();
+}
+
+function populateCompareSurahs() {
+  const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
+  if (!rec) return;
+  const isAr = state.lang === "ar";
+  const avail = getAvailableSurahs(rec);
+  if (!avail.includes(state.compareSurah)) state.compareSurah = avail.includes(76) ? 76 : avail[0];
+  $("compareSurahSel").innerHTML = avail.map((num) => {
+    const s = SURAHS[num - 1];
+    return `<option value="${num}">${num}. ${isAr ? s[1] : s[2]}</option>`;
+  }).join("");
+  $("compareSurahSel").value = String(state.compareSurah);
+  syncCustomSelect($("compareSurahSel"));
+}
+
+function updateCompareStatusUI() {
+  const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
+  const statusEl = $("abStatus");
+  const textEl = $("abStatusText");
+  const playBtn = $("abPlayBtn");
+  if (!rec || !statusEl || !textEl) return;
+
+  const isOrig = player.abMode === "original";
+  const isPlaying = !player.abAudio.paused;
+  const isLoading = state.abLoading;
+
+  $("abRestBtn").classList.toggle("is-active", !isOrig);
+  $("abOrigBtn").classList.toggle("is-active", isOrig);
+  statusEl.classList.toggle("is-original", isOrig);
+  statusEl.classList.toggle("is-playing", isPlaying);
+
+  if (playBtn) {
+    playBtn.textContent = isLoading ? t("loadingSample") : (isPlaying ? t("pauseSample") : t("playSample"));
+  }
+
+  // NEVER show Quran.com / Original source unless user explicitly selected Original!
+  if (!isOrig) {
+    if (isLoading) textEl.textContent = t("loadingSample");
+    else if (isPlaying) textEl.textContent = t("statusPlayingDenoised");
+    else if ((player.abAudio.currentTime || 0) > 0) textEl.textContent = t("statusPausedDenoised");
+    else textEl.textContent = t("statusReadyDenoised");
+  } else {
+    const label = isLoading
+      ? t("loadingSample")
+      : (isPlaying ? t("statusPlayingOrig") : ((player.abAudio.currentTime || 0) > 0 ? t("statusPausedOrig") : t("statusReadyOrig")));
+    if (rec.original_source_name) {
+      const href = rec.original_source_page || getOriginalUrl(rec, state.compareSurah);
+      textEl.innerHTML = `${label} · <a href="${href}" target="_blank" rel="noopener">${rec.original_source_name}</a>`;
+    } else {
+      textEl.textContent = label;
+    }
+  }
+}
+
+function renderCompare() {
+  if (!state.catalog) return;
+  renderCompareSelectors();
+  const rec = getReciterById(state.compareReciterId) || state.catalog.reciters[0];
+  state.compareReciterId = rec.id;
+  const num = state.compareSurah || 76;
+  const s = SURAHS[num - 1];
+  const isAr = state.lang === "ar";
+  const restoredUrl = getMasterUrl(rec, num);
+  const originalUrl = getOriginalUrl(rec, num);
+
+  player.loadAB(restoredUrl, originalUrl);
+  state.abLoading = false;
+  $("abLabel").textContent = isAr ? `${num}. ${s[1]} — ${rec.name_ar}` : `${num}. ${s[2]} — ${rec.name_en}`;
+  $("abOrigBtn").disabled = !originalUrl;
+  $("abTime").textContent = "0:00 / 0:00";
+  $("abSeek").value = "0";
+  $("abSeek").style.setProperty("--seek-pct", "0%");
+  $("abDlLink").href = getDownloadUrl(rec, num);
+  updateCompareStatusUI();
+}
+
+// ── Developer API Page (Canonical https://listen2quran.app + General Reciter Docs) ──
+function renderApiReciterSelect() {
+  if (!state.catalog) return;
+  const isAr = state.lang === "ar";
+  const sel = $("apiReciterSel");
+  sel.innerHTML = state.catalog.reciters.map((r) => `<option value="${r.id}">${isAr ? r.name_ar : r.name_en}</option>`).join("");
+  if (state.apiReciterId) sel.value = state.apiReciterId;
+  syncCustomSelect(sel);
+}
+
+function renderApi() {
+  if (!state.catalog) return;
+  const rec = getReciterById(state.apiReciterId) || state.catalog.reciters[0];
+  state.apiReciterId = rec.id;
+  const base = CANONICAL_API_BASE;
+  if ($("apiBaseUrl")) $("apiBaseUrl").textContent = base;
+
+  const lang = state.apiCodeLang || "js";
+  const snippets = {
+    js: `const API = '${base}';
+
+// 1. Fetch all reciters dynamically (works for every reciter in the catalog)
+const { reciters } = await fetch(\`\${API}/api/v1/reciters\`).then((r) => r.json());
+const reciter = reciters[0];
+
+// 2. Play any available surah directly via HTTP 302 audio link
+const surah = String(reciter.available_surahs[0]).padStart(3, '0');
+const audio = new Audio(\`\${API}/audio/\${reciter.slug}/\${surah}\`);
+audio.play();`,
+    dart: `// Works with Flutter just_audio / audioplayers for any reciter
+const apiBase = '${base}';
+
+final res = await http.get(Uri.parse('$apiBase/api/v1/reciters?lang=ar'));
+final reciters = jsonDecode(res.body)['reciters'];
+
+// Play any reciterSlug + surah (1..114) directly:
+Future<void> playSurah(String reciterSlug, int surah) async {
+  final pad = surah.toString().padStart(3, '0');
+  await audioPlayer.setUrl('$apiBase/audio/$reciterSlug/$pad');
+  await audioPlayer.play();
+}`,
+    python: `import requests
+
+API = "${base}"
+
+# 1. List all available reciters & their slugs
+reciters = requests.get(f"{API}/api/v1/reciters").json()["reciters"]
+
+# 2. Download any reciter's denoised lossless surah (follows 302 redirect)
+def download_surah(reciter_slug: str, surah: int, out_file: str):
+    r = requests.get(f"{API}/audio/{reciter_slug}/{surah:03d}.flac", stream=True)
+    r.raise_for_status()
+    with open(out_file, "wb") as f:
+        for chunk in r.iter_content(chunk_size=65536):
+            f.write(chunk)`,
+    curl: `# 1. List all reciters & their slugs
+curl -s "${base}/api/v1/reciters"
+
+# 2. Get full manifest for any reciter
+curl -s "${base}/api/v1/reciters/{reciter_slug}"
+
+# 3. Download denoised lossless surah directly
+curl -L -o surah.flac "${base}/audio/{reciter_slug}/{surah}.flac"`,
+  };
+  $("apiCode").textContent = snippets[lang] || snippets.js;
+
+  const aiPromptText = `Integrate the Listen2Quran Open Audio API (noiseless, SAWT V6.2 Pro 48 kHz mono restored Quran recitations).
+
+BASE URL (USE THIS IN APPS):
+${base}
+(Note: https://listen2quran.app also serves the exact same endpoints, but it is a custom domain that may not be renewed long-term. Always default to ${base} in production apps.)
+
+AUTH, CORS & STREAMING:
+- Free & keyless (no API key or auth header needed)
+- CORS enabled (Access-Control-Allow-Origin: *, supports GET, HEAD, OPTIONS)
+- Full HTTP 206 byte-range seeking supported on all audio redirects
+
+ALL ENDPOINTS:
+1) GET ${base}/api/v1/reciters
+   Query params (optional): ?lang=en|ar, ?recommended=true, ?rewayah=hafs
+   Response:
+   {
+     "version": "1.2",
+     "updated": "YYYY-MM-DD",
+     "base_url": "${base}",
+     "total_reciters": 7,
+     "reciters": [{
+       "id": "yasser-al-dosari",
+       "slug": "yasser-al-dosari",
+       "name_en": "Yasser Al-Dosari",
+       "name_ar": "ياسر الدوسري",
+       "country": "Saudi Arabia",
+       "rewayah": "Hafs An Assem",
+       "server": "${base}/audio/yasser-al-dosari/",
+       "surah_total": 90,
+       "surah_list": "1,2,...",
+       "available_surahs": [1, 2, ...],
+       "recommended": true
+     }]
+   }
+
+2) GET ${base}/api/v1/reciters/{reciter_slug}?lang=en|ar
+   Returns full reciter metadata + audio_files array:
+   { "surah_number": 76, "name_ar": "الإنسان", "name_en": "Al-Insan", "ayahs": 31, "audio_url": "${base}/audio/{reciter_slug}/076", "download_url": "${base}/audio/{reciter_slug}/076.flac" }
+
+3) GET ${base}/api/v1/suwar
+   Returns all 114 surahs: { "total": 114, "suwar": [{ "number": 1, "name_ar": "الفاتحة", "name_en": "Al-Fatihah", "ayahs": 7 }] }
+
+4) GET ${base}/api/v1/surah/{reciter_slug}/{surah} (surah: integer 1..114)
+   Returns { "audio_url", "download_url", "stream_url", "master_url", "sample_rate_hz": 48000, "channels": 1 }
+
+5) GET / HEAD ${base}/audio/{reciter_slug}/{surah}
+   Direct HTTP 302 redirect to the audio file (accepts 76, 076, or 076.flac for lossless 48 kHz master).
+   - Web HTML5: new Audio("${base}/audio/yasser-al-dosari/076")
+   - Flutter just_audio: await player.setUrl("${base}/audio/yasser-al-dosari/076")
+   - iOS AVPlayer / Android ExoPlayer: pass URL directly (follows 302 automatically)
+   - Python/cURL download: curl -L -o 076.flac "${base}/audio/yasser-al-dosari/076.flac"
+
+6) GET ${base}/api/v1/health
+   Returns { "status": "ok", "updated": "...", "total_reciters": 7, "total_surahs": 554 }
+
+ERROR CODES:
+- 400: Invalid surah number (must be 1..114)
+- 404: Unknown reciter slug or surah not yet available for that reciter
+
+IMPORTANT IMPLEMENTATION RULES:
+- Always fetch /api/v1/reciters dynamically and read each reciter's available_surahs array before rendering or requesting surahs.
+- Never hardcode Hugging Face URLs (${SOURCE_DATASET_URL}) — upstream folder names may change; always route through ${base}/api/v1/ and ${base}/audio/.`;
+  if ($("apiAiPrompt")) $("apiAiPrompt").textContent = aiPromptText;
+
+  // Live Response Preview based on selected endpoint + reciter
+  const avail = getAvailableSurahs(rec);
+  const sampleNum = avail.includes(76) ? 76 : avail[0];
+  const pad = padSurah(sampleNum);
+  const slug = rec.slug || rec.id;
+  const s = SURAHS[sampleNum - 1];
+  const ep = state.apiEndpoint || "surah";
+  $("apiReciterSel").style.display = (ep === "reciters" || ep === "suwar" || ep === "health") ? "none" : "";
+  syncCustomSelect($("apiReciterSel"));
+  syncCustomSelect($("apiEndpointSel"));
+
+  let previewObj;
+  if (ep === "reciters") {
+    previewObj = {
+      version: state.catalog.version || "1.2",
+      updated: state.catalog.updated,
+      base_url: base,
+      source_dataset: SOURCE_DATASET_URL,
+      total_reciters: state.catalog.reciters.length,
+      reciters: state.catalog.reciters.map((r) => ({
+        id: r.id,
+        slug: r.slug || r.id,
+        name_en: r.name_en,
+        name_ar: r.name_ar,
+        server: `${base}/audio/${r.slug || r.id}/`,
+        surah_total: getAvailableSurahs(r).length,
+        recommended: !!r.recommended,
+      })),
+    };
+  } else if (ep === "suwar") {
+    previewObj = {
+      total: 114,
+      suwar: SURAHS.slice(0, 3).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })),
+    };
+  } else if (ep === "health") {
+    const totalSurahs = state.catalog.reciters.reduce((sum, r) => sum + getAvailableSurahs(r).length, 0);
+    previewObj = {
+      status: "ok",
+      base_url: base,
+      version: state.catalog.version || "1.2",
+      updated: state.catalog.updated,
+      total_reciters: state.catalog.reciters.length,
+      total_surahs: totalSurahs,
+      source_dataset: SOURCE_DATASET_URL,
+    };
+  } else if (ep === "reciter") {
+    previewObj = {
+      id: rec.id,
+      slug,
+      name_en: rec.name_en,
+      name_ar: rec.name_ar,
+      base_url: base,
+      server: `${base}/audio/${slug}/`,
+      surah_total: avail.length,
+      surah_list: avail.slice(0, 8).join(",") + (avail.length > 8 ? ",..." : ""),
+      audio_files: avail.slice(0, 2).map((n) => ({
+        surah_number: n,
+        name_en: SURAHS[n - 1][2],
+        audio_url: `${base}/audio/${slug}/${padSurah(n)}`,
+        download_url: `${base}/audio/${slug}/${padSurah(n)}.flac`,
+      })),
+    };
+  } else {
+    previewObj = {
+      reciter_id: rec.id,
+      reciter_slug: slug,
+      base_url: base,
+      surah_number: sampleNum,
+      surah: { number: sampleNum, name_ar: s[1], name_en: s[2], ayahs: s[3] },
+      audio_url: `${base}/audio/${slug}/${pad}`,
+      download_url: `${base}/audio/${slug}/${pad}.flac`,
+      stream_url: `${base}/audio/${slug}/${pad}`,
+      master_url: `${base}/audio/${slug}/${pad}.flac`,
+      sample_rate_hz: 48000,
+      channels: 1,
+    };
+  }
+  $("apiJson").textContent = JSON.stringify(previewObj, null, 2);
+}
+
+// ── Event Wiring & Pro Audio Micro-Interactions ──────────────────────────
+
+// ── Modern Custom Dropdown Engine (Replaces OS <select> popups) ──────────
+const SVG_CHEV = '<svg class="l2q-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const SVG_CHECK = '<svg class="l2q-dd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+const customSelects = new Map();
+
+function closeAllDropdowns(exceptWrap = null) {
+  customSelects.forEach(({ wrap, trigger }) => {
+    if (wrap !== exceptWrap) {
+      wrap.classList.remove("is-open");
+      trigger.setAttribute("aria-expanded", "false");
+    }
+  });
+}
+
+function syncCustomSelect(sel) {
+  if (!sel) return;
+  const inst = customSelects.get(sel);
+  if (!inst) return;
+  const { wrap, trigger, labelEl, listEl, searchWrap, searchInput } = inst;
+  wrap.style.display = sel.style.display === "none" ? "none" : "";
+  const opts = Array.from(sel.options);
+  const selectedOpt = opts.find((o) => o.value === sel.value) || opts[0];
+  labelEl.textContent = selectedOpt ? selectedOpt.textContent : "";
+
+  const searchable = opts.length > 10;
+  searchWrap.style.display = searchable ? "block" : "none";
+  searchInput.placeholder = state.lang === "ar" ? "ابحث..." : "Search...";
+
+  const renderOpts = (q = "") => {
+    const nq = normalizeAr(q);
+    listEl.innerHTML = "";
+    const matched = opts.filter((o) => !nq || normalizeAr(o.textContent).includes(nq));
+    if (!matched.length) {
+      const empty = document.createElement("div");
+      empty.className = "l2q-dd-empty";
+      empty.textContent = t("noResults");
+      listEl.appendChild(empty);
+      return;
+    }
+    matched.forEach((o) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "l2q-dd-opt" + (o.value === sel.value ? " is-selected" : "");
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", o.value === sel.value ? "true" : "false");
+      btn.innerHTML = `<span>${o.textContent}</span>${SVG_CHECK}`;
+      btn.addEventListener("click", () => {
+        if (sel.value !== o.value) {
+          sel.value = o.value;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        labelEl.textContent = o.textContent;
+        closeAllDropdowns();
+        trigger.focus();
+      });
+      listEl.appendChild(btn);
+    });
+  };
+  inst.renderOpts = renderOpts;
+  renderOpts("");
+}
+
+function enhanceSelect(sel, opts = {}) {
+  if (!sel || customSelects.has(sel)) return;
+  const wrap = document.createElement("div");
+  wrap.className = "l2q-dd" + (opts.compact ? " is-compact" : "") + (opts.dropup ? " is-dropup" : "");
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "l2q-dd-trigger";
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  if (sel.getAttribute("aria-label")) trigger.setAttribute("aria-label", sel.getAttribute("aria-label"));
+  trigger.innerHTML = `<span class="l2q-dd-label"></span>${SVG_CHEV}`;
+
+  const menu = document.createElement("div");
+  menu.className = "l2q-dd-menu";
+  menu.setAttribute("role", "listbox");
+
+  const searchWrap = document.createElement("div");
+  searchWrap.className = "l2q-dd-search-wrap";
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.className = "l2q-dd-search";
+  searchWrap.appendChild(searchInput);
+
+  const listEl = document.createElement("div");
+  listEl.className = "l2q-dd-list";
+
+  menu.appendChild(searchWrap);
+  menu.appendChild(listEl);
+
+  sel.parentNode.insertBefore(wrap, sel);
+  wrap.appendChild(sel);
+  wrap.appendChild(trigger);
+  wrap.appendChild(menu);
+  sel.classList.add("l2q-native-select");
+  sel.tabIndex = -1;
+
+  const inst = {
+    wrap,
+    trigger,
+    labelEl: trigger.querySelector(".l2q-dd-label"),
+    menu,
+    listEl,
+    searchWrap,
+    searchInput,
+    renderOpts: () => {},
+  };
+  customSelects.set(sel, inst);
+
+  trigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const opening = !wrap.classList.contains("is-open");
+    closeAllDropdowns(opening ? wrap : null);
+    wrap.classList.toggle("is-open", opening);
+    trigger.setAttribute("aria-expanded", opening ? "true" : "false");
+    if (opening) {
+      searchInput.value = "";
+      inst.renderOpts("");
+      if (searchWrap.style.display !== "none") setTimeout(() => searchInput.focus(), 20);
+      setTimeout(() => listEl.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" }), 10);
+    }
+  });
+  searchInput.addEventListener("input", () => inst.renderOpts(searchInput.value));
+  searchInput.addEventListener("click", (e) => e.stopPropagation());
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeAllDropdowns(); trigger.focus(); }
+  });
+  sel.addEventListener("change", () => syncCustomSelect(sel));
+  syncCustomSelect(sel);
+}
+
+function initCustomSelects() {
+  enhanceSelect($("compareReciterSel"));
+  enhanceSelect($("compareSurahSel"));
+  enhanceSelect($("apiEndpointSel"));
+  enhanceSelect($("apiReciterSel"));
+  document.addEventListener("click", () => closeAllDropdowns());
+}
+
+function bindEvents() {
+  $("brandBtn").addEventListener("click", () => { try { if (location.search) history.replaceState(null, "", location.pathname); } catch (_) {} showView("home"); });
+  document.querySelectorAll("[data-nav]").forEach((btn) => {
+    btn.addEventListener("click", () => showView(btn.dataset.nav));
+  });
+  $("langBtn").addEventListener("click", () => {
+    state.lang = state.lang === "en" ? "ar" : "en";
+    applyLang();
+  });
+  $("themeBtn").addEventListener("click", () => {
+    state.theme = state.theme === "light" ? "dark" : "light";
+    applyTheme(true);
+  });
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onSystemTheme = (e) => {
+      if (!localStorage.getItem("l2q_theme")) {
+        state.theme = e.matches ? "dark" : "light";
+        applyTheme(false);
+      }
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onSystemTheme);
+  }
+  $("reciterSearch").addEventListener("input", renderReciters);
+  $("backHomeBtn").addEventListener("click", () => showView("home"));
+  $("recPlayFirst").addEventListener("click", () => {
+    if (!state.viewedReciter) return;
+    const avail = getAvailableSurahs(state.viewedReciter);
+    playSurah(state.viewedReciter, avail[0]);
+  });
+  $("recCompareBtn").addEventListener("click", () => {
+    if (state.viewedReciter) state.compareReciterId = state.viewedReciter.id;
+    showView("compare");
+  });
+  $("surahSearch").addEventListener("input", renderSurahs);
+  $("filterAllBtn").addEventListener("click", () => {
+    state.surahFilter = "all";
+    $("filterAllBtn").classList.add("is-active");
+    $("filterSavedBtn").classList.remove("is-active");
+    renderSurahs();
+  });
+  $("filterSavedBtn").addEventListener("click", () => {
+    state.surahFilter = "saved";
+    $("filterSavedBtn").classList.add("is-active");
+    $("filterAllBtn").classList.remove("is-active");
+    renderSurahs();
+  });
+  $("viewGridBtn").addEventListener("click", () => {
+    state.viewMode = "grid";
+    $("viewGridBtn").classList.add("is-active");
+    $("viewListBtn").classList.remove("is-active");
+    renderSurahs();
+  });
+  $("viewListBtn").addEventListener("click", () => {
+    state.viewMode = "list";
+    $("viewListBtn").classList.add("is-active");
+    $("viewGridBtn").classList.remove("is-active");
+    renderSurahs();
+  });
+
+  $("resumeBtn").addEventListener("click", () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("l2q_last") || "null");
+      const rec = saved && getReciterById(saved.recId);
+      if (rec && saved.num) playSurah(rec, saved.num, saved.time || 0);
+    } catch (_) {}
+  });
+
+  // Main player controls
+  const seekEl = $("seekBar");
+  const playBtn = $("playPauseBtn");
+
+  function syncSeekFill() {
+    const dur = player.audio.duration || 0;
+    const cur = player.audio.currentTime || 0;
+    const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+    seekEl.style.setProperty("--seek-pct", pct.toFixed(2) + "%");
+    let bufPct = pct;
+    try {
+      const b = player.audio.buffered;
+      if (dur > 0 && b && b.length) bufPct = Math.min(100, (b.end(b.length - 1) / dur) * 100);
+    } catch (_) {}
+    seekEl.style.setProperty("--buf-pct", bufPct.toFixed(2) + "%");
+  }
+  function setBuffering(on) {
+    playBtn.classList.toggle("is-loading", on);
+    if (on) playBtn.innerHTML = SVG_SPINNER;
+    else renderPlayerUI();
+  }
+
+  playBtn.addEventListener("click", () => {
+    if (!state.playingReciter && state.catalog?.reciters?.length) {
+      const rec = getReciterById(state.catalog.default_reciter_id) || state.catalog.reciters[0];
+      playSurah(rec, state.catalog.default_surah || getAvailableSurahs(rec)[0]);
+      return;
+    }
+    if (state.playingReciter && state.currentSurah && !player.audio.src) {
+      playSurah(state.playingReciter, state.currentSurah, 0, { useCache: true, cacheAfterPlay: true });
+      return;
+    }
+    player.togglePlay().then(renderPlayerUI).catch(() => showToast(t("audioError")));
+  });
+  $("prevBtn").addEventListener("click", () => stepSurah(-1));
+  $("nextBtn").addEventListener("click", () => stepSurah(1));
+  $("loopBtn").addEventListener("click", () => {
+    state.loop = !state.loop;
+    player.audio.loop = state.loop;
+    renderPlayerUI();
+  });
+  seekEl.addEventListener("input", (e) => {
+    seekEl.style.setProperty("--seek-pct", (Number(e.target.value) / 10).toFixed(2) + "%");
+    if (player.audio.duration) player.seek((Number(e.target.value) / 1000) * player.audio.duration);
+  });
+  $("shareBtn").addEventListener("click", () => {
+    if (!state.playingReciter || !state.currentSurah) return;
+    const slug = state.playingReciter.slug || state.playingReciter.id;
+    const shareOrigin = (location.hostname === "listen2quran.app" || location.hostname === "listen2quraan.pages.dev")
+      ? location.origin
+      : CANONICAL_API_BASE;
+    const shareUrl = `${shareOrigin}/?reciter=${encodeURIComponent(slug)}&surah=${state.currentSurah}`;
+    navigator.clipboard?.writeText(shareUrl).then(() => showToast(t("linkCopied")));
+  });
+
+  document.querySelector(".player-meta")?.addEventListener("click", () => {
+    if (!state.playingReciter) return;
+    openReciter(state.playingReciter.id);
+    setTimeout(() => {
+      document.querySelector(".surah-card.is-playing")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  });
+
+  player.audio.addEventListener("timeupdate", () => {
+    const cur = player.audio.currentTime || 0;
+    const dur = player.audio.duration || 0;
+    $("timeReadout").textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+    if (dur > 0) seekEl.value = String(Math.round((cur / dur) * 1000));
+    syncSeekFill();
+    if (state.playingReciter && state.currentSurah && Math.floor(cur) % 5 === 0 && cur > 3) {
+      localStorage.setItem("l2q_last", JSON.stringify({ recId: state.playingReciter.id, num: state.currentSurah, time: Math.floor(cur) }));
+    }
+  });
+  player.audio.addEventListener("progress", syncSeekFill);
+  player.audio.addEventListener("loadedmetadata", syncSeekFill);
+  player.audio.addEventListener("waiting", () => setBuffering(true));
+  player.audio.addEventListener("playing", () => { setBuffering(false); renderSurahs(); });
+  player.audio.addEventListener("canplay", () => setBuffering(false));
+  player.audio.addEventListener("pause", () => { setBuffering(false); renderSurahs(); });
+  player.audio.addEventListener("error", () => setBuffering(false));
+  player.audio.addEventListener("ended", () => { if (!state.loop) stepSurah(1); });
+  if ("mediaSession" in navigator) {
+    try {
+      navigator.mediaSession.setActionHandler("play", () => playBtn.click());
+      navigator.mediaSession.setActionHandler("pause", () => playBtn.click());
+      navigator.mediaSession.setActionHandler("previoustrack", () => stepSurah(-1));
+      navigator.mediaSession.setActionHandler("nexttrack", () => stepSurah(1));
+    } catch (_) {}
+  }
+
+
+  // Compare Page controls (rock-solid playback + instant A/B sync)
+  $("compareReciterSel").addEventListener("change", (e) => {
+    state.compareReciterId = e.target.value;
+    renderCompare();
+  });
+  $("compareSurahSel").addEventListener("change", (e) => {
+    state.compareSurah = Number(e.target.value);
+    renderCompare();
+  });
+  $("abPlayBtn").addEventListener("click", async () => {
+    try {
+      await player.toggleABPlay();
+      updateCompareStatusUI();
+    } catch (_) {
+      showToast(t("audioError"));
+      updateCompareStatusUI();
+    }
+  });
+  $("abRestBtn").addEventListener("click", async () => {
+    state.abLoading = !player.abAudio.paused;
+    updateCompareStatusUI();
+    try { await player.switchABMode("restored"); } catch (_) { showToast(t("audioError")); }
+    state.abLoading = false;
+    updateCompareStatusUI();
+  });
+  $("abOrigBtn").addEventListener("click", async () => {
+    state.abLoading = !player.abAudio.paused;
+    updateCompareStatusUI();
+    try { await player.switchABMode("original"); } catch (_) { showToast(t("audioError")); }
+    state.abLoading = false;
+    updateCompareStatusUI();
+  });
+  $("abSeek").addEventListener("input", (e) => {
+    const pct = Number(e.target.value) / 10;
+    $("abSeek").style.setProperty("--seek-pct", pct.toFixed(2) + "%");
+    if (player.abAudio.duration) player.abAudio.currentTime = (Number(e.target.value) / 1000) * player.abAudio.duration;
+  });
+  player.abAudio.addEventListener("timeupdate", () => {
+    const cur = player.abAudio.currentTime || 0;
+    const dur = player.abAudio.duration || 0;
+    $("abTime").textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+    if (dur > 0) {
+      const v = Math.round((cur / dur) * 1000);
+      $("abSeek").value = String(v);
+      $("abSeek").style.setProperty("--seek-pct", (v / 10).toFixed(2) + "%");
+    }
+  });
+  player.abAudio.addEventListener("waiting", () => { state.abLoading = true; updateCompareStatusUI(); });
+  player.abAudio.addEventListener("playing", () => { state.abLoading = false; updateCompareStatusUI(); });
+  player.abAudio.addEventListener("pause", () => { state.abLoading = false; updateCompareStatusUI(); });
+  player.abAudio.addEventListener("error", () => { state.abLoading = false; updateCompareStatusUI(); });
+
+  // Developer API Page controls
+  $("copyBaseBtn")?.addEventListener("click", () => {
+    navigator.clipboard?.writeText(CANONICAL_API_BASE).then(() => showToast(t("copied")));
+  });
+  $("copyJsonBtn")?.addEventListener("click", () => {
+    navigator.clipboard?.writeText($("apiJson").textContent || "").then(() => showToast(t("copied")));
+  });
+  $("copyBtn")?.addEventListener("click", () => {
+    navigator.clipboard?.writeText($("apiCode").textContent || "").then(() => showToast(t("copied")));
+  });
+  $("copyAiPromptBtn")?.addEventListener("click", () => {
+    navigator.clipboard?.writeText($("apiAiPrompt").textContent || "").then(() => showToast(t("copied")));
+  });
+  document.querySelectorAll(".code-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.apiCodeLang = btn.dataset.codeLang || "js";
+      document.querySelectorAll(".code-tab").forEach((b) => b.classList.toggle("is-active", b === btn));
+      renderApi();
+    });
+  });
+  document.querySelectorAll(".ep-copy").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      navigator.clipboard?.writeText(CANONICAL_API_BASE + (btn.dataset.ep || "")).then(() => showToast(t("copied")));
+    });
+  });
+  $("apiEndpointSel").addEventListener("change", (e) => {
+    state.apiEndpoint = e.target.value;
+    renderApi();
+  });
+  $("apiReciterSel").addEventListener("change", (e) => {
+    state.apiReciterId = e.target.value;
+    renderApi();
+  });
+
+  // Standard audio player keyboard shortcuts
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) {
+      if (e.key === "Escape") e.target.blur();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "/") {
+      e.preventDefault();
+      const target = state.view === "reciter" ? $("surahSearch") : $("reciterSearch");
+      if (target) { target.focus(); target.select(); }
+      return;
+    }
+    if (e.code === "Space" || e.key === "k" || e.key === "K") {
+      e.preventDefault();
+      if (state.view === "compare") $("abPlayBtn").click();
+      else playBtn.click();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      if (e.shiftKey) $("nextBtn").click();
+      else if (player.audio.duration) player.seek(Math.min(player.audio.duration, (player.audio.currentTime || 0) + 10));
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (e.shiftKey) $("prevBtn").click();
+      else if (player.audio.duration) player.seek(Math.max(0, (player.audio.currentTime || 0) - 10));
+    } else if (e.key === "m" || e.key === "M") {
+      player.audio.muted = !player.audio.muted;
+      volEl.value = player.audio.muted ? "0" : String(player.audio.volume || 1);
+        } else if (e.key === "l" || e.key === "L") {
+      $("loopBtn").click();
+    }
+  });
+}
+
+async function loadCatalog() {
+  try {
+    const res = await fetch("/api/v1/reciters", { cache: "no-store" });
+    if (res.ok) {
+      const live = await res.json();
+      if (live && Array.isArray(live.reciters) && live.reciters.length) {
+        // Merge live available_surahs/urls onto fallback metadata if needed
+        const merged = live.reciters.map((lr) => {
+          const fb = FALLBACK_CATALOG.reciters.find((f) => f.id === lr.id) || {};
+          return { ...fb, ...lr };
+        });
+        return { ...FALLBACK_CATALOG, ...live, reciters: merged };
+      }
+    }
+  } catch (_) {}
+  return FALLBACK_CATALOG;
+}
+
+async function init() {
+  // Strip any leftover #/ hash from older cached versions so the URL stays clean
+  if (location.hash === "#/" || location.hash === "#") {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+  }
+  applyTheme();
+  initCustomSelects();
+  bindEvents();
+  state.catalog = await loadCatalog();
+  const defRec = getReciterById(state.catalog.default_reciter_id) || state.catalog.reciters[0];
+  state.compareReciterId = defRec.id;
+  state.apiReciterId = defRec.id;
+  applyLang();
+
+  // Support shareable clean links: ?reciter=husary&surah=76 (zero #/ hash)
+  const params = new URLSearchParams(location.search);
+  const sharedRecParam = params.get("reciter");
+  const sharedSurahParam = Number(params.get("surah"));
+  const sharedRec = sharedRecParam ? getReciterById(sharedRecParam) : null;
+
+  if (sharedRec) {
+    const avail = getAvailableSurahs(sharedRec);
+    const chosenSurah = (Number.isInteger(sharedSurahParam) && avail.includes(sharedSurahParam))
+      ? sharedSurahParam
+      : (avail.includes(76) ? 76 : avail[0]);
+    state.playingReciter = sharedRec;
+    state.currentSurah = chosenSurah;
+    openReciter(sharedRec.id);
+    renderPlayerUI();
+    renderSurahs();
+    setTimeout(() => {
+      document.querySelector(".surah-card.is-playing")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 120);
+  } else {
+    const targetSurah = state.catalog.default_surah || 76;
+    state.playingReciter = defRec;
+    state.currentSurah = targetSurah;
+    renderPlayerUI();
+  }
+
+  if ("serviceWorker" in navigator && (location.hostname === "listen2quran.app" || location.hostname === "listen2quraan.pages.dev")) {
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloaded) return;
+      reloaded = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
+  }
+}
+
+init();

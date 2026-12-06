@@ -1,0 +1,402 @@
+import 'dart:async';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/models.dart';
+import '../storage/file_store.dart';
+import '../platform/diagnostics.dart';
+
+typedef WifiOnlyReader = bool Function();
+typedef ConnectivityReader = Future<List<ConnectivityResult>> Function();
+typedef PendingBatchReader = (String, List<PlaybackTrack>)? Function();
+typedef PendingBatchWriter = Future<void> Function(
+  String? reciterSlug,
+  List<PlaybackTrack> tracks,
+);
+typedef TrackTimingPrefetcher = Future<void> Function(PlaybackTrack track);
+typedef ReciterTimingDeleter = Future<void> Function(String reciterSlug);
+
+class BatchDownloadProgress {
+  final String reciterSlug;
+  final int completed;
+  final int total;
+  final bool pausedForWifi;
+
+  const BatchDownloadProgress({
+    required this.reciterSlug,
+    required this.completed,
+    required this.total,
+    this.pausedForWifi = false,
+  });
+
+  double get fraction => total == 0 ? 0 : completed / total;
+}
+
+/// Production-grade Resumable HTTP 206 Download System.
+/// - Detects real audio extension from HTTP Content-Type / redirect URL (zero guessed extensions!)
+/// - Streams directly to `.part` via IOSink (zero RAM buffering)
+/// - Verifies `writtenBytes >= expectedTotalBytes` before atomic commit
+/// - Uses API's `download_url` (.flac master) when lossless download is selected, else `audio_url`
+class DownloadSystem extends ChangeNotifier {
+  static const int _maxConcurrentBatch = 2;
+
+  final FileStore _store;
+  final http.Client _client;
+  final WifiOnlyReader? _readWifiOnly;
+  final ConnectivityReader _readConnectivity;
+  final PendingBatchReader? _readPendingBatch;
+  final PendingBatchWriter? _writePendingBatch;
+  final TrackTimingPrefetcher? _prefetchTiming;
+  final ReciterTimingDeleter? _deleteReciterTimings;
+  final LogSystem? _log;
+  final Duration _baseRetryDelay;
+
+  final Set<String> _downloadedKeys = {};
+  final Map<String, double> _activeProgress = {};
+  final Set<String> _cancelledKeys = {};
+  BatchDownloadProgress? _batchProgress;
+  bool _cancelBatchRequested = false;
+  bool _batchRunning = false;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+  bool _disposed = false;
+
+  DownloadSystem({
+    required FileStore store,
+    http.Client? client,
+    WifiOnlyReader? readWifiOnly,
+    ConnectivityReader? readConnectivity,
+    PendingBatchReader? readPendingBatch,
+    PendingBatchWriter? writePendingBatch,
+    TrackTimingPrefetcher? prefetchTiming,
+    ReciterTimingDeleter? deleteReciterTimings,
+    LogSystem? log,
+    Duration baseRetryDelay = const Duration(milliseconds: 600),
+  })  : _store = store,
+        _client = client ?? http.Client(),
+        _readWifiOnly = readWifiOnly,
+        _readConnectivity = readConnectivity ?? (() => Connectivity().checkConnectivity()),
+        _readPendingBatch = readPendingBatch,
+        _writePendingBatch = writePendingBatch,
+        _prefetchTiming = prefetchTiming,
+        _deleteReciterTimings = deleteReciterTimings,
+        _log = log,
+        _baseRetryDelay = baseRetryDelay;
+
+  bool get supportsOfflineStorage => _store.supportsLocalFiles;
+  BatchDownloadProgress? get batchProgress => _batchProgress;
+
+  Future<void> init() async {
+    if (!_store.supportsLocalFiles) return;
+    final keys = await _store.listCompletedKeys();
+    _downloadedKeys
+      ..clear()
+      ..addAll(keys);
+    _notify();
+
+    try {
+      _connSub = Connectivity().onConnectivityChanged.listen((results) {
+        if (_isWifiOrWired(results) &&
+            _batchProgress?.pausedForWifi == true &&
+            !_batchRunning) {
+          unawaited(resumePendingBatchIfAny());
+        }
+      });
+    } catch (_) {}
+
+    unawaited(resumePendingBatchIfAny());
+  }
+
+  bool isDownloaded(String saveKey) => _downloadedKeys.contains(saveKey);
+  double? progressFor(String saveKey) => _activeProgress[saveKey];
+
+  bool _isWifiOrWired(List<ConnectivityResult> results) =>
+      results.contains(ConnectivityResult.wifi) ||
+      results.contains(ConnectivityResult.ethernet);
+
+  Future<bool> _canDownloadNow() async {
+    if (_readWifiOnly?.call() != true) return true;
+    try {
+      final results = await _readConnectivity();
+      return _isWifiOrWired(results);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  void cancelTrack(String saveKey) {
+    _cancelledKeys.add(saveKey);
+  }
+
+  Future<bool> downloadTrack(PlaybackTrack track) async {
+    final targetUrl = track.downloadUrl;
+
+    if (!_store.supportsLocalFiles) {
+      final uri = Uri.tryParse(targetUrl);
+      if (uri == null) return false;
+      return launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+
+    final key = track.saveKey;
+    if (_downloadedKeys.contains(key)) return true;
+    if (_activeProgress.containsKey(key)) return false;
+
+    // Instant 0-byte promotion if this surah is already cached from streaming
+    // (works even offline or when Wi-Fi-only downloads are enabled).
+    final promoted = await _store.promoteCachedStreamToOffline(key);
+    if (promoted != null) {
+      _downloadedKeys.add(key);
+      _log?.info('DL', 'Promoted $key from stream cache (0 network bytes)');
+      await _prefetchTimingSafe(track);
+      _notify();
+      return true;
+    }
+
+    if (!await _canDownloadNow()) {
+      _log?.info('DL', 'Blocked ${track.saveKey}: Wi-Fi-only policy active');
+      return false;
+    }
+
+    _cancelledKeys.remove(key);
+    _activeProgress[key] = 0.0;
+    _notify();
+
+    try {
+      for (int attempt = 0; attempt < 4; attempt++) {
+        if (_cancelledKeys.contains(key)) return false;
+        if (!await _canDownloadNow()) return false;
+
+        final existing = await _store.getPartialSize(key);
+        final uri = Uri.parse(targetUrl);
+        final req = http.Request('GET', uri);
+        if (existing > 0) {
+          req.headers['Range'] = 'bytes=$existing-';
+        }
+
+        try {
+          final streamed =
+              await _client.send(req).timeout(const Duration(seconds: 20));
+
+          final detectedExt = FileStore.detectExtension(
+            contentType: streamed.headers['content-type'],
+            resolvedUri: streamed.request?.url ?? uri,
+          );
+
+          if (streamed.statusCode == 416 && existing > 0) {
+            await _store.commitPartial(key, extension: detectedExt);
+            _downloadedKeys.add(key);
+            await _prefetchTimingSafe(track);
+            return true;
+          }
+
+          if (streamed.statusCode != 200 && streamed.statusCode != 206) {
+            if (streamed.statusCode >= 400 && streamed.statusCode < 500) {
+              _log?.error('DL', 'HTTP ${streamed.statusCode} for $key');
+              return false;
+            }
+            throw Exception('HTTP ${streamed.statusCode}');
+          }
+
+          final isResume = streamed.statusCode == 206 && existing > 0;
+          final contentLen = streamed.contentLength ?? 0;
+          final totalBytes =
+              contentLen > 0 ? (isResume ? existing + contentLen : contentLen) : 0;
+
+          DateTime lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
+          double lastProgressValue = -1.0;
+          final finalWritten = await _store.writePartialStream(
+            key,
+            streamed.stream,
+            append: isResume,
+            initialBytes: existing,
+            isCancelled: () => _cancelledKeys.contains(key),
+            onBytesWritten: (written) {
+              if (totalBytes > 0) {
+                final frac = (written / totalBytes).clamp(0.0, 1.0);
+                _activeProgress[key] = frac;
+                final now = DateTime.now();
+                if (now.difference(lastProgressNotify).inMilliseconds >= 150 ||
+                    (frac - lastProgressValue) >= 0.02 ||
+                    frac >= 1.0) {
+                  lastProgressNotify = now;
+                  lastProgressValue = frac;
+                  _notify();
+                }
+              }
+            },
+          );
+
+          if (totalBytes > 0 && finalWritten < totalBytes) {
+            throw Exception('Truncated transfer ($finalWritten/$totalBytes bytes)');
+          }
+
+          await _store.commitPartial(key, extension: detectedExt);
+          _downloadedKeys.add(key);
+          await _prefetchTimingSafe(track);
+          _log?.info('DL', 'Saved $key$detectedExt ($finalWritten bytes)');
+          return true;
+        } catch (e) {
+          if (_cancelledKeys.contains(key)) return false;
+          _log?.warn('DL', 'Retry ${attempt + 1}/4 for $key: $e');
+          if (attempt < 3) {
+            await Future<void>.delayed(_baseRetryDelay * (1 << attempt));
+          } else {
+            return false;
+          }
+        }
+      }
+      return false;
+    } finally {
+      _activeProgress.remove(key);
+      _cancelledKeys.remove(key);
+      _notify();
+    }
+  }
+
+  Future<void> downloadReciterAll(
+    String reciterSlug,
+    List<PlaybackTrack> tracks,
+  ) async {
+    if (!_store.supportsLocalFiles || tracks.isEmpty || _batchRunning) return;
+    await _writePendingBatch?.call(reciterSlug, tracks);
+    await _runBatch(reciterSlug, tracks);
+  }
+
+  Future<void> resumePendingBatchIfAny() async {
+    if (!_store.supportsLocalFiles || _batchRunning) return;
+    final pending = _readPendingBatch?.call();
+    if (pending == null || pending.$2.isEmpty) return;
+    await _runBatch(pending.$1, pending.$2);
+  }
+
+  Future<void> _runBatch(String reciterSlug, List<PlaybackTrack> tracks) async {
+    _batchRunning = true;
+    _cancelBatchRequested = false;
+
+    int done = tracks.where((t) => _downloadedKeys.contains(t.saveKey)).length;
+    final pending = tracks
+        .where((t) => !_downloadedKeys.contains(t.saveKey))
+        .toList();
+    bool pausedForWifi = false;
+    int cursor = 0;
+
+    _batchProgress = BatchDownloadProgress(
+      reciterSlug: reciterSlug,
+      completed: done,
+      total: tracks.length,
+    );
+    _notify();
+
+    Future<void> worker() async {
+      while (true) {
+        if (_cancelBatchRequested || pausedForWifi) return;
+        if (cursor >= pending.length) return;
+        final track = pending[cursor++];
+
+        if (!await _canDownloadNow()) {
+          pausedForWifi = true;
+          return;
+        }
+
+        final ok = await downloadTrack(track);
+        if (ok) done++;
+        _batchProgress = BatchDownloadProgress(
+          reciterSlug: reciterSlug,
+          completed: done,
+          total: tracks.length,
+        );
+        _notify();
+      }
+    }
+
+    try {
+      final workers = List.generate(
+        _maxConcurrentBatch.clamp(1, pending.isEmpty ? 1 : pending.length),
+        (_) => worker(),
+      );
+      await Future.wait(workers);
+
+      if (pausedForWifi && !_cancelBatchRequested) {
+        _batchProgress = BatchDownloadProgress(
+          reciterSlug: reciterSlug,
+          completed: done,
+          total: tracks.length,
+          pausedForWifi: true,
+        );
+        _notify();
+        return;
+      }
+
+      await _writePendingBatch?.call(null, const []);
+      _batchProgress = null;
+    } finally {
+      _batchRunning = false;
+      _cancelBatchRequested = false;
+      _notify();
+    }
+  }
+
+  void cancelBatchDownload() {
+    _cancelBatchRequested = true;
+    for (final key in _activeProgress.keys.toList()) {
+      _cancelledKeys.add(key);
+    }
+    unawaited(_writePendingBatch?.call(null, const []));
+    _batchProgress = null;
+    _notify();
+  }
+
+  int downloadedCountForReciter(String reciterSlug) {
+    final prefix = '${reciterSlug}_';
+    int count = 0;
+    for (final k in _downloadedKeys) {
+      if (k.startsWith(prefix)) count++;
+    }
+    return count;
+  }
+
+  Future<int> deleteReciterDownloads(String reciterSlug) async {
+    final prefix = '${reciterSlug}_';
+    final matching = _downloadedKeys.where((k) => k.startsWith(prefix)).toList();
+    if (matching.isEmpty) return 0;
+    for (final key in matching) {
+      await _store.deleteAllForKey(key);
+      _downloadedKeys.remove(key);
+    }
+    await _deleteReciterTimings?.call(reciterSlug);
+    _notify();
+    return matching.length;
+  }
+
+  Future<void> deleteDownload(String saveKey) async {
+    await _store.deleteAllForKey(saveKey);
+    _downloadedKeys.remove(saveKey);
+    _notify();
+  }
+
+  Future<int> getStreamCacheBytes() => _store.getStreamCacheBytes();
+  Future<int> getOfflineBytes() => _store.getOfflineBytes();
+  Future<void> clearStreamCache() => _store.clearStreamCache();
+
+  Future<void> _prefetchTimingSafe(PlaybackTrack track) async {
+    if (_prefetchTiming == null || track.timingBaseUrl.trim().isEmpty) return;
+    try {
+      await _prefetchTiming!(track);
+    } catch (e) {
+      _log?.warn('DL', 'Timing prefetch skipped for ${track.saveKey}: $e');
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _connSub?.cancel();
+    cancelBatchDownload();
+    _client.close();
+    super.dispose();
+  }
+}

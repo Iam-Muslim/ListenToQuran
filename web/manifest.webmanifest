@@ -1,0 +1,16 @@
+{
+  "name": "Listen2Quran \u2014 Listen to the Great Quran",
+  "short_name": "Listen2Quran",
+  "description": "Noiseless, restored 48 kHz Quranic recitations.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#0f5c52",
+  "icons": [
+    {
+      "src": "/assets/logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}
