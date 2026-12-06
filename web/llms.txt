@@ -1,0 +1,19 @@
+# Listen2Quran (The Great Quran) — Open Audio & Timing API
+
+> Free, keyless, CORS-enabled Quran Audio (48 kHz lossless FLAC & 128k Opus) and Letter/Word/Ayah Timing Sync REST API across 16 reciters and 1,806 surahs.
+
+Base URL: https://listen2quraan.pages.dev
+Website: https://listen2quran.app
+Dataset: https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text
+
+## Audio API
+- GET /api/v1/reciters — List all reciters with slug, available_surahs, stream_format, master_format, has_timing, and timing_provider (?lang=en|ar, ?recommended=true).
+- GET /api/v1/reciters/{reciter_slug} — Full reciter profile and audio_files manifest.
+- GET /api/v1/suwar — All 114 surahs with Arabic/English names and ayah counts.
+- GET /api/v1/surah/{reciter_slug}/{surah} — Returns audio_url, stream_url (128k Opus), master_url (48 kHz FLAC), and timing_url.
+- GET /audio/{reciter_slug}/{surah} — Direct HTTP 302 audio redirect with HTTP 206 byte-range seeking (add .flac for lossless master).
+- GET /api/v1/health — Live catalog version, updated date, total reciters, and total surahs.
+
+## Timing & Sync API
+- GET /api/v1/timing/{reciter_slug}/{surah}?level=letter|word|ayah — Unified letter-by-letter, word-by-word, or ayah-by-ayah timestamps (MP3Quran v4 & Quran.com v4). Returns 404 { "has_timing": false } if timing is not yet available for a reciter.
+- GET /api/v1/text/{surah} — Official Hafs Uthmani Quran text aligned 1-to-1 with /api/v1/timing/ indices.

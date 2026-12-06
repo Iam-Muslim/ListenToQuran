@@ -1020,6 +1020,8 @@ const I18N = {
     statusPlayingOrig: "Playing · Original",
     statusPausedOrig: "Paused · Original",
     apiTitle: "Developer API",
+    apiBranchAudio: "Audio API",
+    apiBranchTiming: "Timing & Sync API",
     apiDesc: "Free, keyless REST & direct audio endpoints — works dynamically for every reciter.",
     footerSawt: "Restored with SAWT V6.2 Pro · 48 kHz Audio Restoration",
     footerUpdated: "Last updated",
@@ -1073,6 +1075,8 @@ const I18N = {
     statusPlayingOrig: "قيد التشغيل · التسجيل الأصلي",
     statusPausedOrig: "متوقف مؤقتاً · التسجيل الأصلي",
     apiTitle: "واجهة المطورين (API)",
+    apiBranchAudio: "API الصوت",
+    apiBranchTiming: "API التوقيت والمزامنة",
     apiDesc: "واجهة مجانية ومباشرة بدون مفتاح API، تعمل تلقائياً مع جميع القراء والسور.",
     footerSawt: "مُعالَج بنموذج SAWT V6.2 Pro · تنقية صوتية 48 kHz",
     footerUpdated: "آخر تحديث",
@@ -1104,6 +1108,7 @@ const state = {
   abLoading: false,
   apiReciterId: null,
   apiCodeLang: "js",
+  apiBranch: "audio",
   apiEndpoint: "surah",
 };
 
@@ -1533,8 +1538,60 @@ function renderApi() {
   const base = CANONICAL_API_BASE;
   if ($("apiBaseUrl")) $("apiBaseUrl").textContent = base;
 
+  const branch = state.apiBranch || "audio";
+  if ($("apiAudioEndpoints")) $("apiAudioEndpoints").style.display = branch === "audio" ? "" : "none";
+  if ($("apiTimingEndpoints")) $("apiTimingEndpoints").style.display = branch === "timing" ? "" : "none";
+  document.querySelectorAll(".api-branch-btn").forEach((b) => {
+    const active = b.dataset.apiBranch === branch;
+    b.classList.toggle("is-active", active);
+    b.setAttribute("aria-selected", active ? "true" : "false");
+  });
+
   const lang = state.apiCodeLang || "js";
-  const snippets = {
+  const snippets = branch === "timing" ? {
+    js: `const API = '${base}';
+
+// 1. Check reciter.has_timing from /api/v1/reciters (some reciters have no timing yet)
+const { reciters } = await fetch(\`\${API}/api/v1/reciters\`).then((r) => r.json());
+const rec = reciters.find((r) => r.has_timing);
+
+// 2. Fetch Quran text + letter/word timestamps in parallel
+const [textRes, timingRes] = await Promise.all([
+  fetch(\`\${API}/api/v1/text/1\`).then((r) => r.json()),
+  fetch(\`\${API}/api/v1/timing/\${rec.slug}/1\`).then((r) => r.json()),
+]);
+
+if (timingRes.provider === 'mp3quran_v4') {
+  // Each tuple: [ayah, wordIdx, letterIdx, startMs, endMs, aligned, conf]
+  const [ayah, wordIdx, letterIdx, startMs, endMs] = timingRes.data.letters[0];
+  console.log({ ayah, wordIdx, letterIdx, startMs, endMs });
+}`,
+    dart: `// Fetch unified Quran text + letter/word timing in Flutter
+const apiBase = '${base}';
+
+Future<Map<String, dynamic>?> fetchTiming(String reciterSlug, int surah) async {
+  final res = await http.get(Uri.parse('$apiBase/api/v1/timing/$reciterSlug/$surah'));
+  if (res.statusCode == 404) return null; // Reciter has no timing yet
+  return jsonDecode(res.body) as Map<String, dynamic>;
+}
+
+// Fetch matching Hafs Uthmani text (1-indexed ayah/word/letter match):
+// GET $apiBase/api/v1/text/$surah`,
+    python: `import requests
+
+API = "${base}"
+reciters = requests.get(f"{API}/api/v1/reciters").json()["reciters"]
+rec = next(r for r in reciters if r.get("has_timing"))
+
+text = requests.get(f"{API}/api/v1/text/1").json()
+timing = requests.get(f"{API}/api/v1/timing/{rec['slug']}/1").json()
+print("Provider:", timing["provider"], "| Granularity:", timing["granularity"])`,
+    curl: `# 1. Fetch letter/word timing for any reciter & surah
+curl -s "${base}/api/v1/timing/yasser-al-dosari/1"
+
+# 2. Fetch matching Hafs Uthmani surah text
+curl -s "${base}/api/v1/text/1"`,
+  } : {
     js: `const API = '${base}';
 
 // 1. Fetch all reciters dynamically (works for every reciter in the catalog)
@@ -1582,7 +1639,27 @@ curl -L -o surah.flac "${base}/audio/{reciter_slug}/{surah}.flac"`,
   };
   $("apiCode").textContent = snippets[lang] || snippets.js;
 
-  const aiPromptText = `Integrate the Listen2Quran Open Audio API (noiseless, SAWT V6.2 Pro 48 kHz mono restored Quran recitations).
+  const aiPromptText = branch === "timing" ? `Integrate the Listen2Quran Timing & Quran Sync API (letter-by-letter via MP3Quran v4 and word-by-word via Quran.com v4).
+
+BASE URL: ${base}
+AUTH & CORS: Free, keyless, CORS enabled (*).
+
+TIMING ENDPOINTS:
+1) GET ${base}/api/v1/reciters
+   Check reciter.has_timing (boolean) and reciter.timing_provider ("mp3quran_v4" | "quran_com_v4" | null).
+   Some reciters do not have timing data yet — always guard with reciter.has_timing and handle HTTP 404 gracefully.
+
+2) GET ${base}/api/v1/text/{surah} (surah: 1..114)
+   Returns official Hafs Uthmani Quran text from MP3Quran v4 whose ayah, word, and letter indices align with /api/v1/timing/.
+
+3) GET ${base}/api/v1/timing/{reciter_slug}/{surah}
+   - If provider == "mp3quran_v4": data.letters[] contains tuples [ayah, word_index, letter_index, start_ms, end_ms, is_aligned, confidence].
+   - If provider == "quran_com_v4": data.timestamps[].segments[] contains [word_index, start_ms, end_ms] per ayah.
+   - If reciter has no timing yet: returns HTTP 404 { "error": "timing_unavailable", "has_timing": false }.
+
+IMPLEMENTATION RULES:
+- Sync audio playback position (ms) against start_ms..end_ms to highlight letters or words smoothly.
+- Cache both /api/v1/text/{surah} and /api/v1/timing/{reciter_slug}/{surah} locally for offline highlighting.` : `Integrate the Listen2Quran Open Audio API (noiseless, SAWT V6.2 Pro 48 kHz mono restored Quran recitations).
 
 BASE URL (USE THIS IN APPS):
 ${base}
@@ -1598,10 +1675,10 @@ ALL ENDPOINTS:
    Query params (optional): ?lang=en|ar, ?recommended=true, ?rewayah=hafs
    Response:
    {
-     "version": "1.2",
-     "updated": "YYYY-MM-DD",
+     "version": "${state.catalog.version || "1.5"}",
+     "updated": "${state.catalog.updated || "YYYY-MM-DD"}",
      "base_url": "${base}",
-     "total_reciters": 7,
+     "total_reciters": ${state.catalog.reciters.length},
      "reciters": [{
        "id": "yasser-al-dosari",
        "slug": "yasser-al-dosari",
@@ -1635,7 +1712,7 @@ ALL ENDPOINTS:
    - Python/cURL download: curl -L -o 076.flac "${base}/audio/yasser-al-dosari/076.flac"
 
 6) GET ${base}/api/v1/health
-   Returns { "status": "ok", "updated": "...", "total_reciters": 7, "total_surahs": 554 }
+   Returns { "status": "ok", "version": "${state.catalog.version || "1.5"}", "updated": "${state.catalog.updated || "..."}", "total_reciters": ${state.catalog.reciters.length}, "total_surahs": ${state.catalog.reciters.reduce((s, r) => s + getAvailableSurahs(r).length, 0)} }
 
 ERROR CODES:
 - 400: Invalid surah number (must be 1..114)
@@ -1652,13 +1729,50 @@ IMPORTANT IMPLEMENTATION RULES:
   const pad = padSurah(sampleNum);
   const slug = rec.slug || rec.id;
   const s = SURAHS[sampleNum - 1];
-  const ep = state.apiEndpoint || "surah";
+  const ep = branch === "timing" ? "timing" : (state.apiEndpoint || "surah");
+  if ($("apiEndpointSel")) {
+    $("apiEndpointSel").style.display = branch === "timing" ? "none" : "";
+    syncCustomSelect($("apiEndpointSel"));
+  }
   $("apiReciterSel").style.display = (ep === "reciters" || ep === "suwar" || ep === "health") ? "none" : "";
   syncCustomSelect($("apiReciterSel"));
   syncCustomSelect($("apiEndpointSel"));
 
   let previewObj;
-  if (ep === "reciters") {
+  if (ep === "timing") {
+    const hasTiming = Boolean(rec.timing_base_url || rec.has_timing);
+    const provider = !hasTiming
+      ? null
+      : (rec.timing_provider || (String(rec.timing_base_url || "").includes("quran.com") ? "quran_com_v4" : "mp3quran_v4"));
+    previewObj = !hasTiming ? {
+      error: "timing_unavailable",
+      has_timing: false,
+      reciter: slug,
+      surah: sampleNum,
+      message: "Timing data is not available for this reciter yet.",
+    } : (provider === "quran_com_v4" ? {
+      reciter: slug,
+      surah: sampleNum,
+      has_timing: true,
+      provider: "quran_com_v4",
+      granularity: "word",
+      schema: "audio_file.timestamps[].segments -> [word_index, start_ms, end_ms]",
+      data: {
+        timestamps: [{ verse_key: `${sampleNum}:1`, timestamp_from: 0, timestamp_to: 4820, segments: [[1, 120, 940], [2, 940, 2110]] }],
+      },
+    } : {
+      reciter: slug,
+      surah: sampleNum,
+      has_timing: true,
+      provider: "mp3quran_v4",
+      granularity: "letter",
+      schema: "[ayah, word_index, letter_index, start_ms, end_ms, is_aligned, confidence]",
+      data: {
+        surah: sampleNum,
+        letters: [[1, 1, 1, 120, 340, 1, 0.98], [1, 1, 2, 340, 560, 1, 1]],
+      },
+    });
+  } else if (ep === "reciters") {
     previewObj = {
       version: state.catalog.version || "1.2",
       updated: state.catalog.updated,
@@ -2102,6 +2216,12 @@ function bindEvents() {
   });
   $("copyAiPromptBtn")?.addEventListener("click", () => {
     navigator.clipboard?.writeText($("apiAiPrompt").textContent || "").then(() => showToast(t("copied")));
+  });
+  document.querySelectorAll(".api-branch-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.apiBranch = btn.dataset.apiBranch || "audio";
+      renderApi();
+    });
   });
   document.querySelectorAll(".code-tab").forEach((btn) => {
     btn.addEventListener("click", () => {

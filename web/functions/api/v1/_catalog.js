@@ -109,6 +109,12 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     stream_base_url: streamBase,
     hf_tree_url: rec.hf_tree_url || "",
     timing_base_url: rec.timing_base_url || null,
+    has_timing: Boolean(rec.timing_base_url),
+    timing_provider: !rec.timing_base_url
+      ? null
+      : (rec.timing_base_url.includes("mp3quran.net")
+          ? "mp3quran_v4"
+          : (rec.timing_base_url.includes("quran.com") ? "quran_com_v4" : "custom")),
     surah_total: avail.length,
     surah_list: avail.join(","),
     available_surahs: avail,
@@ -144,6 +150,8 @@ export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
     download_url: `${origin}/audio/${slug}/${pad}.flac`,
     stream_url: streamUrl,
     master_url: masterUrl,
+    has_timing: Boolean(rec.timing_base_url),
+    timing_url: rec.timing_base_url ? `${origin}/api/v1/timing/${slug}/${num}` : null,
     stream_format: streamFmt,
     master_format: rec.master_format || "flac",
     sample_rate_hz: rec.sample_rate_hz || 48000,

@@ -76,8 +76,8 @@ class _RecitersViewState extends State<RecitersView> {
     final services = ServicesScope.of(context);
     final audio = services.audio;
 
-    if (audio.currentTrack?.reciterSlug == reciter.slug) {
-      await audio.togglePlayPause();
+    if (audio.currentTrack?.reciterSlug == reciter.slug && audio.isPlaying) {
+      await audio.pause();
       return;
     }
 
@@ -90,7 +90,15 @@ class _RecitersViewState extends State<RecitersView> {
       final tracks = res.data
           .map((s) => PlaybackTrack.fromReciterAndSurah(reciter, s))
           .toList(growable: false);
-      unawaited(audio.playQueue(tracks));
+      int startIndex = 0;
+      for (final recent in services.storage.recentTracks) {
+        if (recent.reciterSlug == reciter.slug) {
+          final idx = tracks.indexWhere((t) => t.surahNumber == recent.surahNumber);
+          if (idx >= 0) startIndex = idx;
+          break;
+        }
+      }
+      unawaited(audio.playQueue(tracks, startIndex: startIndex));
       if (mounted) NowPlayingSheet.open(context);
     } catch (_) {
       widget.onSelectReciter(reciter);

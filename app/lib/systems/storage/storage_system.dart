@@ -12,6 +12,7 @@ class StorageSystem extends ChangeNotifier {
   static const _kLang = 'l2q_lang';
   static const _kWifiOnly = 'l2q_wifi_only';
   static const _kLosslessAudio = 'l2q_lossless_audio';
+  static const _kWelcomeShown = 'l2q_welcome_shown';
   static const _kSession = 'l2q_session';
   static const _kPendingBatch = 'l2q_pending_batch';
   static const _kPlaylists = 'l2q_playlists';
@@ -130,6 +131,7 @@ class StorageSystem extends ChangeNotifier {
   AppLang get lang => _lang;
   bool get wifiOnlyDownloads => _wifiOnlyDownloads;
   bool get losslessAudio => _losslessAudio;
+  bool get hasSeenWelcome => _prefs.getBool(_kWelcomeShown) ?? false;
   /// Automatic 5 GB ceiling for temporary streamed cache (manual downloads are uncapped).
   int get streamCacheLimitBytes => 5 * 1024 * 1024 * 1024;
   List<String> get favoriteReciterSlugs => _favoriteReciterSlugsView;
@@ -191,6 +193,10 @@ class StorageSystem extends ChangeNotifier {
     _losslessAudio = value;
     notifyListeners();
     await _prefs.setBool(_kLosslessAudio, value);
+  }
+
+  Future<void> markWelcomeSeen() async {
+    await _prefs.setBool(_kWelcomeShown, true);
   }
 
   int readPositionMs(String saveKey) => _prefs.getInt('$_kPosPrefix$saveKey') ?? 0;

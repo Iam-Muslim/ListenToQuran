@@ -181,6 +181,7 @@ class AudioSystem extends ChangeNotifier {
     _stateSub = _player.playerStateStream.listen(_onPlayerState);
     _posSub = _player.positionStream.listen(_onPosition);
     _durSub = _player.durationStream.listen((dur) {
+      if (_isLoadingSource) return;
       if (dur != null && dur > Duration.zero && dur != _duration) {
         _duration = dur;
         _persistSession();
@@ -188,6 +189,7 @@ class AudioSystem extends ChangeNotifier {
       }
     });
     _bufSub = _player.bufferedPositionStream.listen((buf) {
+      if (_isLoadingSource) return;
       _bufferedPosition = buf;
     });
     _eventSub = _player.playbackEventStream.listen(
@@ -317,26 +319,15 @@ class AudioSystem extends ChangeNotifier {
     if (tracks.isEmpty) return;
     unawaited(NotificationPermission.ensureRequestedOnce());
     final clampedIdx = startIndex.clamp(0, tracks.length - 1);
-    final sameLoadedTrack = currentTrack?.saveKey == tracks[clampedIdx].saveKey &&
-        _player.audioSource != null &&
-        _status != PlaybackStatus.error &&
-        _status != PlaybackStatus.idle &&
-        _status != PlaybackStatus.completed;
     _reconnectTimer?.cancel();
     _reconnectAttempts = 0;
     _queueSystem.replaceQueue(tracks, startIndex: clampedIdx);
     _persistSession();
-    if (sameLoadedTrack) {
-      if (!isPlaying) await play();
-      return;
-    }
     _wantsToPlay = true;
 
     final track = currentTrack!;
     unawaited(_recordRecent?.call(track));
-    final savedMs = _readPosition?.call(track.saveKey) ?? 0;
-    final resumeAt = savedMs > 2000 ? Duration(milliseconds: savedMs) : Duration.zero;
-    await _loadCurrent(resumeFrom: resumeAt, autoPlay: true);
+    await _loadCurrent(resumeFrom: Duration.zero, autoPlay: true);
   }
 
   void playNext(PlaybackTrack track) {
@@ -598,7 +589,12 @@ class AudioSystem extends ChangeNotifier {
     final gen = ++_loadGeneration;
     _handlingCompletion = false;
     _isLoadingSource = true;
+    if (_player.playing) {
+      unawaited(_player.pause().catchError((_) {}));
+    }
     _position = resumeFrom;
+    _duration = Duration.zero;
+    _bufferedPosition = Duration.zero;
     _lastNotifiedSec = resumeFrom.inSeconds;
     positionListenable.value = resumeFrom;
     if (wordPositionMsListenable.hasListeners) {
@@ -652,6 +648,10 @@ class AudioSystem extends ChangeNotifier {
       );
       if (gen != _loadGeneration || _disposed) return;
       _isLoadingSource = false;
+      final loadedDur = _player.duration;
+      if (loadedDur != null && loadedDur > Duration.zero) {
+        _duration = loadedDur;
+      }
 
       _reconnectAttempts = 0;
       if (autoPlay && _wantsToPlay) {
@@ -780,7 +780,7 @@ class AudioSystem extends ChangeNotifier {
   }
 
   void _onPosition(Duration pos) {
-    if (_isLoadingSource && pos == Duration.zero && _position > Duration.zero) {
+    if (_isLoadingSource) {
       return;
     }
     _position = pos;
@@ -801,6 +801,7 @@ class AudioSystem extends ChangeNotifier {
   }
 
   void _persistPosition({required bool force}) {
+    if (_isLoadingSource) return;
     final track = currentTrack;
     if (track == null || _savePosition == null) return;
     final now = DateTime.now();
@@ -876,7 +877,13 @@ class AudioSystem extends ChangeNotifier {
         await next();
       } else {
         _wantsToPlay = false;
-        _status = PlaybackStatus.paused;
+        _position = Duration.zero;
+        _lastNotifiedSec = 0;
+        positionListenable.value = Duration.zero;
+        if (wordPositionMsListenable.hasListeners) {
+          wordPositionMsListenable.value = 0;
+        }
+        _status = PlaybackStatus.completed;
         _notify();
         await _player.pause();
         await _player.seek(Duration.zero);

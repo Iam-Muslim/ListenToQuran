@@ -23,6 +23,7 @@ class _AppShellState extends State<AppShell> {
   final Set<int> _visitedTabs = <int>{0};
   Reciter? _selectedReciter;
   ValueNotifier<int>? _errorNotifier;
+  bool _checkedWelcome = false;
 
   @override
   void didChangeDependencies() {
@@ -33,6 +34,143 @@ class _AppShellState extends State<AppShell> {
       _errorNotifier = nextNotifier;
       _errorNotifier!.addListener(_onPlaybackError);
     }
+    if (!_checkedWelcome) {
+      _checkedWelcome = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowWelcome());
+    }
+  }
+
+  Future<void> _maybeShowWelcome() async {
+    if (!mounted) return;
+    final services = ServicesScope.of(context);
+    if (services.storage.hasSeenWelcome || !services.downloads.supportsOfflineStorage) {
+      return;
+    }
+    await services.storage.markWelcomeSeen();
+    if (!mounted) return;
+
+    final isAr = services.storage.lang == AppLang.ar;
+    final scheme = Theme.of(context).colorScheme;
+    final size = MediaQuery.sizeOf(context);
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
+        child: Dialog(
+          backgroundColor: scheme.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 380,
+              maxHeight: size.height * 0.60,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 54,
+                      height: 54,
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.offline_pin_rounded,
+                        size: 28,
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    isAr ? 'أهلاً بك في استمع للقرآن' : 'Welcome to Listen2Quran',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainer,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.cloud_done_rounded,
+                              size: 20,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                isAr
+                                    ? 'تعمل السورة بالإنترنت في أول مرة فقط، ثم تُحفظ تلقائياً لتستمع إليها لاحقاً بدون إنترنت.'
+                                    : 'Each surah uses internet the first time you play it, then saves automatically so you can replay it offline.',
+                                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                                      height: 1.45,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.download_for_offline_rounded,
+                              size: 20,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                isAr
+                                    ? 'ويمكنك أيضاً تحميل قارئك المفضل كاملاً للاستماع في أي وقت.'
+                                    : 'You can also download any reciter in full to listen anytime.',
+                                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                                      height: 1.45,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: Text(
+                      isAr ? 'ابدأ الاستماع' : 'Start Listening',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _onPlaybackError() {

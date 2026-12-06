@@ -458,7 +458,17 @@ class _SurahsViewState extends State<SurahsView> {
                                           ),
                                         ),
                                         onPressed: () {
-                                            audio.playQueue(allTracks);
+                                            int startIndex = 0;
+                                            for (final recent in services.storage.recentTracks) {
+                                              if (recent.reciterSlug == widget.reciter.slug) {
+                                                final idx = allTracks.indexWhere(
+                                                  (t) => t.surahNumber == recent.surahNumber,
+                                                );
+                                                if (idx >= 0) startIndex = idx;
+                                                break;
+                                              }
+                                            }
+                                            audio.playQueue(allTracks, startIndex: startIndex);
                                             NowPlayingSheet.open(context);
                                           },
                                         icon: const Icon(
