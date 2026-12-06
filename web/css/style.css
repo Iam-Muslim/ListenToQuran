@@ -2435,3 +2435,62 @@ button, a, .reciter-card, .surah-card {
 .timing-schema-box code {
   font-size: 0.78rem;
 }
+
+/* ── Minimal Download Quality Modal ── */
+.dl-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.52);
+}
+.dl-modal.is-open { display: flex; }
+.dl-dialog {
+  width: 100%;
+  max-width: 390px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 18px 18px 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+.dl-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.dl-head h3 { margin: 0; font-size: 1rem; font-weight: 700; }
+.dl-sub { margin-top: 3px; font-size: 0.82rem; color: var(--ink-muted); }
+.dl-close {
+  border: 0;
+  background: var(--surface-alt);
+  color: var(--ink-muted);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+}
+.dl-opts { display: flex; flex-direction: column; gap: 10px; }
+.dl-opt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.dl-opt:hover { border-color: var(--accent); }
+.dl-opt-title { font-size: 0.92rem; font-weight: 700; }
+.dl-opt-desc { font-size: 0.8rem; color: var(--ink-muted); }

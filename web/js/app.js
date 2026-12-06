@@ -1139,7 +1139,41 @@ function getStreamUrl(rec, num) {
   // Always stream 48 kHz lossless FLAC on the website (100% Safari/iOS compatible).
   return getMasterUrl(rec, num);
 }
-function getDownloadUrl(rec, num) { return getMasterUrl(rec, num); }
+function withAttachmentParam(url) {
+  if (!url) return "";
+  if (url.includes("huggingface.co") && !url.includes("download=true")) {
+    return url + (url.includes("?") ? "&download=true" : "?download=true");
+  }
+  return url;
+}
+function getDownloadUrl(rec, num) { return withAttachmentParam(getMasterUrl(rec, num)); }
+function getOpusDownloadUrl(rec, num) {
+  if (!rec || !rec.stream_base_url) return "";
+  return withAttachmentParam(`${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.${rec.stream_format || "opus"}`);
+}
+function closeDownloadModal() {
+  $("dlModal")?.classList.remove("is-open");
+}
+function openDownloadChoice(rec, num) {
+  if (!rec || !num) return;
+  const flacUrl = getDownloadUrl(rec, num);
+  const opusUrl = getOpusDownloadUrl(rec, num);
+  if (!opusUrl || !$("dlModal")) {
+    location.href = flacUrl;
+    return;
+  }
+  const isAr = state.lang === "ar";
+  const s = SURAHS[num - 1];
+  $("dlModalTitle").textContent = isAr ? "اختر جودة التحميل" : "Choose Download Quality";
+  $("dlModalSub").textContent = s ? `${num}. ${isAr ? s[1] : s[2]} — ${isAr ? rec.name_ar : rec.name_en}` : "";
+  $("dlOptFlacTitle").textContent = isAr ? "الجودة الأصلية (FLAC)" : "Original Quality (FLAC)";
+  $("dlOptFlacDesc").textContent = isAr ? "أعلى نقاء بدون ضغط · حجم أكبر" : "Highest quality · 48 kHz lossless, larger file";
+  $("dlOptOpusTitle").textContent = isAr ? "حجم أصغر (Opus)" : "Smaller Size (Opus)";
+  $("dlOptOpusDesc").textContent = isAr ? "نصف الحجم تقريباً · صوت واضح" : "About half the size · clear everyday audio";
+  $("dlOptFlac").href = flacUrl;
+  $("dlOptOpus").href = opusUrl;
+  $("dlModal").classList.add("is-open");
+}
 function getOriginalUrl(rec, num) {
   if (!rec.original_base_url) return "";
   const fname = rec.original_pad === 3 ? padSurah(num) : String(num);
@@ -1348,7 +1382,11 @@ function renderSurahs() {
       toggleBookmark(rec.id, num);
       renderSurahs();
     });
-    row.querySelector(".dl-btn").addEventListener("click", (e) => e.stopPropagation());
+    row.querySelector(".dl-btn").addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openDownloadChoice(rec, num);
+    });
     row.addEventListener("click", () => playSurah(rec, num));
     row.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playSurah(rec, num); }
@@ -2100,6 +2138,26 @@ function bindEvents() {
   seekEl.addEventListener("input", (e) => {
     seekEl.style.setProperty("--seek-pct", (Number(e.target.value) / 10).toFixed(2) + "%");
     if (player.audio.duration) player.seek((Number(e.target.value) / 1000) * player.audio.duration);
+  });
+  $("playerDl")?.addEventListener("click", (e) => {
+    if (!state.playingReciter || !state.currentSurah) return;
+    e.preventDefault();
+    openDownloadChoice(state.playingReciter, state.currentSurah);
+  });
+  $("abDlLink")?.addEventListener("click", (e) => {
+    const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
+    if (!rec || !state.compareSurah) return;
+    e.preventDefault();
+    openDownloadChoice(rec, state.compareSurah);
+  });
+  $("dlModalClose")?.addEventListener("click", closeDownloadModal);
+  $("dlModal")?.addEventListener("click", (e) => {
+    if (e.target === $("dlModal")) closeDownloadModal();
+  });
+  $("dlOptFlac")?.addEventListener("click", closeDownloadModal);
+  $("dlOptOpus")?.addEventListener("click", closeDownloadModal);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeDownloadModal();
   });
   $("shareBtn").addEventListener("click", () => {
     if (!state.playingReciter || !state.currentSurah) return;
