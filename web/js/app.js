@@ -154,7 +154,7 @@ class QuranAudioEngine {
       this.abAudio.src = this.abUrls[mode];
       this.abAudio.load();
       await new Promise((resolve) => {
-        const timer = setTimeout(done, 5000);
+        const timer = setTimeout(done, 10000);
         function done() {
           clearTimeout(timer);
           resolve();
@@ -171,7 +171,11 @@ class QuranAudioEngine {
     }
     if (wasPlaying) {
       this.audio.pause();
-      await this.abAudio.play();
+      try {
+        await this.abAudio.play();
+      } catch (_) {
+        return false;
+      }
     }
     return true;
   }
@@ -1127,7 +1131,7 @@ function getMasterUrl(rec, num) {
   return `${base}/${padSurah(num)}.${rec.master_format || "flac"}`;
 }
 function getStreamUrl(rec, num) {
-  if (rec.stream_base_url) return `${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.${rec.stream_format || "m4a"}`;
+  // Always stream 48 kHz lossless FLAC on the website (100% Safari/iOS compatible).
   return getMasterUrl(rec, num);
 }
 function getDownloadUrl(rec, num) { return getMasterUrl(rec, num); }
@@ -1186,7 +1190,13 @@ function showView(view) {
     const active = b.dataset.nav === view || (view === "reciter" && b.dataset.nav === "home");
     b.classList.toggle("is-active", active);
   });
-  if (view === "compare") renderCompare();
+  if (view === "compare") {
+    if (state.playingReciter && state.currentSurah) {
+      state.compareReciterId = state.playingReciter.id;
+      state.compareSurah = state.currentSurah;
+    }
+    renderCompare();
+  }
   if (view === "api") renderApi();
   window.scrollTo({ top: 0, behavior: "instant" });
 }
@@ -1396,6 +1406,8 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   if (!rec) return;
   state.playingReciter = rec;
   state.currentSurah = num;
+  state.compareReciterId = rec.id;
+  state.compareSurah = num;
   renderPlayerUI();
   renderSurahs();
   try {

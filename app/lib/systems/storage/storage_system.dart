@@ -212,7 +212,7 @@ class StorageSystem extends ChangeNotifier {
   }
 
   Future<void> clearCachedApiJson() async {
-    final apiPrefix = '${_kJsonPrefix}api_';
+    const apiPrefix = '${_kJsonPrefix}api_';
     final staleKeys = _prefs.getKeys().where((k) => k.startsWith(apiPrefix)).toList();
     for (final k in staleKeys) {
       await _prefs.remove(k);

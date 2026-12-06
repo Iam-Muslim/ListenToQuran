@@ -394,7 +394,7 @@ class DownloadSystem extends ChangeNotifier {
   Future<void> _prefetchTimingSafe(PlaybackTrack track) async {
     if (_prefetchTiming == null || track.timingBaseUrl.trim().isEmpty) return;
     try {
-      await _prefetchTiming!(track);
+      await _prefetchTiming(track);
     } catch (e) {
       _log?.warn('DL', 'Timing prefetch skipped for ${track.saveKey}: $e');
     }
