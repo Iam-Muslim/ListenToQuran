@@ -30,12 +30,14 @@ class ApiResult<T> {
 
 class HealthInfo {
   final String status;
+  final String version;
   final String updated;
   final int totalReciters;
   final int totalSurahs;
 
   const HealthInfo({
     required this.status,
+    this.version = '',
     required this.updated,
     required this.totalReciters,
     required this.totalSurahs,
@@ -44,6 +46,7 @@ class HealthInfo {
   factory HealthInfo.fromJson(Map<String, dynamic> json) {
     return HealthInfo(
       status: (json['status'] ?? 'unknown').toString(),
+      version: (json['version'] ?? '').toString(),
       updated: (json['updated'] ?? '').toString(),
       totalReciters: (json['total_reciters'] as num?)?.toInt() ?? 0,
       totalSurahs: (json['total_surahs'] as num?)?.toInt() ?? 0,

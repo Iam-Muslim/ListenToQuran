@@ -1181,7 +1181,7 @@ function applyLang() {
   renderResumeBar();
 }
 
-function showView(view) {
+function showView(view, opts = {}) {
   state.view = view;
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("is-active"));
   const target = $("view-" + view);
@@ -1191,7 +1191,7 @@ function showView(view) {
     b.classList.toggle("is-active", active);
   });
   if (view === "compare") {
-    if (state.playingReciter && state.currentSurah) {
+    if (!opts.preserveCompareSelection && state.playingReciter && state.currentSurah) {
       state.compareReciterId = state.playingReciter.id;
       state.compareSurah = state.currentSurah;
     }
@@ -1408,6 +1408,7 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   state.currentSurah = num;
   state.compareReciterId = rec.id;
   state.compareSurah = num;
+  if (state.view === "compare") renderCompare();
   renderPlayerUI();
   renderSurahs();
   try {
@@ -1899,8 +1900,13 @@ function bindEvents() {
     playSurah(state.viewedReciter, avail[0]);
   });
   $("recCompareBtn").addEventListener("click", () => {
-    if (state.viewedReciter) state.compareReciterId = state.viewedReciter.id;
-    showView("compare");
+    if (state.viewedReciter) {
+      state.compareReciterId = state.viewedReciter.id;
+      if (state.playingReciter?.id === state.viewedReciter.id && state.currentSurah) {
+        state.compareSurah = state.currentSurah;
+      }
+    }
+    showView("compare", { preserveCompareSelection: true });
   });
   $("surahSearch").addEventListener("input", renderSurahs);
   $("filterAllBtn").addEventListener("click", () => {
@@ -2053,9 +2059,14 @@ function bindEvents() {
     updateCompareStatusUI();
   });
   $("abOrigBtn").addEventListener("click", async () => {
-    state.abLoading = !player.abAudio.paused;
+    state.abLoading = true;
     updateCompareStatusUI();
-    try { await player.switchABMode("original"); } catch (_) { showToast(t("audioError")); }
+    try {
+      const ok = await player.switchABMode("original");
+      if (!ok) showToast(t("audioError"));
+    } catch (_) {
+      showToast(t("audioError"));
+    }
     state.abLoading = false;
     updateCompareStatusUI();
   });

@@ -65,12 +65,14 @@ class ApiSystem {
       if (decoded is! Map<String, dynamic>) return false;
 
       final health = HealthInfo.fromJson(decoded);
+      final fingerprint =
+          '${health.version}|${health.updated}|${health.totalReciters}|${health.totalSurahs}';
       final prev = _readDisk?.call(_kCatalogVersionKey);
-      if (health.updated.isNotEmpty && health.updated != prev) {
-        _log?.info('API', 'Catalog updated ($prev -> ${health.updated}); refreshing cache');
+      if (health.updated.isNotEmpty && fingerprint != prev) {
+        _log?.info('API', 'Catalog updated ($prev -> $fingerprint); refreshing cache');
         _memCache.clear();
         await _clearDiskCache?.call();
-        await _writeDisk?.call(_kCatalogVersionKey, health.updated);
+        await _writeDisk?.call(_kCatalogVersionKey, fingerprint);
         catalogVersionListenable.value = catalogVersionListenable.value + 1;
         return true;
       }

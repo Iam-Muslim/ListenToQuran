@@ -10,7 +10,7 @@ export const API_CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Accept, Range",
-  "Cache-Control": "public, max-age=300",
+  "Cache-Control": "public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
 };
 export function corsPreflight() {
   return new Response(null, { status: 204, headers: API_CORS });
@@ -116,6 +116,11 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     master_format: rec.master_format || "flac",
     sample_rate_hz: rec.sample_rate_hz || 48000,
     channels: rec.channels || 1,
+    original_source_name: rec.original_source_name || null,
+    original_source_page: rec.original_source_page || null,
+    original_base_url: rec.original_base_url || null,
+    original_format: rec.original_format || "mp3",
+    original_pad: rec.original_pad ?? 3,
   };
 }
 
@@ -146,35 +151,24 @@ export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
   };
 }
 
-function countCatalogSurahs(cat) {
-  return (cat?.reciters || []).reduce((acc, r) => acc + (Array.isArray(r.available_surahs) ? r.available_surahs.length : 0), 0);
-}
-
 export async function loadLiveCatalog(context) {
-  let hfCat = null;
-  let bundledCat = null;
-
   try {
     const res = await fetch(HF_CATALOG_URL, { cf: { cacheTtl: 300, cacheEverything: true } });
     if (res.ok) {
       const data = await res.json();
-      if (data && Array.isArray(data.reciters) && data.reciters.length > 0) hfCat = data;
+      if (data && Array.isArray(data.reciters) && data.reciters.length > 0) {
+        return { catalog: data, source: "huggingface-live" };
+      }
     }
   } catch (_) {}
 
   try {
     const reqUrl = new URL(context.request.url);
     const fallbackRes = await context.env.ASSETS.fetch(new Request(`${reqUrl.origin}/api/v1/reciters.json`));
-    if (fallbackRes.ok) bundledCat = await fallbackRes.json();
+    if (fallbackRes.ok) {
+      return { catalog: await fallbackRes.json(), source: "bundled-fallback" };
+    }
   } catch (_) {}
 
-  if (hfCat && bundledCat) {
-    const hfScore = countCatalogSurahs(hfCat);
-    const bScore = countCatalogSurahs(bundledCat);
-    if (hfScore >= bScore) return { catalog: hfCat, source: "huggingface-live" };
-    return { catalog: bundledCat, source: "bundled-newer" };
-  }
-  if (hfCat) return { catalog: hfCat, source: "huggingface-live" };
-  if (bundledCat) return { catalog: bundledCat, source: "bundled-fallback" };
-  return { catalog: { version: "1.3", updated: "2026-12-05", reciters: [] }, source: "empty" };
+  return { catalog: { version: "1.4", updated: "2026-12-06", reciters: [] }, source: "empty" };
 }
