@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../../app/app_services.dart';
 import '../../core/models.dart';
 import '../../core/search_utils.dart';
@@ -165,7 +166,7 @@ class _RecitersViewState extends State<RecitersView> {
                     await _future;
                   },
                   child: CustomScrollView(
-                    cacheExtent: 600,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     slivers: [
                       if (_query.isEmpty)

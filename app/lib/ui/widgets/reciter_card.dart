@@ -13,6 +13,7 @@ class ReciterPosterCard extends StatefulWidget {
   final VoidCallback onToggleFavorite;
 
   const ReciterPosterCard({
+    super.key,
     required this.reciter,
     required this.lang,
     required this.isPlaying,
@@ -234,7 +235,7 @@ class _ReciterPosterCardState extends State<ReciterPosterCard> {
 class PureAudioBanner extends StatelessWidget {
   final bool isAr;
 
-  const PureAudioBanner({required this.isAr});
+  const PureAudioBanner({super.key, required this.isAr});
 
   @override
   Widget build(BuildContext context) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../../app/app_services.dart';
 import '../../core/l10n.dart';
 import '../../core/models.dart';
@@ -225,7 +226,7 @@ class _SurahsViewState extends State<SurahsView> {
                     await _future;
                   },
                   child: CustomScrollView(
-                    cacheExtent: 600,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     slivers: [
                       // Atmospheric Hero Banner

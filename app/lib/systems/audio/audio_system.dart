@@ -586,7 +586,7 @@ class AudioSystem extends ChangeNotifier {
 
     // Cache MP3Quran text + timings alongside the streamed audio so cached playback works 100% offline.
     if (track.timingBaseUrl.trim().isNotEmpty && _prefetchTiming != null) {
-      unawaited(_prefetchTiming!(track).catchError((_) {}));
+      unawaited(_prefetchTiming(track).catchError((_) {}));
     }
 
     final gen = ++_loadGeneration;

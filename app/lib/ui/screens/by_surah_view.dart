@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../../app/app_services.dart';
 import '../../core/l10n.dart';
 import '../../core/models.dart';
@@ -269,7 +270,7 @@ class _BySurahViewState extends State<BySurahView> {
 
                   return ListView.builder(
                     itemExtent: 72,
-                    cacheExtent: 600,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     addAutomaticKeepAlives: false,
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.fromLTRB(20, 6, 20, bottomPad),

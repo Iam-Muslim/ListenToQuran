@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../../core/models.dart';
 import '../../core/search_utils.dart';
 import 'pill_search_field.dart';
@@ -66,7 +67,7 @@ class _ReciterSearchListState extends State<ReciterSearchList> {
         else
           Flexible(
             child: ListView.builder(
-              cacheExtent: 400,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(400),
               addAutomaticKeepAlives: false,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: widget.listPadding,
