@@ -16,9 +16,9 @@ export async function onRequestHead(context) {
 
 export async function onRequestGet(context) {
   const rawSurah = String(context.params.surah || "").trim();
-  const match = rawSurah.match(/^(\d{1,3})(?:\.(flac|m4a|mp3))?$/i);
+  const match = rawSurah.match(/^(\d{1,3})(?:\.(flac|m4a|mp3|opus))?$/i);
   if (!match) {
-    return new Response("Invalid surah (expected 1-114, optionally .flac or .m4a)", { status: 400, headers: CORS });
+    return new Response("Invalid surah (expected 1-114, optionally .flac, .opus, .m4a, or .mp3)", { status: 400, headers: CORS });
   }
   const num = Number(match[1]);
   const ext = (match[2] || "").toLowerCase();

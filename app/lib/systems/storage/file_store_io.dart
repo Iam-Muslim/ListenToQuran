@@ -91,15 +91,19 @@ class _IoFileStore implements FileStore {
   }
 
   @override
-  Future<String?> promoteCachedStreamToOffline(String saveKey) async {
+  Future<String?> promoteCachedStreamToOffline(
+    String saveKey, {
+    String? sourceCacheKey,
+  }) async {
     try {
       final cacheDir = await _ensureJustAudioCacheDir();
       final offlineDir = await _ensureOfflineDir();
-      final prefix = _safe(saveKey);
+      final srcPrefix = _safe(sourceCacheKey ?? saveKey);
+      final dstPrefix = _safe(saveKey);
       for (final ext in FileStore.knownAudioExtensions) {
-        final src = File('${cacheDir.path}${Platform.pathSeparator}$prefix$ext');
+        final src = File('${cacheDir.path}${Platform.pathSeparator}$srcPrefix$ext');
         if (await src.exists() && await src.length() > 0) {
-          final dst = File('${offlineDir.path}${Platform.pathSeparator}$prefix$ext');
+          final dst = File('${offlineDir.path}${Platform.pathSeparator}$dstPrefix$ext');
           if (await dst.exists()) await dst.delete();
           await src.copy(dst.path);
           return dst.path;

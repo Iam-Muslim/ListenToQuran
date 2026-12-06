@@ -11,6 +11,7 @@ class StorageSystem extends ChangeNotifier {
   static const _kThemeMode = 'l2q_theme_mode';
   static const _kLang = 'l2q_lang';
   static const _kWifiOnly = 'l2q_wifi_only';
+  static const _kLosslessAudio = 'l2q_lossless_audio';
   static const _kSession = 'l2q_session';
   static const _kPendingBatch = 'l2q_pending_batch';
   static const _kPlaylists = 'l2q_playlists';
@@ -30,6 +31,7 @@ class StorageSystem extends ChangeNotifier {
   AppThemeMode _themeMode;
   AppLang _lang;
   bool _wifiOnlyDownloads;
+  bool _losslessAudio;
 
   StorageSystem._(
     this._prefs,
@@ -39,6 +41,7 @@ class StorageSystem extends ChangeNotifier {
     this._themeMode,
     this._lang,
     this._wifiOnlyDownloads,
+    this._losslessAudio,
   );
 
   static Future<StorageSystem> init() async {
@@ -71,6 +74,7 @@ class StorageSystem extends ChangeNotifier {
     }
 
     final wifiOnly = prefs.getBool(_kWifiOnly) ?? false;
+    final losslessAudio = prefs.getBool(_kLosslessAudio) ?? false;
 
     final recent = <PlaybackTrack>[];
     final rawRecent = prefs.getString(_kRecentTracks);
@@ -110,6 +114,7 @@ class StorageSystem extends ChangeNotifier {
       themeMode,
       lang,
       wifiOnly,
+      losslessAudio,
     );
   }
 
@@ -124,6 +129,7 @@ class StorageSystem extends ChangeNotifier {
   AppThemeMode get themeMode => _themeMode;
   AppLang get lang => _lang;
   bool get wifiOnlyDownloads => _wifiOnlyDownloads;
+  bool get losslessAudio => _losslessAudio;
   /// Automatic 5 GB ceiling for temporary streamed cache (manual downloads are uncapped).
   int get streamCacheLimitBytes => 5 * 1024 * 1024 * 1024;
   List<String> get favoriteReciterSlugs => _favoriteReciterSlugsView;
@@ -180,6 +186,13 @@ class StorageSystem extends ChangeNotifier {
     await _prefs.setBool(_kWifiOnly, value);
   }
 
+  Future<void> setLosslessAudio(bool value) async {
+    if (_losslessAudio == value) return;
+    _losslessAudio = value;
+    notifyListeners();
+    await _prefs.setBool(_kLosslessAudio, value);
+  }
+
   int readPositionMs(String saveKey) => _prefs.getInt('$_kPosPrefix$saveKey') ?? 0;
 
   Future<void> savePositionMs(String saveKey, int positionMs) async {
@@ -199,7 +212,7 @@ class StorageSystem extends ChangeNotifier {
   }
 
   Future<void> clearCachedApiJson() async {
-    const apiPrefix = '${_kJsonPrefix}api_';
+    final apiPrefix = '${_kJsonPrefix}api_';
     final staleKeys = _prefs.getKeys().where((k) => k.startsWith(apiPrefix)).toList();
     for (final k in staleKeys) {
       await _prefs.remove(k);

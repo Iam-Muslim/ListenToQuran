@@ -20,6 +20,7 @@ typedef SessionSaver = Future<void> Function(PlaybackSessionSnapshot snapshot);
 typedef SessionReader = PlaybackSessionSnapshot? Function();
 typedef RecentTrackRecorder = Future<void> Function(PlaybackTrack track);
 typedef AudioTimingPrefetcher = Future<void> Function(PlaybackTrack track);
+typedef AudioLosslessReader = bool Function();
 
 /// Isolated Zero-DSP Audio Engine.
 /// Delegates queue state to QueueSystem; owns raw playback, AudioSession,
@@ -39,6 +40,7 @@ class AudioSystem extends ChangeNotifier {
   final SessionReader? _readSession;
   final RecentTrackRecorder? _recordRecent;
   final AudioTimingPrefetcher? _prefetchTiming;
+  final AudioLosslessReader? _readLosslessAudio;
   final LogSystem? _log;
 
   PlaybackStatus _status = PlaybackStatus.idle;
@@ -95,6 +97,7 @@ class AudioSystem extends ChangeNotifier {
     SessionReader? readSession,
     RecentTrackRecorder? recordRecent,
     AudioTimingPrefetcher? prefetchTiming,
+    AudioLosslessReader? readLosslessAudio,
     LogSystem? log,
   }) {
     final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -136,6 +139,7 @@ class AudioSystem extends ChangeNotifier {
       readSession: readSession,
       recordRecent: recordRecent,
       prefetchTiming: prefetchTiming,
+      readLosslessAudio: readLosslessAudio,
       log: log,
     );
   }
@@ -155,6 +159,7 @@ class AudioSystem extends ChangeNotifier {
     SessionReader? readSession,
     RecentTrackRecorder? recordRecent,
     AudioTimingPrefetcher? prefetchTiming,
+    AudioLosslessReader? readLosslessAudio,
     LogSystem? log,
   })  : _player = player,
         _queueSystem = queueSystem ?? QueueSystem(),
@@ -170,6 +175,7 @@ class AudioSystem extends ChangeNotifier {
         _readSession = readSession,
         _recordRecent = recordRecent,
         _prefetchTiming = prefetchTiming,
+        _readLosslessAudio = readLosslessAudio,
         _log = log {
     _queueSystem.addListener(_notify);
     _stateSub = _player.playerStateStream.listen(_onPlayerState);
@@ -586,7 +592,7 @@ class AudioSystem extends ChangeNotifier {
 
     // Cache MP3Quran text + timings alongside the streamed audio so cached playback works 100% offline.
     if (track.timingBaseUrl.trim().isNotEmpty && _prefetchTiming != null) {
-      unawaited(_prefetchTiming(track).catchError((_) {}));
+      unawaited(_prefetchTiming!(track).catchError((_) {}));
     }
 
     final gen = ++_loadGeneration;
@@ -602,25 +608,35 @@ class AudioSystem extends ChangeNotifier {
     _notify();
 
     try {
+      final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+      final wantsLossless = _readLosslessAudio?.call() == true;
+      final targetStreamUrl = track.resolveAudioUrl(
+        lossless: wantsLossless,
+        iosNativeOnly: isIos,
+      );
+      final effectiveLossless =
+          wantsLossless || (targetStreamUrl == track.downloadUrl && targetStreamUrl != track.streamUrl);
+      final streamCacheKey = track.streamCacheKey(lossless: effectiveLossless);
+
       final offlinePath = bypassLocalFile
           ? null
           : (await _resolveCompletedPath?.call(track.saveKey) ??
-              await _resolveCachedStreamPath?.call(track.saveKey));
+              await _resolveCachedStreamPath?.call(streamCacheKey));
       if (gen != _loadGeneration || _disposed) return;
 
       if (forceFreshUrl && offlinePath == null) {
-        _invalidateDirectUrl?.call(track.streamUrl);
+        _invalidateDirectUrl?.call(targetStreamUrl);
       }
 
       final directUrl = offlinePath != null
-          ? track.streamUrl
-          : await (_resolveDirectUrl?.call(track.streamUrl) ??
-              Future<String>.value(track.streamUrl));
+          ? targetStreamUrl
+          : await (_resolveDirectUrl?.call(targetStreamUrl) ??
+              Future<String>.value(targetStreamUrl));
       if (gen != _loadGeneration || _disposed) return;
 
       final effectiveUrl = offlinePath != null
           ? directUrl
-          : (_wrapStreamProxy?.call(track.saveKey, directUrl) ?? directUrl);
+          : (_wrapStreamProxy?.call(streamCacheKey, directUrl) ?? directUrl);
 
       final resolved = buildPlatformAudioSource(
         streamUrl: effectiveUrl,
@@ -650,7 +666,15 @@ class AudioSystem extends ChangeNotifier {
       if (!_isPlayingOffline && _resolveDirectUrl != null) {
         final nextIdx = _queueSystem.currentIndex + 1;
         if (nextIdx >= 0 && nextIdx < _queueSystem.tracks.length) {
-          unawaited(_resolveDirectUrl.call(_queueSystem.tracks[nextIdx].streamUrl));
+          final nextTrack = _queueSystem.tracks[nextIdx];
+          unawaited(
+            _resolveDirectUrl.call(
+              nextTrack.resolveAudioUrl(
+                lossless: _readLosslessAudio?.call() == true,
+                iosNativeOnly: isIos,
+              ),
+            ),
+          );
         }
       }
     } on PlayerInterruptedException {

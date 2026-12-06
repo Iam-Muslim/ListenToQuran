@@ -97,9 +97,66 @@ class _IoStreamCacheProxy implements StreamCacheProxy {
         '$_cacheDirPath${Platform.pathSeparator}${safeKey}_chunks${Platform.pathSeparator}$chunkIndex.blk',
       );
 
+  static String _mimeForExtension(String ext, String rawContentType) {
+    final ct = rawContentType.toLowerCase();
+    if (ct.startsWith('audio/') && !ct.contains('octet-stream')) {
+      return rawContentType;
+    }
+    switch (ext.toLowerCase()) {
+      case '.opus':
+      case '.ogg':
+        return 'audio/ogg';
+      case '.m4a':
+        return 'audio/mp4';
+      case '.mp3':
+        return 'audio/mpeg';
+      case '.wav':
+        return 'audio/wav';
+      default:
+        return 'audio/flac';
+    }
+  }
+
+  static String? _explicitUrlExt(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    final path = uri.path.toLowerCase();
+    for (final ext in FileStore.knownAudioExtensions) {
+      if (path.endsWith(ext)) return ext;
+    }
+    if (uri.query.isNotEmpty) {
+      try {
+        final q = Uri.decodeFull(uri.query).toLowerCase();
+        for (final ext in FileStore.knownAudioExtensions) {
+          if (RegExp('${RegExp.escape(ext)}' r'(?:[";&\s]|$)').hasMatch(q)) {
+            return ext;
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<void> _purgeKeyCache(String safeKey) async {
+    _metaCache.remove(safeKey);
+    try {
+      final mf = _metaFile(safeKey);
+      if (await mf.exists()) await mf.delete();
+      final dir = _chunksDir(safeKey);
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
+  }
+
   Future<_TrackMeta?> _resolveMeta(String safeKey, String upstreamUrl) async {
+    final expectedExt = _explicitUrlExt(upstreamUrl);
     final mem = _metaCache[safeKey];
-    if (mem != null) return mem;
+    if (mem != null) {
+      if (expectedExt != null && mem.ext != expectedExt) {
+        await _purgeKeyCache(safeKey);
+      } else {
+        return mem;
+      }
+    }
 
     final mf = _metaFile(safeKey);
     if (await mf.exists()) {
@@ -108,8 +165,12 @@ class _IoStreamCacheProxy implements StreamCacheProxy {
         if (decoded is Map<String, dynamic>) {
           final parsed = _TrackMeta.fromJson(decoded);
           if (parsed != null) {
-            _metaCache[safeKey] = parsed;
-            return parsed;
+            if (expectedExt != null && parsed.ext != expectedExt) {
+              await _purgeKeyCache(safeKey);
+            } else {
+              _metaCache[safeKey] = parsed;
+              return parsed;
+            }
           }
         }
       } catch (_) {}
@@ -139,11 +200,14 @@ class _IoStreamCacheProxy implements StreamCacheProxy {
       }
       if (total <= 0) return null;
 
-      final ct = res.headers.value(HttpHeaders.contentTypeHeader) ?? 'audio/flac';
+      final rawCt = res.headers.value(HttpHeaders.contentTypeHeader) ?? '';
+      final rawDisp = res.headers.value('content-disposition');
       final ext = FileStore.detectExtension(
-        contentType: ct,
+        contentType: rawCt,
+        contentDisposition: rawDisp,
         resolvedUri: Uri.parse(upstreamUrl),
       );
+      final ct = _mimeForExtension(ext, rawCt);
       final meta = _TrackMeta(totalBytes: total, contentType: ct, ext: ext);
       if (_metaCache.length >= 64 && !_metaCache.containsKey(safeKey)) {
         _metaCache.remove(_metaCache.keys.first);

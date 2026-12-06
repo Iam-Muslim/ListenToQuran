@@ -14,7 +14,7 @@ class _WebFileStore implements FileStore {
   Future<String?> getStreamCacheDirPath() async => null;
 
   @override
-  Future<String?> promoteCachedStreamToOffline(String saveKey) async => null;
+  Future<String?> promoteCachedStreamToOffline(String saveKey, {String? sourceCacheKey}) async => null;
 
   @override
   Future<int> getPartialSize(String saveKey) async => 0;

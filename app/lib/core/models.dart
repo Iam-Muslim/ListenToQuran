@@ -224,6 +224,29 @@ class PlaybackTrack {
 
   String get saveKey => '${reciterSlug}_$surahNumber';
 
+  /// Picks the lossless master URL (FLAC) or data-saving stream URL (Opus).
+  /// On iOS AVPlayer, raw `.opus` and extensionless proxy endpoints that may redirect to `.opus`
+  /// automatically fall back to `downloadUrl` (FLAC) so iOS never fails playback.
+  String resolveAudioUrl({required bool lossless, bool iosNativeOnly = false}) {
+    if (lossless) {
+      return downloadUrl.trim().isNotEmpty ? downloadUrl : streamUrl;
+    }
+    final preferred = streamUrl.trim().isNotEmpty ? streamUrl : downloadUrl;
+    if (iosNativeOnly) {
+      final lower = preferred.toLowerCase();
+      final isIosSafe =
+          lower.endsWith('.flac') || lower.endsWith('.m4a') || lower.endsWith('.mp3');
+      if (!isIosSafe && downloadUrl.trim().isNotEmpty) {
+        return downloadUrl;
+      }
+    }
+    return preferred;
+  }
+
+  /// Separates stream cache keys by quality so toggling Lossless never replays the wrong format.
+  String streamCacheKey({required bool lossless}) =>
+      lossless ? '${saveKey}_lossless' : saveKey;
+
   String title(AppLang lang) =>
       lang == AppLang.ar && surahNameAr.isNotEmpty ? surahNameAr : surahNameEn;
 

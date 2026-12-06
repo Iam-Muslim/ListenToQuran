@@ -67,6 +67,7 @@ class AppServices {
     final downloads = DownloadSystem(
       store: store,
       readWifiOnly: () => storage.wifiOnlyDownloads,
+      readLosslessAudio: () => storage.losslessAudio,
       readPendingBatch: storage.readPendingBatch,
       writePendingBatch: storage.writePendingBatch,
       prefetchTiming: timing.prefetchForTrack,
@@ -92,6 +93,7 @@ class AppServices {
       readSession: storage.readSession,
       recordRecent: storage.recordRecentTrack,
       prefetchTiming: timing.prefetchForTrack,
+      readLosslessAudio: () => storage.losslessAudio,
       log: log,
     );
     // Synchronous session restore so the bottom PlayerBar is ready on Frame 1.

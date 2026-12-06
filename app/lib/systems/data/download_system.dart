@@ -8,6 +8,7 @@ import '../storage/file_store.dart';
 import '../platform/diagnostics.dart';
 
 typedef WifiOnlyReader = bool Function();
+typedef LosslessAudioReader = bool Function();
 typedef ConnectivityReader = Future<List<ConnectivityResult>> Function();
 typedef PendingBatchReader = (String, List<PlaybackTrack>)? Function();
 typedef PendingBatchWriter = Future<void> Function(
@@ -44,6 +45,7 @@ class DownloadSystem extends ChangeNotifier {
   final FileStore _store;
   final http.Client _client;
   final WifiOnlyReader? _readWifiOnly;
+  final LosslessAudioReader? _readLosslessAudio;
   final ConnectivityReader _readConnectivity;
   final PendingBatchReader? _readPendingBatch;
   final PendingBatchWriter? _writePendingBatch;
@@ -65,6 +67,7 @@ class DownloadSystem extends ChangeNotifier {
     required FileStore store,
     http.Client? client,
     WifiOnlyReader? readWifiOnly,
+    LosslessAudioReader? readLosslessAudio,
     ConnectivityReader? readConnectivity,
     PendingBatchReader? readPendingBatch,
     PendingBatchWriter? writePendingBatch,
@@ -75,6 +78,7 @@ class DownloadSystem extends ChangeNotifier {
   })  : _store = store,
         _client = client ?? http.Client(),
         _readWifiOnly = readWifiOnly,
+        _readLosslessAudio = readLosslessAudio,
         _readConnectivity = readConnectivity ?? (() => Connectivity().checkConnectivity()),
         _readPendingBatch = readPendingBatch,
         _writePendingBatch = writePendingBatch,
@@ -129,7 +133,15 @@ class DownloadSystem extends ChangeNotifier {
   }
 
   Future<bool> downloadTrack(PlaybackTrack track) async {
-    final targetUrl = track.downloadUrl;
+    final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final wantsLossless = _readLosslessAudio?.call() == true;
+    final targetUrl = track.resolveAudioUrl(
+      lossless: wantsLossless,
+      iosNativeOnly: isIos,
+    );
+    final effectiveLossless =
+        wantsLossless || (targetUrl == track.downloadUrl && targetUrl != track.streamUrl);
+    final cacheKey = track.streamCacheKey(lossless: effectiveLossless);
 
     if (!_store.supportsLocalFiles) {
       final uri = Uri.tryParse(targetUrl);
@@ -143,7 +155,7 @@ class DownloadSystem extends ChangeNotifier {
 
     // Instant 0-byte promotion if this surah is already cached from streaming
     // (works even offline or when Wi-Fi-only downloads are enabled).
-    final promoted = await _store.promoteCachedStreamToOffline(key);
+    final promoted = await _store.promoteCachedStreamToOffline(key, sourceCacheKey: cacheKey);
     if (promoted != null) {
       _downloadedKeys.add(key);
       _log?.info('DL', 'Promoted $key from stream cache (0 network bytes)');
@@ -179,6 +191,7 @@ class DownloadSystem extends ChangeNotifier {
 
           final detectedExt = FileStore.detectExtension(
             contentType: streamed.headers['content-type'],
+            contentDisposition: streamed.headers['content-disposition'],
             resolvedUri: streamed.request?.url ?? uri,
           );
 
@@ -381,7 +394,7 @@ class DownloadSystem extends ChangeNotifier {
   Future<void> _prefetchTimingSafe(PlaybackTrack track) async {
     if (_prefetchTiming == null || track.timingBaseUrl.trim().isEmpty) return;
     try {
-      await _prefetchTiming(track);
+      await _prefetchTiming!(track);
     } catch (e) {
       _log?.warn('DL', 'Timing prefetch skipped for ${track.saveKey}: $e');
     }

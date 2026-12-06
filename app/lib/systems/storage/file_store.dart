@@ -15,8 +15,13 @@ abstract class FileStore {
 
   bool get supportsLocalFiles;
 
-  /// Detects real audio extension from HTTP Content-Type header or final redirected URL.
-  static String detectExtension({String? contentType, Uri? resolvedUri}) {
+  /// Detects real audio extension from Content-Type, Content-Disposition, or redirected URL
+  /// (including Hugging Face XetHub signed CDN URLs where the filename lives in the query string).
+  static String detectExtension({
+    String? contentType,
+    String? contentDisposition,
+    Uri? resolvedUri,
+  }) {
     final ct = (contentType ?? '').toLowerCase();
     if (ct.contains('flac')) return '.flac';
     if (ct.contains('mpeg') || ct.contains('mp3')) return '.mp3';
@@ -25,11 +30,33 @@ abstract class FileStore {
     if (ct.contains('ogg')) return '.ogg';
     if (ct.contains('wav')) return '.wav';
 
+    final fromDisp = _matchKnownExt(contentDisposition);
+    if (fromDisp != null) return fromDisp;
+
     final path = (resolvedUri?.path ?? '').toLowerCase();
     for (final ext in knownAudioExtensions) {
       if (path.endsWith(ext)) return ext;
     }
+
+    if (resolvedUri != null && resolvedUri.query.isNotEmpty) {
+      try {
+        final decodedQuery = Uri.decodeFull(resolvedUri.query);
+        final fromQuery = _matchKnownExt(decodedQuery);
+        if (fromQuery != null) return fromQuery;
+      } catch (_) {}
+    }
     return '.flac';
+  }
+
+  static String? _matchKnownExt(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    final lower = raw.toLowerCase();
+    for (final ext in knownAudioExtensions) {
+      if (RegExp('${RegExp.escape(ext)}' r'(?:[";&\s]|$)').hasMatch(lower)) {
+        return ext;
+      }
+    }
+    return null;
   }
 
   Future<String?> getCompletedPath(String saveKey);
@@ -38,7 +65,7 @@ abstract class FileStore {
 
   /// Promotes an already-cached streamed file directly into permanent offline storage
   /// with zero network usage. Returns the offline path if promoted, else null.
-  Future<String?> promoteCachedStreamToOffline(String saveKey);
+  Future<String?> promoteCachedStreamToOffline(String saveKey, {String? sourceCacheKey});
   Future<int> getPartialSize(String saveKey);
 
   Future<int> writePartialStream(
