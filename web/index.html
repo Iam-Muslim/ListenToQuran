@@ -20,24 +20,26 @@
   <meta name="theme-color" content="#0f5c52" />
   <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs, with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
-  <link rel="icon" type="image/png" href="/assets/favicon.png?v=30" />
-  <link rel="apple-touch-icon" href="/assets/logo.png?v=30" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=32" />
+  <link rel="apple-touch-icon" href="/assets/logo.png?v=32" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://huggingface.co" crossorigin />
   <link rel="preconnect" href="https://us.aws.cdn.hf.co" crossorigin />
   <link rel="preconnect" href="https://cas-bridge.xethub.hf.co" crossorigin />
+  <link rel="preconnect" href="https://cdn.mp3quran.net" crossorigin />
+  <link rel="preconnect" href="https://download.quranicaudio.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=30"); --feature-bg: url("/assets/feature-banner.jpg?v=30"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=30" />
+  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=32"); --feature-bg: url("/assets/feature-banner.jpg?v=32"); }</style>
+  <link rel="stylesheet" href="/css/style.css?v=32" />
 </head>
 <body>
 
   <header class="topbar">
     <div class="wrap topbar-inner">
       <button id="brandBtn" type="button" class="brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=30" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=32" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
         <span data-i18n="brand">Listen2Quran</span>
       </button>
       <nav class="nav" aria-label="Primary">
@@ -139,31 +141,113 @@
 
     <!-- COMPARE -->
     <section id="view-compare" class="view">
-      <div class="page-panel">
-        <h2 data-i18n="compareTitle">Compare Audio</h2>
-        <p data-i18n="compareDesc">Switch between the denoised audio and the original recording at the exact same second.</p>
-        <div class="compare-selectors">
-          <select id="compareReciterSel" class="select-input" aria-label="Reciter"></select>
-          <select id="compareSurahSel" class="select-input" aria-label="Surah"></select>
+      <div class="compare-shell">
+        <div class="compare-head">
+          <div class="compare-head-copy">
+            <span class="compare-kicker" data-i18n="compareKicker">A/B Studio Monitor · Zero-Gap Crossfade</span>
+            <h2 data-i18n="compareTitle">Before &amp; After</h2>
+            <p data-i18n="compareDesc">Both recordings stream in lockstep so you can flip between the cleaned 48 kHz voice and the original file with zero delay.</p>
+          </div>
+          <div class="compare-selectors">
+            <select id="compareReciterSel" class="select-input" aria-label="Reciter"></select>
+            <select id="compareSurahSel" class="select-input" aria-label="Surah"></select>
+          </div>
         </div>
-        <div class="compare-deck">
-          <div class="compare-top">
-            <div id="abLabel" class="compare-title"></div>
-            <div class="seg-group">
-              <button id="abRestBtn" type="button" class="seg-btn is-active" data-i18n="restored">Denoised</button>
-              <button id="abOrigBtn" type="button" class="seg-btn" data-i18n="original">Original</button>
+
+        <div id="abStudio" class="ab-studio" data-mode="restored">
+          <div class="ab-studio-top">
+            <div class="ab-track-id">
+              <div id="abLabel" class="ab-track-title"></div>
+              <div class="ab-track-specs">
+                <span id="abSpecPill" class="ab-spec-pill">48 kHz · SAWT V6.2 Pro</span>
+                <span id="abSyncBadge" class="ab-sync-badge">
+                  <span class="ab-sync-dot" aria-hidden="true"></span>
+                  <span id="abSyncText" data-i18n="syncPreparing">Syncing both decks…</span>
+                </span>
+              </div>
+            </div>
+
+            <div class="ab-switch-cluster">
+              <div id="abSwitch" class="ab-switch" role="tablist" aria-label="Audio source">
+                <span class="ab-switch-thumb" aria-hidden="true"></span>
+                <button id="abRestBtn" type="button" class="ab-switch-btn is-active" role="tab" aria-selected="true">
+                  <span class="ab-switch-key">A</span>
+                  <span data-i18n="restored">Denoised</span>
+                </button>
+                <button id="abOrigBtn" type="button" class="ab-switch-btn" role="tab" aria-selected="false">
+                  <span class="ab-switch-key">B</span>
+                  <span data-i18n="original">Original</span>
+                </button>
+              </div>
+              <button id="abPeekBtn" type="button" class="ab-peek-btn" aria-label="Hold to hear original">
+                <span class="ab-peek-dot" aria-hidden="true"></span>
+                <span data-i18n="holdOriginal">Hold for Original</span>
+              </button>
             </div>
           </div>
-          <div class="compare-controls">
-            <button id="abPlayBtn" type="button" class="btn btn-primary btn-sm" data-i18n="playSample">Play</button>
-            <input id="abSeek" type="range" min="0" max="1000" value="0" aria-label="Seek comparison audio" />
-            <span id="abTime" class="time-readout">0:00 / 0:00</span>
+
+          <div id="abStage" class="ab-stage" role="group" aria-label="Interactive audio spectrum and scrubber">
+            <canvas id="abCanvas" class="ab-canvas"></canvas>
+            <div id="abPlayhead" class="ab-playhead" aria-hidden="true"></div>
+            <div id="abHoverLine" class="ab-hover-line" aria-hidden="true">
+              <span id="abHoverTime" class="ab-hover-time">0:00</span>
+            </div>
+            <div class="ab-stage-overlay">
+              <span id="abModeTag" class="ab-mode-tag">
+                <span class="ab-dot" aria-hidden="true"></span>
+                <span id="abModeTagText" data-i18n="restored">Denoised</span>
+              </span>
+              <span id="abTime" class="ab-time-chip">0:00 / 0:00</span>
+            </div>
           </div>
+
+          <div class="ab-meters" aria-label="Live signal level comparison">
+            <div class="ab-meter-row is-restored">
+              <div class="ab-meter-head">
+                <span class="ab-meter-label" data-i18n="restored">Denoised</span>
+                <span id="abRestDb" class="ab-meter-db">−∞ dB</span>
+              </div>
+              <div class="ab-meter-track">
+                <div id="abRestMeter" class="ab-meter-fill"></div>
+              </div>
+            </div>
+            <div class="ab-meter-row is-original">
+              <div class="ab-meter-head">
+                <span class="ab-meter-label" data-i18n="original">Original</span>
+                <span id="abOrigDb" class="ab-meter-db">−∞ dB</span>
+              </div>
+              <div class="ab-meter-track">
+                <div id="abOrigMeter" class="ab-meter-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ab-transport">
+            <div class="ab-transport-btns">
+              <button id="abBackBtn" type="button" class="ab-skip-btn" aria-label="Back 10 seconds" title="-10s">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                <span>10</span>
+              </button>
+              <button id="abPlayBtn" type="button" class="ab-play-btn" aria-label="Play">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                <span id="abPlayLabel" data-i18n="playSample">Play</span>
+              </button>
+              <button id="abFwdBtn" type="button" class="ab-skip-btn" aria-label="Forward 10 seconds" title="+10s">
+                <span>10</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+              </button>
+            </div>
+            <div class="ab-seek-wrap">
+              <input id="abSeek" type="range" min="0" max="1000" value="0" aria-label="Seek comparison audio" />
+            </div>
+          </div>
+
           <div class="compare-meta-row">
             <span id="abStatus" class="ab-status">
               <span class="ab-dot" aria-hidden="true"></span>
               <span id="abStatusText">Ready · Denoised 48 kHz</span>
             </span>
+            <span class="ab-kbd-hint" data-i18n="abKbdHint">Shortcuts: Space play · A / B switch · ← → seek</span>
             <a id="abDlLink" class="btn btn-sm" target="_blank" rel="noopener" data-i18n="downloadSurah">Download Denoised</a>
           </div>
         </div>
@@ -359,7 +443,7 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <div class="footer-brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=30" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=32" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
         <span>Listen2Quran</span>
       </div>
       <div class="footer-links">
@@ -411,6 +495,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a> · Timing &amp; Sync API (letter, word &amp; ayah timestamps): <a href="https://listen2quraan.pages.dev/api/v1/timing/yasser-al-dosari/1?level=letter">/api/v1/timing/{reciter}/{surah}</a> · Quran Text API: <a href="https://listen2quraan.pages.dev/api/v1/text/1">/api/v1/text/{surah}</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=31"></script>
+  <script defer src="/js/app.js?v=32"></script>
 </body>
 </html>

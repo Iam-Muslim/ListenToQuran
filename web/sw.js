@@ -1,7 +1,7 @@
-const SHELL_CACHE = "listen2quran-shell-v29";
+const SHELL_CACHE = "listen2quran-shell-v32";
 const SHELL_ASSETS = [
-  "/", "/index.html", "/css/style.css?v=30", "/js/app.js?v=31",
-  "/assets/logo.png?v=30", "/assets/favicon.png?v=30", "/assets/hero-banner.jpg?v=30", "/assets/feature-banner.jpg?v=30"
+  "/", "/index.html", "/css/style.css?v=32", "/js/app.js?v=32",
+  "/assets/logo.png?v=32", "/assets/favicon.png?v=32", "/assets/hero-banner.jpg?v=32", "/assets/feature-banner.jpg?v=32"
 ];
 
 self.addEventListener("install", (e) => {
@@ -25,7 +25,7 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/audio/")) return;
 
-  // Network-First for all shell files, images, and icons so updates appear immediately on refresh
+  // Network-First for shell assets so updates appear on refresh with offline fallback
   e.respondWith(
     fetch(e.request, { cache: "no-cache" })
       .then((res) => {
