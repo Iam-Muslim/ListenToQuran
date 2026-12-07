@@ -33,7 +33,6 @@ class ApiSystem {
   static const String _kCatalogVersionKey = 'catalog_updated_version';
   static const String _kCatalogCacheKey = 'hf_catalog_v1';
   static const String _kSuwarCacheKey = 'api_all_suwar';
-  static const Duration _cdnRedirectTtl = Duration(minutes: 2);
 
   final http.Client _client;
   final DiskJsonReader? _readDisk;
@@ -44,8 +43,6 @@ class ApiSystem {
 
   final Map<String, Map<String, dynamic>> _memCache = {};
   final Map<String, Future<ApiResult<Map<String, dynamic>>>> _inFlight = {};
-  final Map<String, (String url, DateTime expiresAt)> _cdnCache = {};
-  final Map<String, Future<String>> _cdnInFlight = {};
   final ValueNotifier<int> catalogVersionListenable = ValueNotifier<int>(0);
 
   ApiSystem({
@@ -89,64 +86,6 @@ class ApiSystem {
       _log?.warn('API', 'Health check skipped (offline?): $e');
       return false;
     }
-  }
-
-  /// Resolves a permanent audio URL (e.g. huggingface.co) to its direct CDN target once,
-  /// caching for only 2 minutes so ExoPlayer's 3 Ogg Range probes reuse one HTTP/2 connection
-  /// (~49% faster start, ~68% faster when pre-warmed) without ever serving stale URLs.
-  Future<String> resolveFastCdnUrl(String permanentUrl, {bool forceFresh = false}) async {
-    if (kIsWeb) return permanentUrl;
-    if (forceFresh) {
-      _cdnCache.remove(permanentUrl);
-    } else {
-      final cached = _cdnCache[permanentUrl];
-      if (cached != null && DateTime.now().isBefore(cached.$2)) {
-        return cached.$1;
-      }
-    }
-    final existing = _cdnInFlight[permanentUrl];
-    if (existing != null) return existing;
-
-    final future = _followHeadRedirects(permanentUrl);
-    _cdnInFlight[permanentUrl] = future;
-    future.whenComplete(() => _cdnInFlight.remove(permanentUrl));
-    return future;
-  }
-
-  Future<String> _followHeadRedirects(String permanentUrl) async {
-    var current = Uri.parse(permanentUrl);
-    try {
-      for (int hop = 0; hop < 4; hop++) {
-        final req = http.Request('HEAD', current)..followRedirects = false;
-        final res = await _client.send(req).timeout(const Duration(seconds: 3));
-        await res.stream.drain<void>();
-        final isRedirect = res.statusCode == 301 ||
-            res.statusCode == 302 ||
-            res.statusCode == 303 ||
-            res.statusCode == 307 ||
-            res.statusCode == 308;
-        final loc = res.headers['location'];
-        if (isRedirect && loc != null && loc.isNotEmpty) {
-          current = current.resolve(loc);
-          continue;
-        }
-        break;
-      }
-      final resolved = current.toString();
-      if (resolved != permanentUrl) {
-        if (_cdnCache.length >= 32 && !_cdnCache.containsKey(permanentUrl)) {
-          _cdnCache.remove(_cdnCache.keys.first);
-        }
-        _cdnCache[permanentUrl] = (resolved, DateTime.now().add(_cdnRedirectTtl));
-      }
-      return resolved;
-    } catch (_) {
-      return permanentUrl;
-    }
-  }
-
-  void invalidateFastCdnUrl(String permanentUrl) {
-    _cdnCache.remove(permanentUrl);
   }
 
   Future<ApiResult<Map<String, dynamic>>> _fetchMasterCatalog({bool forceRefresh = false}) async {
@@ -395,6 +334,10 @@ class ApiSystem {
       try {
         final res = await _client.get(uri).timeout(const Duration(seconds: 12));
         if (res.statusCode == 200) {
+          final ct = (res.headers['content-type'] ?? '').toLowerCase();
+          if (ct.contains('text/html')) {
+            throw const ApiException('Unexpected HTML response');
+          }
           final rawText = utf8.decode(res.bodyBytes);
           final decoded = jsonDecode(rawText);
           if (decoded is! Map<String, dynamic>) {
@@ -440,7 +383,6 @@ class ApiSystem {
 
   void clearMemoryCache() {
     _memCache.clear();
-    _cdnCache.clear();
   }
 
   void dispose() {

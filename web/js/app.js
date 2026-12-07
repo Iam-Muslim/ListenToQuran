@@ -2347,22 +2347,36 @@ function bindEvents() {
   });
 }
 
-async function loadCatalog() {
+function readCachedCatalogSync() {
   try {
-    const res = await fetch("/api/v1/reciters", { cache: "no-store" });
-    if (res.ok) {
-      const live = await res.json();
-      if (live && Array.isArray(live.reciters) && live.reciters.length) {
-        // Merge live available_surahs/urls onto fallback metadata if needed
-        const merged = live.reciters.map((lr) => {
-          const fb = FALLBACK_CATALOG.reciters.find((f) => f.id === lr.id) || {};
-          return { ...fb, ...lr };
-        });
-        return { ...FALLBACK_CATALOG, ...live, reciters: merged };
+    const raw = localStorage.getItem("l2q_catalog_cache");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.reciters) && parsed.reciters.length) {
+        return parsed;
       }
     }
   } catch (_) {}
   return FALLBACK_CATALOG;
+}
+
+async function fetchLiveCatalog() {
+  try {
+    const res = await fetch("/api/v1/catalog");
+    if (res.ok) {
+      const live = await res.json();
+      if (live && Array.isArray(live.reciters) && live.reciters.length) {
+        const merged = live.reciters.map((lr) => {
+          const fb = FALLBACK_CATALOG.reciters.find((f) => f.id === lr.id || f.slug === lr.slug) || {};
+          return { ...fb, ...lr };
+        });
+        const full = { ...FALLBACK_CATALOG, ...live, reciters: merged };
+        try { localStorage.setItem("l2q_catalog_cache", JSON.stringify(full)); } catch (_) {}
+        return full;
+      }
+    }
+  } catch (_) {}
+  return null;
 }
 
 async function init() {
@@ -2373,11 +2387,27 @@ async function init() {
   applyTheme();
   initCustomSelects();
   bindEvents();
-  state.catalog = await loadCatalog();
+
+  // Paint immediately in 0 ms from localStorage/fallback (never block Frame 1 on network).
+  state.catalog = readCachedCatalogSync();
   const defRec = getReciterById(state.catalog.default_reciter_id) || state.catalog.reciters[0];
   state.compareReciterId = defRec.id;
   state.apiReciterId = defRec.id;
   applyLang();
+
+  // Refresh quietly from edge-cached /api/v1/catalog in background and re-render only if changed.
+  fetchLiveCatalog().then((fresh) => {
+    if (!fresh) return;
+    const prevSig = `${state.catalog.version}|${state.catalog.updated}|${state.catalog.reciters.length}`;
+    const nextSig = `${fresh.version}|${fresh.updated}|${fresh.reciters.length}`;
+    state.catalog = fresh;
+    if (prevSig !== nextSig) {
+      if (state.viewedReciter) {
+        state.viewedReciter = getReciterById(state.viewedReciter.id) || state.viewedReciter;
+      }
+      applyLang();
+    }
+  });
 
   // Support shareable clean links: ?reciter=husary&surah=76 (zero #/ hash)
   const params = new URLSearchParams(location.search);

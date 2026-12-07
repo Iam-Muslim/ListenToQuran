@@ -10,7 +10,6 @@ import '../platform/notification_permission.dart';
 import 'queue_system.dart';
 
 typedef PathResolver = Future<String?> Function(String saveKey);
-typedef FastCdnUrlResolver = Future<String> Function(String permanentUrl, {bool forceFresh});
 typedef BackgroundCacheScheduler = void Function(String saveKey, String upstreamUrl);
 typedef CorruptFileEvictor = Future<void> Function(String saveKey);
 typedef PositionSaver = Future<void> Function(String saveKey, int positionMs);
@@ -32,7 +31,6 @@ class AudioSystem extends ChangeNotifier {
   final QueueSystem _queueSystem;
   final PathResolver? _resolveCompletedPath;
   final PathResolver? _resolveCachedStreamPath;
-  final FastCdnUrlResolver? _resolveFastCdnUrl;
   final BackgroundCacheScheduler? _scheduleBackgroundCache;
   final VoidCallback? _cancelBackgroundCache;
   final CorruptFileEvictor? _evictCorruptLocal;
@@ -98,7 +96,6 @@ class AudioSystem extends ChangeNotifier {
     QueueSystem? queueSystem,
     PathResolver? resolveCompletedPath,
     PathResolver? resolveCachedStreamPath,
-    FastCdnUrlResolver? resolveFastCdnUrl,
     BackgroundCacheScheduler? scheduleBackgroundCache,
     VoidCallback? cancelBackgroundCache,
     CorruptFileEvictor? evictCorruptLocal,
@@ -141,7 +138,6 @@ class AudioSystem extends ChangeNotifier {
       queueSystem: queueSystem,
       resolveCompletedPath: resolveCompletedPath,
       resolveCachedStreamPath: resolveCachedStreamPath,
-      resolveFastCdnUrl: resolveFastCdnUrl,
       scheduleBackgroundCache: scheduleBackgroundCache,
       cancelBackgroundCache: cancelBackgroundCache,
       evictCorruptLocal: evictCorruptLocal,
@@ -161,7 +157,6 @@ class AudioSystem extends ChangeNotifier {
     QueueSystem? queueSystem,
     PathResolver? resolveCompletedPath,
     PathResolver? resolveCachedStreamPath,
-    FastCdnUrlResolver? resolveFastCdnUrl,
     BackgroundCacheScheduler? scheduleBackgroundCache,
     VoidCallback? cancelBackgroundCache,
     CorruptFileEvictor? evictCorruptLocal,
@@ -177,7 +172,6 @@ class AudioSystem extends ChangeNotifier {
         _queueSystem = queueSystem ?? QueueSystem(),
         _resolveCompletedPath = resolveCompletedPath,
         _resolveCachedStreamPath = resolveCachedStreamPath,
-        _resolveFastCdnUrl = resolveFastCdnUrl,
         _scheduleBackgroundCache = scheduleBackgroundCache,
         _cancelBackgroundCache = cancelBackgroundCache,
         _evictCorruptLocal = evictCorruptLocal,
@@ -278,7 +272,7 @@ class AudioSystem extends ChangeNotifier {
           _reconnectTimer?.cancel();
           _reconnectAttempts = 0;
           _isHandlingError = false;
-          unawaited(_loadCurrent(resumeFrom: resumeAt, autoPlay: true, forceFreshUrl: true));
+          unawaited(_loadCurrent(resumeFrom: resumeAt, autoPlay: true));
         }
       });
     } catch (_) {}
@@ -653,7 +647,6 @@ class AudioSystem extends ChangeNotifier {
     required Duration resumeFrom,
     required bool autoPlay,
     bool bypassLocalFile = false,
-    bool forceFreshUrl = false,
   }) async {
     final track = currentTrack;
     if (track == null) return;
@@ -696,10 +689,6 @@ class AudioSystem extends ChangeNotifier {
           wantsLossless || (targetStreamUrl == track.downloadUrl && targetStreamUrl != track.streamUrl);
       final streamCacheKey = track.streamCacheKey(lossless: effectiveLossless);
 
-      // Run pause + local file checks in parallel so startup never stalls on sequential awaits.
-      final pauseFut = _player.playing
-          ? _player.pause().catchError((_) {})
-          : Future<void>.value();
       final completedFut = bypassLocalFile
           ? Future<String?>.value(null)
           : (_resolveCompletedPath?.call(track.saveKey) ?? Future<String?>.value(null));
@@ -707,21 +696,14 @@ class AudioSystem extends ChangeNotifier {
           ? Future<String?>.value(null)
           : (_resolveCachedStreamPath?.call(streamCacheKey) ?? Future<String?>.value(null));
 
-      final prep = await Future.wait<Object?>([pauseFut, completedFut, cachedFut]);
+      final prep = await Future.wait<String?>([completedFut, cachedFut]);
       if (gen != _loadGeneration || _disposed) return;
-      final offlinePath = (prep[1] as String?) ?? (prep[2] as String?);
+      final offlinePath = prep[0] ?? prep[1];
 
-      // Resolve the single HF -> CDN redirect once (2-min TTL, fresh on reconnect) so
-      // ExoPlayer's Ogg probes reuse one HTTP/2 connection (~49% faster start).
-      final playbackUrl = offlinePath != null
-          ? targetStreamUrl
-          : await (_resolveFastCdnUrl?.call(targetStreamUrl, forceFresh: forceFreshUrl) ??
-              Future<String>.value(targetStreamUrl));
-      if (gen != _loadGeneration || _disposed) return;
-
-      // Direct native ExoPlayer / AVPlayer / libmpv playback (ZERO custom Dart HTTP proxy).
+      // Pure Musify/Finamp native playback: hand targetStreamUrl straight to ExoPlayer/AVPlayer
+      // with ZERO pre-flight HEAD calls and ZERO custom HTTP proxy.
       final resolved = buildPlatformAudioSource(
-        streamUrl: playbackUrl,
+        streamUrl: targetStreamUrl,
         completedLocalPath: offlinePath,
       );
 
@@ -760,17 +742,7 @@ class AudioSystem extends ChangeNotifier {
         if (_status == PlaybackStatus.playing) {
           _armBgCacheIfEligible();
         }
-        // Pre-warm next surah's single HEAD redirect (0 audio bytes) for ~68% faster Next start.
-        if (!_isPlayingOffline && _resolveFastCdnUrl != null) {
-          final nextIdx = _queueSystem.currentIndex + 1;
-          if (nextIdx >= 0 && nextIdx < _queueSystem.tracks.length) {
-            final nextUrl = _queueSystem.tracks[nextIdx].resolveAudioUrl(
-              lossless: wantsLossless,
-              iosNativeOnly: isIos,
-            );
-            unawaited(_resolveFastCdnUrl.call(nextUrl).catchError((_) => nextUrl));
-          }
-        }
+
       } else {
         _status = PlaybackStatus.paused;
         _notify();
@@ -852,7 +824,7 @@ class AudioSystem extends ChangeNotifier {
               currentTrack != null &&
               expectedGen == _loadGeneration) {
             final resumeAt = _pinnedResumePosition ?? _position;
-            unawaited(_loadCurrent(resumeFrom: resumeAt, autoPlay: true, forceFreshUrl: true));
+            unawaited(_loadCurrent(resumeFrom: resumeAt, autoPlay: true));
           }
         });
       } else {

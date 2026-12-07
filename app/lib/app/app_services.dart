@@ -4,7 +4,6 @@ import '../systems/data/api_system.dart';
 import '../systems/audio/audio_system.dart';
 import '../systems/data/download_system.dart';
 import '../systems/platform/diagnostics.dart';
-import '../systems/platform/http_client_factory.dart';
 import '../systems/storage/file_store.dart';
 import '../systems/audio/media_session_bridge.dart';
 import '../systems/data/playlist_system.dart';
@@ -47,7 +46,6 @@ class AppServices {
     final store = createFileStore();
 
     final api = ApiSystem(
-      client: createPlatformHttpClient(),
       readDisk: storage.readCachedJson,
       writeDisk: storage.writeCachedJson,
       clearDiskCache: storage.clearCachedApiJson,
@@ -55,7 +53,6 @@ class AppServices {
     );
 
     final timing = TimingSystem(
-      client: createPlatformHttpClient(),
       readDisk: store.readTimingJson,
       writeDisk: store.writeTimingJson,
       deletePrefix: store.deleteTimingPrefix,
@@ -68,7 +65,6 @@ class AppServices {
     )..init();
 
     final downloads = DownloadSystem(
-      client: createPlatformHttpClient(),
       store: store,
       readWifiOnly: () => storage.wifiOnlyDownloads,
       readLosslessAudio: () => storage.losslessAudio,
@@ -86,8 +82,6 @@ class AppServices {
       queueSystem: queue,
       resolveCompletedPath: store.getCompletedPath,
       resolveCachedStreamPath: store.getCachedStreamPath,
-      resolveFastCdnUrl: (url, {bool forceFresh = false}) =>
-          api.resolveFastCdnUrl(url, forceFresh: forceFresh),
       scheduleBackgroundCache: (key, url) =>
           streamProxy.cacheInBackground(saveKey: key, upstreamUrl: url),
       cancelBackgroundCache: streamProxy.cancelBackgroundCache,
