@@ -240,9 +240,8 @@ class PlaybackTrack {
 
   String get saveKey => '${reciterSlug}_$surahNumber';
 
-  /// Picks the lossless master URL (FLAC) or data-saving stream URL (Opus).
-  /// On iOS AVPlayer, raw `.opus` and extensionless proxy endpoints that may redirect to `.opus`
-  /// automatically fall back to `downloadUrl` (FLAC) so iOS never fails playback.
+  /// Picks the lossless master URL (FLAC) or fast-start streaming URL (M4A).
+  /// On iOS AVPlayer, any non-native extension automatically falls back to `downloadUrl` (FLAC).
   String resolveAudioUrl({required bool lossless, bool iosNativeOnly = false}) {
     if (lossless) {
       return downloadUrl.trim().isNotEmpty ? downloadUrl : streamUrl;
@@ -328,7 +327,7 @@ class PlaybackTrack {
             rawStream.endsWith('/') ? rawStream.substring(0, rawStream.length - 1) : rawStream;
         final streamExt = reciter.streamFormat.trim().isNotEmpty
             ? reciter.streamFormat.trim()
-            : 'opus';
+            : 'm4a';
         streamUrl = '$cleanStream/$pad.$streamExt';
       } else {
         streamUrl = downloadUrl;
