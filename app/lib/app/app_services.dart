@@ -88,6 +88,7 @@ class AppServices {
       recordRecent: storage.recordRecentTrack,
       prefetchTiming: timing.prefetchForTrack,
       resolveStreamUrl: redirectResolver.resolve,
+      peekStreamUrl: redirectResolver.peek,
       invalidateStreamUrl: redirectResolver.invalidate,
       log: log,
     );

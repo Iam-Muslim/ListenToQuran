@@ -136,6 +136,8 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
   const rewayahAr = rec.rewayah_ar || rec.rewaya_ar || "حفص عن عاصم";
   const styleVal = rec.style || rec.style_en || "Murattal";
   const streamBase = (rec.stream_base_url || "").replace(/\/$/, "");
+  const refinedBase = (rec.refined_base_url || "").replace(/\/$/, "");
+  const masterBase = (rec.master_base_url || rec.base_url || "").replace(/\/$/, "");
   const hfTree = (rec.hf_tree_url || "").replace(/\/$/, "");
   const m4aTreeUrl = streamBase && hfTree ? `${hfTree}/m4a` : hfTree;
 
@@ -156,6 +158,10 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     is_default: !!rec.is_default,
     server: `${origin}/audio/${slug}/`,
     stream_base_url: streamBase,
+    refined_base_url: refinedBase || null,
+    refined_available_surahs: Array.isArray(rec.refined_available_surahs) ? rec.refined_available_surahs : [],
+    master_base_url: masterBase,
+    master_format: (rec.master_format || "flac").replace(/^\./, ""),
     hf_tree_url: m4aTreeUrl,
     timing_base_url: rec.timing_base_url || null,
     has_timing: Boolean(rec.timing_base_url),
@@ -208,26 +214,53 @@ export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
   };
 }
 
+const CATALOG_MEM_TTL_MS = 300_000;
+let _memCatalog = null;
+let _inFlightCatalog = null;
+
 export async function loadLiveCatalog(context) {
-  try {
-    const res = await fetch(HF_CATALOG_URL, { cf: { cacheTtl: 300, cacheEverything: true } });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && Array.isArray(data.reciters) && data.reciters.length > 0) {
-        return { catalog: data, source: "huggingface-live" };
+  const now = Date.now();
+  if (_memCatalog && now < _memCatalog.expiresAt) {
+    return { catalog: _memCatalog.catalog, source: `${_memCatalog.source}-mem` };
+  }
+  if (_inFlightCatalog) {
+    return _inFlightCatalog;
+  }
+
+  _inFlightCatalog = (async () => {
+    try {
+      const res = await fetch(HF_CATALOG_URL, { cf: { cacheTtl: 300, cacheEverything: true } });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && Array.isArray(data.reciters) && data.reciters.length > 0) {
+          _memCatalog = { catalog: data, source: "huggingface-live", expiresAt: Date.now() + CATALOG_MEM_TTL_MS };
+          return { catalog: data, source: "huggingface-live" };
+        }
       }
+    } catch (_) {}
+
+    if (_memCatalog) {
+      return { catalog: _memCatalog.catalog, source: `${_memCatalog.source}-stale` };
     }
-  } catch (_) {}
+
+    try {
+      const reqUrl = new URL(context.request.url);
+      const fallbackRes = await context.env.ASSETS.fetch(new Request(`${reqUrl.origin}/api/v1/reciters.json`));
+      if (fallbackRes.ok) {
+        const data = await fallbackRes.json();
+        _memCatalog = { catalog: data, source: "bundled-fallback", expiresAt: Date.now() + 60_000 };
+        return { catalog: data, source: "bundled-fallback" };
+      }
+    } catch (_) {}
+
+    return { catalog: { version: "1.7", updated: "2026-12-07", reciters: [] }, source: "empty" };
+  })();
 
   try {
-    const reqUrl = new URL(context.request.url);
-    const fallbackRes = await context.env.ASSETS.fetch(new Request(`${reqUrl.origin}/api/v1/reciters.json`));
-    if (fallbackRes.ok) {
-      return { catalog: await fallbackRes.json(), source: "bundled-fallback" };
-    }
-  } catch (_) {}
-
-  return { catalog: { version: "1.7", updated: "2026-12-07", reciters: [] }, source: "empty" };
+    return await _inFlightCatalog;
+  } finally {
+    _inFlightCatalog = null;
+  }
 }
 
 export async function withEdgeCache(context, sMaxAge, producer, allowedParams = []) {

@@ -84,12 +84,28 @@ class ApiSystem {
           '${health.version}|${health.updated}|${health.totalReciters}|${health.totalSurahs}';
       final prev = _readDisk?.call(_kCatalogVersionKey);
       if (health.updated.isNotEmpty && fingerprint != prev) {
-        _log?.info('API', 'Catalog updated ($prev -> $fingerprint); refreshing cache');
-        _memCache.clear();
-        await _clearDiskCache?.call();
-        await _writeDisk?.call(_kCatalogVersionKey, fingerprint);
-        catalogVersionListenable.value = catalogVersionListenable.value + 1;
-        return true;
+        _log?.info('API', 'Catalog updated ($prev -> $fingerprint); refreshing cache atomically');
+        try {
+          final refreshed = await _fetchMasterCatalog(forceRefresh: true);
+          if (refreshed.isFromOfflineCache) return false;
+          final rawReciters = refreshed.data['reciters'];
+          if (rawReciters is! List || rawReciters.isEmpty) return false;
+          // Preserve freshly fetched master catalog while clearing stale secondary caches.
+          final freshCatalog = _memCache[_kCatalogCacheKey];
+          final freshRaw = _readDisk?.call(_kCatalogCacheKey);
+          _memCache.clear();
+          await _clearDiskCache?.call();
+          if (freshCatalog != null) _memCache[_kCatalogCacheKey] = freshCatalog;
+          if (freshRaw != null && freshRaw.isNotEmpty) {
+            await _writeDisk?.call(_kCatalogCacheKey, freshRaw);
+          }
+          await _writeDisk?.call(_kCatalogVersionKey, fingerprint);
+          catalogVersionListenable.value = catalogVersionListenable.value + 1;
+          return true;
+        } catch (e) {
+          _log?.warn('API', 'Atomic catalog refresh failed; keeping existing offline cache: $e');
+          return false;
+        }
       }
       return false;
     } catch (e) {
@@ -105,6 +121,9 @@ class ApiSystem {
           cacheKey: _kCatalogCacheKey,
           uri: Uri.parse(url),
           forceRefresh: forceRefresh,
+          maxAttempts: 1,
+          requestTimeout: const Duration(seconds: 6),
+          allowOfflineFallback: false,
         );
         if (res.data['reciters'] is List && (res.data['reciters'] as List).isNotEmpty) {
           return res;
@@ -337,6 +356,9 @@ class ApiSystem {
     required String cacheKey,
     required Uri uri,
     required bool forceRefresh,
+    int maxAttempts = 3,
+    Duration requestTimeout = const Duration(seconds: 12),
+    bool allowOfflineFallback = true,
   }) {
     if (!forceRefresh) {
       final mem = _memCache[cacheKey];
@@ -361,7 +383,13 @@ class ApiSystem {
     final existing = _inFlight[cacheKey];
     if (existing != null) return existing;
 
-    final future = _fetchWithRetryAndFallback(cacheKey: cacheKey, uri: uri);
+    final future = _fetchWithRetryAndFallback(
+      cacheKey: cacheKey,
+      uri: uri,
+      maxAttempts: maxAttempts,
+      requestTimeout: requestTimeout,
+      allowOfflineFallback: allowOfflineFallback,
+    );
     _inFlight[cacheKey] = future;
     future.whenComplete(() => _inFlight.remove(cacheKey));
     return future;
@@ -370,12 +398,15 @@ class ApiSystem {
   Future<ApiResult<Map<String, dynamic>>> _fetchWithRetryAndFallback({
     required String cacheKey,
     required Uri uri,
+    int maxAttempts = 3,
+    Duration requestTimeout = const Duration(seconds: 12),
+    bool allowOfflineFallback = true,
   }) async {
     Object? lastError;
 
-    for (int attempt = 0; attempt < 3; attempt++) {
+    for (int attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        final res = await _client.get(uri).timeout(const Duration(seconds: 12));
+        final res = await _client.get(uri).timeout(requestTimeout);
         if (res.statusCode == 200) {
           final ct = (res.headers['content-type'] ?? '').toLowerCase();
           if (ct.contains('text/html')) {
@@ -403,9 +434,13 @@ class ApiSystem {
         _log?.warn('API', 'Network error on $uri (attempt ${attempt + 1}): $e');
       }
 
-      if (attempt < 2) {
+      if (attempt < maxAttempts - 1) {
         await Future<void>.delayed(_baseRetryDelay * (1 << attempt));
       }
+    }
+
+    if (!allowOfflineFallback) {
+      throw ApiException('Origin unreachable: $lastError');
     }
 
     final cachedRaw = _readDisk?.call(cacheKey);

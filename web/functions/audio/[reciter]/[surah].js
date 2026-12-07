@@ -6,6 +6,19 @@ const CORS = {
   "Access-Control-Allow-Headers": "Range, Accept",
 };
 
+const MEM_REDIRECT_TTL_MS = 300_000;
+const MEM_REDIRECT_MAX = 512;
+const _memRedirectCache = new Map();
+const _inFlightRedirect = new Map();
+
+function putMemRedirect(key, entry) {
+  if (_memRedirectCache.size >= MEM_REDIRECT_MAX && !_memRedirectCache.has(key)) {
+    const oldestKey = _memRedirectCache.keys().next().value;
+    if (oldestKey !== undefined) _memRedirectCache.delete(oldestKey);
+  }
+  _memRedirectCache.set(key, entry);
+}
+
 export function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS });
 }
@@ -72,8 +85,25 @@ async function handleAudioRedirect(context, isHead) {
 
   const reqUrl = new URL(context.request.url);
   const download = reqUrl.searchParams.get("download") || "";
+  const memKey = `${String(context.params.reciter || "").toLowerCase()}:${num}:${download}`;
 
-  // Edge-cache the resolved 302 Location for 5 minutes (safely below HF's ~60-min signed TTL)
+  // 1. Fast in-isolate RAM cache (works on both custom domains and *.pages.dev)
+  const memHit = _memRedirectCache.get(memKey);
+  if (memHit && Date.now() < memHit.expiresAt) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        ...CORS,
+        Location: memHit.location,
+        "Cache-Control": "public, max-age=300, s-maxage=300",
+        "X-Audio-Tier": memHit.tier,
+        "X-Edge-Cache": "MEM-HIT",
+      },
+    });
+  }
+  if (memHit) _memRedirectCache.delete(memKey);
+
+  // 2. Cloudflare Edge Cache (custom domains)
   const cache = typeof caches !== "undefined" ? caches.default : null;
   let cacheKey = null;
   if (cache) {
@@ -83,6 +113,11 @@ async function handleAudioRedirect(context, isHead) {
     try {
       const cached = await cache.match(cacheKey);
       if (cached) {
+        const loc = cached.headers.get("Location");
+        const tier = cached.headers.get("X-Audio-Tier") || "unknown";
+        if (loc) {
+          putMemRedirect(memKey, { location: loc, tier, expiresAt: Date.now() + MEM_REDIRECT_TTL_MS });
+        }
         const hit = new Response(null, { status: cached.status, headers: new Headers(cached.headers) });
         hit.headers.set("X-Edge-Cache", "HIT");
         return hit;
@@ -101,9 +136,27 @@ async function handleAudioRedirect(context, isHead) {
 
   // Always resolve M4A first -> flac_refined fallback -> raw flac fallback (both streaming & downloading)
   const resolved = resolveBestAudioTarget(rec, num);
-  const targetUrl = download === "1"
-    ? withAttachmentParam(resolved.url)
-    : await resolveDirectCdnUrl(resolved.url);
+  let targetUrl;
+  if (download === "1") {
+    targetUrl = withAttachmentParam(resolved.url);
+  } else {
+    let pending = _inFlightRedirect.get(memKey);
+    if (!pending) {
+      pending = resolveDirectCdnUrl(resolved.url);
+      _inFlightRedirect.set(memKey, pending);
+    }
+    try {
+      targetUrl = await pending;
+    } finally {
+      _inFlightRedirect.delete(memKey);
+    }
+  }
+
+  putMemRedirect(memKey, {
+    location: targetUrl,
+    tier: resolved.tier,
+    expiresAt: Date.now() + MEM_REDIRECT_TTL_MS,
+  });
 
   const response = new Response(null, {
     status: 302,

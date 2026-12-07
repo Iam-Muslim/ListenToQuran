@@ -341,22 +341,45 @@ function hasRefinedForSurah(rec, num) {
   }
   return false;
 }
+function isHostedEdgeOrigin() {
+  return location.hostname === "listen2quran.app" || location.hostname === "listen2quraan.pages.dev";
+}
+function getDirectStreamUrl(rec, num) {
+  const pad = padSurah(num);
+  if (hasStreamForSurah(rec, num) && (rec.stream_format || "m4a").toLowerCase() === "m4a") {
+    return `${rec.stream_base_url.replace(/\/$/, "")}/${pad}.m4a`;
+  }
+  if (hasRefinedForSurah(rec, num)) {
+    return `${rec.refined_base_url.replace(/\/$/, "")}/${pad}.flac`;
+  }
+  const masterBase = (rec.master_base_url || rec.base_url || "").replace(/\/$/, "");
+  if (masterBase) {
+    return `${masterBase}/${pad}.${(rec.master_format || "flac").replace(/^\./, "")}`;
+  }
+  const slug = rec.slug || rec.id;
+  const serverBase = (rec.server || `/audio/${slug}/`).replace(/\/$/, "");
+  return `${serverBase}/${pad}`;
+}
 function getFallbackAudioUrl(rec, num, forDownload = false) {
   const pad = padSurah(num);
   const slug = rec.slug || rec.id;
-  if (hasRefinedForSurah(rec, num)) {
-    const url = `${rec.refined_base_url.replace(/\/$/, "")}/${pad}.flac`;
-    return forDownload ? withAttachmentParam(url) : url;
+  if (forDownload) {
+    if (hasRefinedForSurah(rec, num)) {
+      return withAttachmentParam(`${rec.refined_base_url.replace(/\/$/, "")}/${pad}.flac`);
+    }
+    const serverBase = (rec.server || `/audio/${slug}/`).replace(/\/$/, "");
+    return `${serverBase}/${pad}?download=1`;
   }
-  const serverBase = (rec.server || `/audio/${slug}/`).replace(/\/$/, "");
-  return forDownload ? `${serverBase}/${pad}?download=1` : `${serverBase}/${pad}`;
+  return getDirectStreamUrl(rec, num);
 }
 function getStreamUrl(rec, num) {
-  // Unified 3-tier playback & download: fast-start M4A -> flac_refined -> raw FLAC (via edge /audio/ fallback)
-  if (hasStreamForSurah(rec, num) && (rec.stream_format || "m4a").toLowerCase() === "m4a") {
-    return `${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.m4a`;
+  // On Cloudflare Pages, /audio/<slug>/<pad> returns an edge-cached 302 directly to the signed CDN URL
+  // (skipping the slow huggingface.co origin hop); locally or on fallback, use the direct URL.
+  if (isHostedEdgeOrigin()) {
+    const slug = rec.slug || rec.id;
+    return `/audio/${slug}/${padSurah(num)}`;
   }
-  return getFallbackAudioUrl(rec, num, false);
+  return getDirectStreamUrl(rec, num);
 }
 function withAttachmentParam(url) {
   if (!url) return "";
@@ -669,14 +692,17 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
     await player.playTrack(streamUrl, startAt);
     renderPlayerUI();
     renderSurahs();
-  } catch (_) {
+  } catch (err) {
+    if ((err && err.name === "AbortError") || state.currentSurah !== num || state.playingReciter !== rec) return;
     if (streamUrl !== fallbackUrl) {
       try {
         await player.playTrack(fallbackUrl, startAt);
         renderPlayerUI();
         renderSurahs();
         return;
-      } catch (_) {}
+      } catch (fallbackErr) {
+        if ((fallbackErr && fallbackErr.name === "AbortError") || state.currentSurah !== num || state.playingReciter !== rec) return;
+      }
     }
     showToast(t("audioError"));
   }
@@ -1412,6 +1438,7 @@ function bindEvents() {
     }, 80);
   });
 
+  let lastWarmedNextKey = "";
   player.audio.addEventListener("timeupdate", () => {
     const cur = player.audio.currentTime || 0;
     const dur = player.audio.duration || 0;
@@ -1420,6 +1447,20 @@ function bindEvents() {
     syncSeekFill();
     if (state.playingReciter && state.currentSurah && Math.floor(cur) % 5 === 0 && cur > 3) {
       localStorage.setItem("l2q_last", JSON.stringify({ recId: state.playingReciter.id, num: state.currentSurah, time: Math.floor(cur) }));
+    }
+    // Zero-bandwidth next-surah edge pre-warm: 1 lightweight HEAD in the final 15s (0 audio bytes)
+    if (!state.loop && isHostedEdgeOrigin() && state.playingReciter && state.currentSurah && dur > 0 && cur >= 2 && (dur - cur) <= 15) {
+      const avail = getAvailableSurahs(state.playingReciter);
+      const idx = avail.indexOf(state.currentSurah);
+      if (idx >= 0 && avail.length > 1) {
+        const nextNum = avail[(idx + 1) % avail.length];
+        const slug = state.playingReciter.slug || state.playingReciter.id;
+        const warmKey = `${slug}:${nextNum}`;
+        if (lastWarmedNextKey !== warmKey) {
+          lastWarmedNextKey = warmKey;
+          fetch(`/audio/${slug}/${padSurah(nextNum)}`, { method: "HEAD", redirect: "manual" }).catch(() => {});
+        }
+      }
     }
   });
   player.audio.addEventListener("progress", syncSeekFill);

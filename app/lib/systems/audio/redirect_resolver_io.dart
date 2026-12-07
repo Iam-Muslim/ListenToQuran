@@ -30,6 +30,18 @@ class _IoAudioRedirectResolver implements AudioRedirectResolver {
   bool _disposed = false;
 
   @override
+  String? peek(String url) {
+    if (_disposed || url.isEmpty) return null;
+    final hit = _cache[url];
+    if (hit == null) return null;
+    if (DateTime.now().isBefore(hit.expiresAt)) {
+      return hit.resolvedUrl;
+    }
+    _cache.remove(url);
+    return null;
+  }
+
+  @override
   Future<String> resolve(String url) {
     if (_disposed || url.isEmpty) return Future<String>.value(url);
     final uri = Uri.tryParse(url);

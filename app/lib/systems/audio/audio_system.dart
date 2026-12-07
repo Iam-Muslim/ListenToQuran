@@ -18,6 +18,7 @@ typedef SessionReader = PlaybackSessionSnapshot? Function();
 typedef RecentTrackRecorder = Future<void> Function(PlaybackTrack track);
 typedef AudioTimingPrefetcher = Future<void> Function(PlaybackTrack track);
 typedef AudioStreamUrlResolver = Future<String> Function(String rawUrl);
+typedef AudioStreamUrlPeeker = String? Function(String rawUrl);
 typedef AudioStreamUrlInvalidator = void Function(String rawUrl);
 
 /// Isolated Zero-DSP Audio Engine (modeled directly on Musify & Finamp).
@@ -38,6 +39,7 @@ class AudioSystem extends ChangeNotifier {
   final RecentTrackRecorder? _recordRecent;
   final AudioTimingPrefetcher? _prefetchTiming;
   final AudioStreamUrlResolver? _resolveStreamUrl;
+  final AudioStreamUrlPeeker? _peekStreamUrl;
   final AudioStreamUrlInvalidator? _invalidateStreamUrl;
   final LogSystem? _log;
 
@@ -106,6 +108,7 @@ class AudioSystem extends ChangeNotifier {
     RecentTrackRecorder? recordRecent,
     AudioTimingPrefetcher? prefetchTiming,
     AudioStreamUrlResolver? resolveStreamUrl,
+    AudioStreamUrlPeeker? peekStreamUrl,
     AudioStreamUrlInvalidator? invalidateStreamUrl,
     LogSystem? log,
   }) {
@@ -146,6 +149,7 @@ class AudioSystem extends ChangeNotifier {
       recordRecent: recordRecent,
       prefetchTiming: prefetchTiming,
       resolveStreamUrl: resolveStreamUrl,
+      peekStreamUrl: peekStreamUrl,
       invalidateStreamUrl: invalidateStreamUrl,
       log: log,
     );
@@ -163,6 +167,7 @@ class AudioSystem extends ChangeNotifier {
     RecentTrackRecorder? recordRecent,
     AudioTimingPrefetcher? prefetchTiming,
     AudioStreamUrlResolver? resolveStreamUrl,
+    AudioStreamUrlPeeker? peekStreamUrl,
     AudioStreamUrlInvalidator? invalidateStreamUrl,
     LogSystem? log,
   })  : _player = player,
@@ -176,6 +181,7 @@ class AudioSystem extends ChangeNotifier {
         _recordRecent = recordRecent,
         _prefetchTiming = prefetchTiming,
         _resolveStreamUrl = resolveStreamUrl,
+        _peekStreamUrl = peekStreamUrl,
         _invalidateStreamUrl = invalidateStreamUrl,
         _log = log {
     _queueSystem.addListener(_notify);
@@ -885,10 +891,13 @@ class AudioSystem extends ChangeNotifier {
       if (offlinePath == null) {
         _activeRawStreamUrl = targetStreamUrl;
       }
-      // Skip extensionless CDN pre-resolve on iOS so AVPlayer always sees `.flac`/`.m4a` in the URL path.
-      if (offlinePath == null && !isIos && _resolveStreamUrl != null) {
-        effectiveStreamUrl = await _resolveStreamUrl(targetStreamUrl);
-        if (gen != _loadGeneration || _disposed) return;
+      // Use already-warmed direct CDN URL synchronously (0ms) without blocking cold taps on extra HEAD hops.
+      // Skip extensionless CDN URLs on iOS so AVPlayer always sees `.flac`/`.m4a` in the URL path.
+      if (offlinePath == null && !isIos && _peekStreamUrl != null) {
+        final cachedDirect = _peekStreamUrl(targetStreamUrl);
+        if (cachedDirect != null && cachedDirect.isNotEmpty) {
+          effectiveStreamUrl = cachedDirect;
+        }
       }
 
       // Pure 1x native direct streaming (ExoPlayer / AVPlayer / libmpv) — instant HTTP 206 seeking.
