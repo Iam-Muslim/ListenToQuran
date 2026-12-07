@@ -20,8 +20,8 @@
   <meta name="theme-color" content="#0f5c52" />
   <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs, with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
-  <link rel="icon" type="image/png" href="/assets/favicon.png?v=32" />
-  <link rel="apple-touch-icon" href="/assets/logo.png?v=32" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=33" />
+  <link rel="apple-touch-icon" href="/assets/logo.png?v=33" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -31,15 +31,15 @@
   <link rel="preconnect" href="https://cdn.mp3quran.net" crossorigin />
   <link rel="preconnect" href="https://download.quranicaudio.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=32"); --feature-bg: url("/assets/feature-banner.jpg?v=32"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=32" />
+  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=33"); --feature-bg: url("/assets/feature-banner.jpg?v=33"); }</style>
+  <link rel="stylesheet" href="/css/style.css?v=33" />
 </head>
 <body>
 
   <header class="topbar">
     <div class="wrap topbar-inner">
       <button id="brandBtn" type="button" class="brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=32" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=33" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
         <span data-i18n="brand">Listen2Quran</span>
       </button>
       <nav class="nav" aria-label="Primary">
@@ -143,8 +143,10 @@
     <section id="view-compare" class="view">
       <div class="compare-shell">
         <div class="compare-head">
-          <h2 data-i18n="compareTitle">Before &amp; After</h2>
-          <div id="abPresets" class="ab-presets" role="group" aria-label="Reciters"></div>
+          <div class="compare-head-row">
+            <h2 data-i18n="compareTitle">Before &amp; After</h2>
+            <div id="abPresets" class="ab-presets" role="group" aria-label="Reciters"></div>
+          </div>
           <div class="compare-selectors">
             <select id="compareReciterSel" class="select-input" aria-label="Reciter"></select>
             <select id="compareSurahSel" class="select-input" aria-label="Surah"></select>
@@ -152,56 +154,70 @@
         </div>
 
         <div id="abStudio" class="ab-studio" data-mode="restored">
-          <div class="ab-studio-top">
+          <!-- Band 1: Track Identity + Time Readout -->
+          <div class="ab-header-bar">
             <div class="ab-track-id">
               <div id="abLabel" class="ab-track-title"></div>
-              <div id="abOrigSource" class="ab-orig-source"></div>
+              <span id="abOrigSource" class="ab-orig-source"></span>
+            </div>
+            <span id="abTime" class="ab-time-readout">0:00 / 0:00</span>
+          </div>
+
+          <!-- Band 2: Exact-Height Hero Switch + Hold for Original -->
+          <div class="ab-switch-row">
+            <div id="abSwitch" class="ab-switch" role="tablist" aria-label="Audio source">
+              <span class="ab-switch-thumb" aria-hidden="true"></span>
+              <button id="abRestBtn" type="button" class="ab-switch-btn is-active" role="tab" aria-selected="true" data-i18n="restored">Denoised</button>
+              <button id="abOrigBtn" type="button" class="ab-switch-btn" role="tab" aria-selected="false" data-i18n="original">Original</button>
+            </div>
+            <button id="abPeekBtn" type="button" class="ab-peek-btn" aria-label="Hold to hear original">
+              <span class="ab-peek-dot" aria-hidden="true"></span>
+              <span data-i18n="holdOriginal">Hold for Original</span>
+            </button>
+          </div>
+
+          <!-- Band 3: Pure Unobstructed Live Waveform + Clean Standalone Scrub Bar + Symmetrical Level Bars -->
+          <div class="ab-visual-block">
+            <div id="abStage" class="ab-stage" role="group" aria-label="Audio waveform">
+              <canvas id="abCanvas" class="ab-canvas"></canvas>
+              <div id="abLoopRegion" class="ab-loop-region" aria-hidden="true"></div>
+              <div id="abPlayhead" class="ab-playhead" aria-hidden="true"></div>
+              <div id="abHoverLine" class="ab-hover-line" aria-hidden="true">
+                <span id="abHoverTime" class="ab-hover-time">0:00</span>
+              </div>
             </div>
 
-            <div class="ab-switch-cluster">
-              <div id="abSwitch" class="ab-switch" role="tablist" aria-label="Audio source">
-                <span class="ab-switch-thumb" aria-hidden="true"></span>
-                <button id="abRestBtn" type="button" class="ab-switch-btn is-active" role="tab" aria-selected="true" data-i18n="restored">Denoised</button>
-                <button id="abOrigBtn" type="button" class="ab-switch-btn" role="tab" aria-selected="false" data-i18n="original">Original</button>
+            <div class="ab-scrubber-row">
+              <input id="abSeek" class="ab-seek" type="range" min="0" max="1000" value="0" aria-label="Seek audio" />
+            </div>
+
+            <div class="ab-meters" aria-label="Live sound level comparison">
+              <div class="ab-meter-row is-restored">
+                <span class="ab-meter-label" data-i18n="restored">Denoised</span>
+                <div class="ab-meter-track">
+                  <div id="abRestMeter" class="ab-meter-fill"></div>
+                </div>
               </div>
-              <button id="abPeekBtn" type="button" class="ab-peek-btn" aria-label="Hold to hear original">
-                <span class="ab-peek-dot" aria-hidden="true"></span>
-                <span data-i18n="holdOriginal">Hold for Original</span>
+              <div class="ab-meter-row is-original">
+                <span class="ab-meter-label" data-i18n="original">Original</span>
+                <div class="ab-meter-track">
+                  <div id="abOrigMeter" class="ab-meter-fill"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Band 4: Dead-Center Symmetrical Transport Bar -->
+          <div class="ab-transport">
+            <div class="ab-transport-side is-start">
+              <button id="abLoopBtn" type="button" class="ab-tool-btn" aria-pressed="false" title="Repeat 10 seconds">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                <span data-i18n="loopPassage">Loop 10s</span>
               </button>
             </div>
-          </div>
 
-          <div id="abStage" class="ab-stage" role="group" aria-label="Audio timeline">
-            <canvas id="abCanvas" class="ab-canvas"></canvas>
-            <div id="abLoopRegion" class="ab-loop-region" aria-hidden="true"></div>
-            <div id="abPlayhead" class="ab-playhead" aria-hidden="true"></div>
-            <div id="abHoverLine" class="ab-hover-line" aria-hidden="true">
-              <span id="abHoverTime" class="ab-hover-time">0:00</span>
-            </div>
-            <span id="abTime" class="ab-time-chip">0:00 / 0:00</span>
-            <div class="ab-stage-rail">
-              <input id="abSeek" type="range" min="0" max="1000" value="0" aria-label="Seek audio" />
-            </div>
-          </div>
-
-          <div class="ab-meters" aria-label="Live sound level comparison">
-            <div class="ab-meter-row is-restored">
-              <span class="ab-meter-label" data-i18n="restored">Denoised</span>
-              <div class="ab-meter-track">
-                <div id="abRestMeter" class="ab-meter-fill"></div>
-              </div>
-            </div>
-            <div class="ab-meter-row is-original">
-              <span class="ab-meter-label" data-i18n="original">Original</span>
-              <div class="ab-meter-track">
-                <div id="abOrigMeter" class="ab-meter-fill"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="ab-transport">
-            <div class="ab-transport-left">
-              <button id="abBackBtn" type="button" class="ab-tool-btn" aria-label="Back 10 seconds">
+            <div class="ab-transport-center">
+              <button id="abBackBtn" type="button" class="ab-tool-btn is-skip" aria-label="Back 10 seconds">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
                 <span>10</span>
               </button>
@@ -209,21 +225,20 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
                 <span id="abPlayLabel" data-i18n="playSample">Play</span>
               </button>
-              <button id="abFwdBtn" type="button" class="ab-tool-btn" aria-label="Forward 10 seconds">
+              <button id="abFwdBtn" type="button" class="ab-tool-btn is-skip" aria-label="Forward 10 seconds">
                 <span>10</span>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
               </button>
             </div>
 
-            <div class="ab-transport-right">
-              <button id="abLoopBtn" type="button" class="ab-tool-btn" aria-pressed="false" title="Repeat 10 seconds">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
-                <span data-i18n="loopPassage">Loop 10s</span>
-              </button>
+            <div class="ab-transport-side is-end">
               <button id="abMuteBtn" type="button" class="ab-tool-btn is-icon" aria-label="Mute" title="Mute">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
               </button>
-              <a id="abDlLink" class="btn btn-sm" target="_blank" rel="noopener" data-i18n="downloadSurah">Download</a>
+              <a id="abDlLink" class="ab-tool-btn is-dl" target="_blank" rel="noopener">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span data-i18n="downloadSurah">Download</span>
+              </a>
             </div>
           </div>
         </div>
@@ -419,7 +434,7 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <div class="footer-brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=32" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=33" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
         <span>Listen2Quran</span>
       </div>
       <div class="footer-links">
@@ -471,6 +486,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a> · Timing &amp; Sync API (letter, word &amp; ayah timestamps): <a href="https://listen2quraan.pages.dev/api/v1/timing/yasser-al-dosari/1?level=letter">/api/v1/timing/{reciter}/{surah}</a> · Quran Text API: <a href="https://listen2quraan.pages.dev/api/v1/text/1">/api/v1/text/{surah}</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=32"></script>
+  <script defer src="/js/app.js?v=33"></script>
 </body>
 </html>
