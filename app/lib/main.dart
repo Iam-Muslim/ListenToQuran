@@ -22,7 +22,7 @@ Future<void> main() async {
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
     JustAudioMediaKit.title = 'Listen2Quran';
     JustAudioMediaKit.pitch = false;
-    JustAudioMediaKit.bufferSize = 16 * 1024 * 1024;
+    JustAudioMediaKit.bufferSize = 4 * 1024 * 1024;
     JustAudioMediaKit.ensureInitialized(
       windows: true,
       linux: false,

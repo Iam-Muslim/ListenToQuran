@@ -8,13 +8,6 @@ class _WebNoopStreamCacheProxy implements StreamCacheProxy {
   }) async {}
 
   @override
-  String wrapUrl({
-    required String saveKey,
-    required String upstreamUrl,
-  }) =>
-      upstreamUrl;
-
-  @override
   void cacheInBackground({
     required String saveKey,
     required String upstreamUrl,

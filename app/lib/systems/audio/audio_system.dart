@@ -19,6 +19,8 @@ typedef SessionReader = PlaybackSessionSnapshot? Function();
 typedef RecentTrackRecorder = Future<void> Function(PlaybackTrack track);
 typedef AudioTimingPrefetcher = Future<void> Function(PlaybackTrack track);
 typedef AudioLosslessReader = bool Function();
+typedef AudioStreamUrlResolver = Future<String> Function(String rawUrl);
+typedef AudioStreamUrlInvalidator = void Function(String rawUrl);
 
 /// Isolated Zero-DSP Audio Engine (modeled directly on Musify & Finamp).
 /// - Streams natively via ExoPlayer / AVPlayer / libmpv (`AudioSource.uri`) with ZERO
@@ -41,6 +43,8 @@ class AudioSystem extends ChangeNotifier {
   final RecentTrackRecorder? _recordRecent;
   final AudioTimingPrefetcher? _prefetchTiming;
   final AudioLosslessReader? _readLosslessAudio;
+  final AudioStreamUrlResolver? _resolveStreamUrl;
+  final AudioStreamUrlInvalidator? _invalidateStreamUrl;
   final LogSystem? _log;
 
   PlaybackStatus _status = PlaybackStatus.idle;
@@ -64,6 +68,9 @@ class AudioSystem extends ChangeNotifier {
   /// Active remote stream target for deferred background caching once playback is smooth.
   String? _pendingCacheKey;
   String? _pendingCacheUrl;
+  String? _activeRawStreamUrl;
+  PlaybackTrack? _pendingTimingTrack;
+  bool _warmedNextRedirect = false;
   Timer? _bgCacheTimer;
 
   DateTime? _sleepTarget;
@@ -106,6 +113,8 @@ class AudioSystem extends ChangeNotifier {
     RecentTrackRecorder? recordRecent,
     AudioTimingPrefetcher? prefetchTiming,
     AudioLosslessReader? readLosslessAudio,
+    AudioStreamUrlResolver? resolveStreamUrl,
+    AudioStreamUrlInvalidator? invalidateStreamUrl,
     LogSystem? log,
   }) {
     final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -124,7 +133,7 @@ class AudioSystem extends ChangeNotifier {
                     minBufferDuration: Duration(seconds: 15),
                     maxBufferDuration: Duration(seconds: 60),
                     bufferForPlaybackDuration: Duration(milliseconds: 500),
-                    bufferForPlaybackAfterRebufferDuration: Duration(seconds: 3),
+                    bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1200),
                   ),
                   darwinLoadControl: DarwinLoadControl(
                     automaticallyWaitsToMinimizeStalling: true,
@@ -148,6 +157,8 @@ class AudioSystem extends ChangeNotifier {
       recordRecent: recordRecent,
       prefetchTiming: prefetchTiming,
       readLosslessAudio: readLosslessAudio,
+      resolveStreamUrl: resolveStreamUrl,
+      invalidateStreamUrl: invalidateStreamUrl,
       log: log,
     );
   }
@@ -167,6 +178,8 @@ class AudioSystem extends ChangeNotifier {
     RecentTrackRecorder? recordRecent,
     AudioTimingPrefetcher? prefetchTiming,
     AudioLosslessReader? readLosslessAudio,
+    AudioStreamUrlResolver? resolveStreamUrl,
+    AudioStreamUrlInvalidator? invalidateStreamUrl,
     LogSystem? log,
   })  : _player = player,
         _queueSystem = queueSystem ?? QueueSystem(),
@@ -182,6 +195,8 @@ class AudioSystem extends ChangeNotifier {
         _recordRecent = recordRecent,
         _prefetchTiming = prefetchTiming,
         _readLosslessAudio = readLosslessAudio,
+        _resolveStreamUrl = resolveStreamUrl,
+        _invalidateStreamUrl = invalidateStreamUrl,
         _log = log {
     _queueSystem.addListener(_notify);
     _stateSub = _player.playerStateStream.listen(_onPlayerState);
@@ -206,6 +221,25 @@ class AudioSystem extends ChangeNotifier {
 
   void restoreLastSessionSync() {
     _restoreLastSession();
+  }
+
+  /// Quietly pre-resolves the restored session track's CDN redirect after Frame 1
+  /// (only when not already downloaded/cached and not on iOS) so tapping Play is 0-redirect instant.
+  Future<void> warmCurrentTrackRedirect() async {
+    final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final track = currentTrack;
+    if (_disposed || isIos || track == null || _resolveStreamUrl == null) return;
+    final wantsLossless = _readLosslessAudio?.call() == true;
+    final targetUrl = track.resolveAudioUrl(lossless: wantsLossless, iosNativeOnly: false);
+    final effectiveLossless =
+        wantsLossless || (targetUrl == track.downloadUrl && targetUrl != track.streamUrl);
+    final cacheKey = track.streamCacheKey(lossless: effectiveLossless);
+    final prep = await Future.wait<String?>([
+      _resolveCompletedPath?.call(track.saveKey) ?? Future<String?>.value(null),
+      _resolveCachedStreamPath?.call(cacheKey) ?? Future<String?>.value(null),
+    ]);
+    if (_disposed || prep[0] != null || prep[1] != null) return;
+    await _resolveStreamUrl(targetUrl).catchError((_) => targetUrl);
   }
 
   Future<void> initHardware() async {
@@ -322,6 +356,29 @@ class AudioSystem extends ChangeNotifier {
     if (_sleepTarget == null) return null;
     final rem = _sleepTarget!.difference(DateTime.now());
     return rem.isNegative ? Duration.zero : rem;
+  }
+
+  void _triggerDeferredTimingPrefetch() {
+    final track = _pendingTimingTrack;
+    if (track == null || _prefetchTiming == null) return;
+    _pendingTimingTrack = null;
+    unawaited(_prefetchTiming(track).catchError((_) {}));
+  }
+
+  void _warmNextTrackRedirect() {
+    final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    if (_warmedNextRedirect || isIos || _resolveStreamUrl == null) return;
+    final nextIdx = _queueSystem.currentIndex + 1;
+    final tracks = _queueSystem.tracks;
+    if (nextIdx < 0 || nextIdx >= tracks.length) return;
+    _warmedNextRedirect = true;
+    final nextTrack = tracks[nextIdx];
+    final wantsLossless = _readLosslessAudio?.call() == true;
+    final nextUrl = nextTrack.resolveAudioUrl(
+      lossless: wantsLossless,
+      iosNativeOnly: false,
+    );
+    unawaited(_resolveStreamUrl(nextUrl).catchError((_) => nextUrl));
   }
 
   void _abortPendingBgCache() {
@@ -488,6 +545,9 @@ class AudioSystem extends ChangeNotifier {
     _pinnedResumePosition = null;
     _pendingCacheKey = null;
     _pendingCacheUrl = null;
+    _activeRawStreamUrl = null;
+    _pendingTimingTrack = null;
+    _warmedNextRedirect = false;
     _abortPendingBgCache();
     _loadGeneration++;
     _reconnectTimer?.cancel();
@@ -666,10 +726,6 @@ class AudioSystem extends ChangeNotifier {
     final track = currentTrack;
     if (track == null) return;
 
-    if (track.timingBaseUrl.trim().isNotEmpty && _prefetchTiming != null) {
-      unawaited(_prefetchTiming(track).catchError((_) {}));
-    }
-
     final gen = ++_loadGeneration;
     _handlingCompletion = false;
     _isHandlingError = false;
@@ -678,6 +734,12 @@ class AudioSystem extends ChangeNotifier {
     _abortPendingBgCache();
     _pendingCacheKey = null;
     _pendingCacheUrl = null;
+    _activeRawStreamUrl = null;
+    _pendingTimingTrack =
+        (track.timingBaseUrl.trim().isNotEmpty && _prefetchTiming != null)
+            ? track
+            : null;
+    _warmedNextRedirect = false;
     if (resumeFrom > Duration.zero) {
       _pinnedResumePosition = resumeFrom;
     }
@@ -715,17 +777,27 @@ class AudioSystem extends ChangeNotifier {
       if (gen != _loadGeneration || _disposed) return;
       final offlinePath = prep[0] ?? prep[1];
 
-      // Pure Musify/Finamp native playback: hand targetStreamUrl straight to ExoPlayer/AVPlayer
-      // with ZERO pre-flight HEAD calls and ZERO custom HTTP proxy.
+      String effectiveStreamUrl = targetStreamUrl;
+      // Skip extensionless CDN pre-resolve on iOS so AVPlayer always sees `.flac` in the URL path.
+      if (offlinePath == null && !isIos && _resolveStreamUrl != null) {
+        _activeRawStreamUrl = targetStreamUrl;
+        effectiveStreamUrl = await _resolveStreamUrl(targetStreamUrl);
+        if (gen != _loadGeneration || _disposed) return;
+      }
+
+      // Direct native playback (ExoPlayer / AVPlayer / libmpv) using the pre-resolved CDN URL
+      // so Ogg/FLAC Range probes and seeks skip repeated 302 redirects.
       final resolved = buildPlatformAudioSource(
-        streamUrl: targetStreamUrl,
+        streamUrl: effectiveStreamUrl,
         completedLocalPath: offlinePath,
       );
 
       _isPlayingOffline = resolved.isOfflineFile;
-      if (!_isPlayingOffline) {
+      if (_isPlayingOffline) {
+        _triggerDeferredTimingPrefetch();
+      } else {
         _pendingCacheKey = streamCacheKey;
-        _pendingCacheUrl = targetStreamUrl;
+        _pendingCacheUrl = effectiveStreamUrl;
       }
 
       final loadedDur = await _player
@@ -756,6 +828,8 @@ class AudioSystem extends ChangeNotifier {
         );
         if (_status == PlaybackStatus.playing) {
           _armBgCacheIfEligible();
+          _triggerDeferredTimingPrefetch();
+          _warmNextTrackRedirect();
         }
 
       } else {
@@ -794,6 +868,10 @@ class AudioSystem extends ChangeNotifier {
     }
     _isHandlingError = true;
     _abortPendingBgCache();
+    final rawUrl = _activeRawStreamUrl;
+    if (rawUrl != null) {
+      _invalidateStreamUrl?.call(rawUrl);
+    }
     if (_position > Duration.zero) {
       _pinnedResumePosition = _position;
     }
@@ -890,6 +968,8 @@ class AudioSystem extends ChangeNotifier {
             wordPositionMsListenable.value = pos.inMilliseconds;
           }
           _armBgCacheIfEligible();
+          _triggerDeferredTimingPrefetch();
+          _warmNextTrackRedirect();
         }
       case ProcessingState.completed:
         if (_handlingCompletion ||

@@ -1136,7 +1136,11 @@ function getMasterUrl(rec, num) {
   return `${base}/${padSurah(num)}.${rec.master_format || "flac"}`;
 }
 function getStreamUrl(rec, num) {
-  // Always stream 48 kHz lossless FLAC on the website (100% Safari/iOS compatible).
+  // Stream fast-start AAC .m4a whenever available (100% Safari/iOS/Chrome native, ~60% smaller);
+  // otherwise fall back to 48 kHz lossless FLAC so Safari/iOS never hits unsupported formats.
+  if (rec && rec.stream_base_url && (rec.stream_format || "").toLowerCase() === "m4a") {
+    return `${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.m4a`;
+  }
   return getMasterUrl(rec, num);
 }
 function withAttachmentParam(url) {
@@ -1168,8 +1172,9 @@ function openDownloadChoice(rec, num) {
   $("dlModalSub").textContent = s ? `${num}. ${isAr ? s[1] : s[2]} — ${isAr ? rec.name_ar : rec.name_en}` : "";
   $("dlOptFlacTitle").textContent = isAr ? "الجودة الأصلية (FLAC)" : "Original Quality (FLAC)";
   $("dlOptFlacDesc").textContent = isAr ? "أعلى نقاء بدون ضغط · حجم أكبر" : "Highest quality · 48 kHz lossless, larger file";
-  $("dlOptOpusTitle").textContent = isAr ? "حجم أصغر (Opus)" : "Smaller Size (Opus)";
-  $("dlOptOpusDesc").textContent = isAr ? "نصف الحجم تقريباً · صوت واضح" : "About half the size · clear everyday audio";
+  const fmtLabel = (rec.stream_format || "m4a").toUpperCase();
+  $("dlOptOpusTitle").textContent = isAr ? `حجم أصغر (${fmtLabel})` : `Smaller Size (${fmtLabel})`;
+  $("dlOptOpusDesc").textContent = isAr ? "أصغر بحوالي 60% · صوت فائق النقاء" : "About 60% smaller · studio-clean audio";
   $("dlOptFlac").href = flacUrl;
   $("dlOptOpus").href = opusUrl;
   $("dlModal").classList.add("is-open");

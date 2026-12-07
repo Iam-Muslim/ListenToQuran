@@ -38,13 +38,6 @@ class _IoStreamCacheProxy implements StreamCacheProxy {
   }
 
   @override
-  String wrapUrl({
-    required String saveKey,
-    required String upstreamUrl,
-  }) =>
-      upstreamUrl;
-
-  @override
   void cancelBackgroundCache() {
     _jobGen++;
   }

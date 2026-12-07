@@ -6,6 +6,7 @@ import '../systems/data/download_system.dart';
 import '../systems/platform/diagnostics.dart';
 import '../systems/storage/file_store.dart';
 import '../systems/audio/media_session_bridge.dart';
+import '../systems/audio/redirect_resolver.dart';
 import '../systems/data/playlist_system.dart';
 import '../systems/audio/queue_system.dart';
 import '../systems/storage/storage_system.dart';
@@ -23,6 +24,7 @@ class AppServices {
   final DownloadSystem downloads;
   MediaSessionBridge? mediaSession;
   final StreamCacheProxy streamProxy;
+  final AudioRedirectResolver redirectResolver;
   final TimingSystem timing;
 
   AppServices({
@@ -35,6 +37,7 @@ class AppServices {
     required this.downloads,
     required this.mediaSession,
     required this.streamProxy,
+    required this.redirectResolver,
     required this.timing,
   });
 
@@ -76,6 +79,7 @@ class AppServices {
     );
 
     final streamProxy = createStreamCacheProxy();
+    final redirectResolver = createAudioRedirectResolver();
 
     final queue = QueueSystem();
     final audio = AudioSystem(
@@ -93,6 +97,8 @@ class AppServices {
       recordRecent: storage.recordRecentTrack,
       prefetchTiming: timing.prefetchForTrack,
       readLosslessAudio: () => storage.losslessAudio,
+      resolveStreamUrl: redirectResolver.resolve,
+      invalidateStreamUrl: redirectResolver.invalidate,
       log: log,
     );
     // Synchronous session restore so the bottom PlayerBar is ready on Frame 1.
@@ -108,6 +114,7 @@ class AppServices {
       downloads: downloads,
       mediaSession: null,
       streamProxy: streamProxy,
+      redirectResolver: redirectResolver,
       timing: timing,
     );
 
@@ -145,6 +152,7 @@ class AppServices {
         }(),
         store.evictStreamCacheToLimit(storage.streamCacheLimitBytes).then((_) {}),
         api.syncCatalogVersion().then((_) {}),
+        audio.warmCurrentTrackRedirect(),
       ]),
     );
 
@@ -153,6 +161,7 @@ class AppServices {
 
   void dispose() {
     mediaSession?.detach();
+    redirectResolver.dispose();
     unawaited(streamProxy.dispose());
     timing.dispose();
     api.dispose();

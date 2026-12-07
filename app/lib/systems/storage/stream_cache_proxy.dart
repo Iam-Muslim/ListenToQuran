@@ -12,12 +12,6 @@ abstract class StreamCacheProxy {
     required Future<void> Function() onCacheCommitted,
   });
 
-  /// Returns [upstreamUrl] directly so native ExoPlayer / AVPlayer streams with zero proxy overhead.
-  String wrapUrl({
-    required String saveKey,
-    required String upstreamUrl,
-  });
-
   /// Quietly caches [upstreamUrl] to disk in the background (for 0-byte offline replay later).
   /// Safe to call repeatedly; skips already-cached files and cancels any prior background fetch.
   void cacheInBackground({

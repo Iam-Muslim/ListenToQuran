@@ -61,6 +61,9 @@ class Reciter {
   final String nameAr;
   final String country;
   final String server;
+  final String masterBaseUrl;
+  final String streamBaseUrl;
+  final String streamFormat;
   final String masterFormat;
   final String timingBaseUrl;
   final int surahTotal;
@@ -74,6 +77,9 @@ class Reciter {
     required this.nameAr,
     required this.country,
     this.server = '',
+    this.masterBaseUrl = '',
+    this.streamBaseUrl = '',
+    this.streamFormat = '',
     this.masterFormat = 'flac',
     this.timingBaseUrl = '',
     required this.surahTotal,
@@ -116,7 +122,14 @@ class Reciter {
       nameAr: (json['name_ar'] ?? '').toString(),
       country: (json['country'] ?? '').toString(),
       server: (json['server'] ?? '').toString(),
-      masterFormat: (json['master_format'] ?? 'flac').toString().replaceAll('.', ''),
+      masterBaseUrl: (json['master_base_url'] ?? json['base_url'] ?? '')
+          .toString()
+          .trim(),
+      streamBaseUrl: (json['stream_base_url'] ?? '').toString().trim(),
+      streamFormat:
+          (json['stream_format'] ?? '').toString().replaceAll('.', '').trim(),
+      masterFormat:
+          (json['master_format'] ?? 'flac').toString().replaceAll('.', '').trim(),
       timingBaseUrl: (json['timing_base_url'] ?? '').toString().trim(),
       surahTotal: (json['surah_total'] as num?)?.toInt() ?? parsedSurahs.length,
       recommended: json['recommended'] == true,
@@ -302,13 +315,37 @@ class PlaybackTrack {
     required String baseUrl,
   }) {
     final pad = surah.number.toString().padLeft(3, '0');
-    final rawServer = reciter.server.trim();
-    final serverBase = rawServer.isNotEmpty
-        ? (rawServer.endsWith('/') ? rawServer : '$rawServer/')
-        : '$baseUrl/audio/${reciter.slug}/';
-    final ext = reciter.masterFormat.trim().isNotEmpty
+    final masterExt = reciter.masterFormat.trim().isNotEmpty
         ? reciter.masterFormat.trim()
         : 'flac';
+    final rawMaster = reciter.masterBaseUrl.trim();
+    final rawStream = reciter.streamBaseUrl.trim();
+    final String streamUrl;
+    final String downloadUrl;
+
+    if (rawMaster.isNotEmpty) {
+      final cleanMaster =
+          rawMaster.endsWith('/') ? rawMaster.substring(0, rawMaster.length - 1) : rawMaster;
+      downloadUrl = '$cleanMaster/$pad.$masterExt';
+      if (rawStream.isNotEmpty) {
+        final cleanStream =
+            rawStream.endsWith('/') ? rawStream.substring(0, rawStream.length - 1) : rawStream;
+        final streamExt = reciter.streamFormat.trim().isNotEmpty
+            ? reciter.streamFormat.trim()
+            : 'opus';
+        streamUrl = '$cleanStream/$pad.$streamExt';
+      } else {
+        streamUrl = downloadUrl;
+      }
+    } else {
+      final rawServer = reciter.server.trim();
+      final serverBase = rawServer.isNotEmpty
+          ? (rawServer.endsWith('/') ? rawServer : '$rawServer/')
+          : '$baseUrl/audio/${reciter.slug}/';
+      streamUrl = '$serverBase$pad';
+      downloadUrl = '$serverBase$pad.$masterExt';
+    }
+
     return PlaybackTrack(
       reciterSlug: reciter.slug,
       reciterNameEn: reciter.nameEn,
@@ -316,8 +353,8 @@ class PlaybackTrack {
       surahNumber: surah.number,
       surahNameEn: surah.nameEn,
       surahNameAr: surah.nameAr,
-      streamUrl: '$serverBase$pad',
-      downloadUrl: '$serverBase$pad.$ext',
+      streamUrl: streamUrl,
+      downloadUrl: downloadUrl,
       timingBaseUrl: reciter.timingBaseUrl,
     );
   }

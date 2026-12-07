@@ -11,19 +11,60 @@ export function onRequestOptions() {
 }
 
 export async function onRequestHead(context) {
-  return onRequestGet(context);
+  return handleAudioRedirect(context, true);
 }
 
 export async function onRequestGet(context) {
+  return handleAudioRedirect(context, false);
+}
+
+async function resolveDirectCdnUrl(targetUrl) {
+  try {
+    const res = await fetch(targetUrl, {
+      method: "HEAD",
+      redirect: "manual",
+      headers: { "User-Agent": "Listen2Quran-Edge/1.0" },
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("Location");
+      if (loc) return new URL(loc, targetUrl).toString();
+    }
+  } catch (_) {}
+  return targetUrl;
+}
+
+async function handleAudioRedirect(context, isHead) {
   const rawSurah = String(context.params.surah || "").trim();
   const match = rawSurah.match(/^(\d{1,3})(?:\.(flac|m4a|mp3|opus))?$/i);
   if (!match) {
-    return new Response("Invalid surah (expected 1-114, optionally .flac, .opus, .m4a, or .mp3)", { status: 400, headers: CORS });
+    return new Response("Invalid surah (expected 1-114, optionally .flac, .m4a, .opus, or .mp3)", { status: 400, headers: CORS });
   }
   const num = Number(match[1]);
   const ext = (match[2] || "").toLowerCase();
   if (num < 1 || num > 114) {
     return new Response("Surah must be between 1 and 114", { status: 400, headers: CORS });
+  }
+
+  const reqUrl = new URL(context.request.url);
+  const quality = reqUrl.searchParams.get("quality") || "";
+  const download = reqUrl.searchParams.get("download") || "";
+
+  // Edge-cache the resolved 302 Location for 5 minutes (safely below HF's ~60-min signed TTL)
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  let cacheKey = null;
+  if (cache) {
+    const clean = new URL(reqUrl.origin + reqUrl.pathname);
+    if (quality) clean.searchParams.set("quality", quality);
+    if (download) clean.searchParams.set("download", download);
+    cacheKey = new Request(clean.toString(), { method: "GET" });
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const hit = new Response(null, { status: cached.status, headers: new Headers(cached.headers) });
+        hit.headers.set("X-Edge-Cache", "HIT");
+        return hit;
+      }
+    } catch (_) {}
   }
 
   const { catalog } = await loadLiveCatalog(context);
@@ -36,8 +77,7 @@ export async function onRequestGet(context) {
   }
 
   const pad = String(num).padStart(3, "0");
-  const reqUrl = new URL(context.request.url);
-  const forceMaster = ext === "flac" || reqUrl.searchParams.get("quality") === "master" || reqUrl.searchParams.get("download") === "1";
+  const forceMaster = ext === "flac" || quality === "master" || download === "1";
 
   let targetUrl;
   if (!forceMaster && rec.stream_base_url) {
@@ -46,12 +86,30 @@ export async function onRequestGet(context) {
     targetUrl = `${(rec.master_base_url || rec.base_url || "").replace(/\/$/, "")}/${pad}.${rec.master_format || "flac"}`;
   }
 
-  return new Response(null, {
+  const finalLocation = download === "1"
+    ? targetUrl
+    : await resolveDirectCdnUrl(targetUrl);
+
+  const response = new Response(null, {
     status: 302,
     headers: {
       ...CORS,
-      Location: targetUrl,
-      "Cache-Control": "public, max-age=300",
+      Location: finalLocation,
+      "Cache-Control": "public, max-age=300, s-maxage=300",
+      "X-Edge-Cache": "MISS",
     },
   });
+
+  if (cache && cacheKey && !isHead) {
+    try {
+      const toStore = response.clone();
+      if (typeof context.waitUntil === "function") {
+        context.waitUntil(cache.put(cacheKey, toStore));
+      } else {
+        await cache.put(cacheKey, toStore);
+      }
+    } catch (_) {}
+  }
+
+  return response;
 }

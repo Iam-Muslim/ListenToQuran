@@ -23,8 +23,6 @@ typedef DiskJsonClearer = Future<void> Function();
 ///   of the 16 reciters or tapping Play on any reciter card is 0 ms with zero extra HTTP calls.
 /// - Automatically falls back to `/api/v1/*` endpoints if needed.
 /// - Smart `/api/v1/health` catalog freshness check + exponential backoff + offline fallback.
-/// - Short-TTL (2-minute) direct CDN redirect resolver so ExoPlayer's Ogg probes reuse one
-///   HTTP/2 connection without ever serving stale signed URLs.
 class ApiSystem {
   static const String baseUrl = 'https://listen2quraan.pages.dev';
   static const String apiCatalogUrl = '$baseUrl/api/v1/catalog';

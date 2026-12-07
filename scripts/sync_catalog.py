@@ -31,6 +31,7 @@ from huggingface_hub import HfApi
 # ============================= CONFIG =============================
 DATASET_REPO = "TheGreatQuran/Quran-recite2text"
 HF_ROOT_FOLDER = "Restored-Audios"
+M4A_SUBFOLDER = "m4a"
 OPUS_SUBFOLDER = "opus"
 EXCLUDED_FOLDERS = {
     "AbdulBaset_AbdulSamad_Murattal",
@@ -161,7 +162,7 @@ def main():
     # 2. Scan Restored-Audios/ tree live (with retries)
     print(f"[2/4] Scanning {HF_ROOT_FOLDER}/ on Hugging Face...")
     entries = scan_hf_tree(api, retries=3)
-    flacs, opuses = {}, {}
+    flacs, m4as, opuses = {}, {}, {}
     prefix = HF_ROOT_FOLDER.strip("/") + "/"
     for e in entries:
         p = getattr(e, "path", "")
@@ -176,6 +177,10 @@ def main():
             stem = Path(parts[1]).stem
             if stem.isdigit() and 1 <= int(stem) <= 114:
                 flacs.setdefault(folder_name, set()).add(int(stem))
+        elif len(parts) == 3 and parts[1] == M4A_SUBFOLDER and parts[2].lower().endswith(".m4a") and sz >= 5_000:
+            stem = Path(parts[2]).stem
+            if stem.isdigit() and 1 <= int(stem) <= 114:
+                m4as.setdefault(folder_name, set()).add(int(stem))
         elif len(parts) == 3 and parts[1] == OPUS_SUBFOLDER and parts[2].lower().endswith(".opus") and sz >= 5_000:
             stem = Path(parts[2]).stem
             if stem.isdigit() and 1 <= int(stem) <= 114:
@@ -203,8 +208,10 @@ def main():
         seen_folders.add(folder_name)
         used_slugs.add(rec["slug"])
         f_set = flacs[folder_name]
+        m_set = m4as.get(folder_name, set())
         o_set = opuses.get(folder_name, set())
         avail = sorted(f_set)
+        m4a_ready = f_set.issubset(m_set) and len(f_set) > 0
         opus_ready = f_set.issubset(o_set) and len(f_set) > 0
         master_base = rec["master_base_url"].rstrip("/")
 
@@ -214,8 +221,15 @@ def main():
         rec["surah_count"] = len(avail)
         rec["master_format"] = "flac"
 
-        new_stream_base = f"{master_base}/{OPUS_SUBFOLDER}" if opus_ready else None
-        new_stream_fmt = "opus" if opus_ready else "flac"
+        if m4a_ready:
+            new_stream_base = f"{master_base}/{M4A_SUBFOLDER}"
+            new_stream_fmt = "m4a"
+        elif opus_ready:
+            new_stream_base = f"{master_base}/{OPUS_SUBFOLDER}"
+            new_stream_fmt = "opus"
+        else:
+            new_stream_base = None
+            new_stream_fmt = "flac"
         if rec.get("stream_base_url") != new_stream_base or rec.get("stream_format") != new_stream_fmt:
             changes.append(f"{rec['slug']}: stream_format {rec.get('stream_format')} -> {new_stream_fmt}")
         rec["stream_base_url"] = new_stream_base
@@ -227,8 +241,10 @@ def main():
         if folder_name in seen_folders:
             continue
         f_set = flacs[folder_name]
+        m_set = m4as.get(folder_name, set())
         o_set = opuses.get(folder_name, set())
         avail = sorted(f_set)
+        m4a_ready = f_set.issubset(m_set) and len(f_set) > 0
         opus_ready = f_set.issubset(o_set) and len(f_set) > 0
         hf_folder = f"{HF_ROOT_FOLDER}/{folder_name}"
         master_base = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/{hf_folder}"
@@ -283,10 +299,14 @@ def main():
             "restoration_engine": "SAWT V6.2 Pro (48 kHz)",
             "sample_rate_hz": 48000,
             "master_format": "flac",
-            "stream_format": "opus" if opus_ready else "flac",
+            "stream_format": "m4a" if m4a_ready else ("opus" if opus_ready else "flac"),
             "hf_folder": hf_folder,
             "master_base_url": master_base,
-            "stream_base_url": f"{master_base}/{OPUS_SUBFOLDER}" if opus_ready else None,
+            "stream_base_url": (
+                f"{master_base}/{M4A_SUBFOLDER}"
+                if m4a_ready
+                else (f"{master_base}/{OPUS_SUBFOLDER}" if opus_ready else None)
+            ),
             "hf_tree_url": f"https://huggingface.co/datasets/{DATASET_REPO}/tree/main/{hf_folder}",
             "download_all_zip_url": None,
             "original_source_name": orig_source,
