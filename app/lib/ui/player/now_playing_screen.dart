@@ -355,7 +355,8 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                 width: screen.width,
                                 fontSize: 38.0,
                                 barHeight: 104.0,
-                                timingFuture: _timingFuture,
+                                initialTimingData: services.timing.getCachedTimingSync(reciterSlug: track.reciterSlug, timingBaseUrl: track.timingBaseUrl, surahNumber: track.surahNumber),
+                                    timingFuture: _timingFuture,
                                 wordPositionMsListenable: audio.wordPositionMsListenable,
                                 onTrackingChanged: audio.setWordTrackingActive,
                                 onTapWord: (ms) =>
@@ -468,7 +469,8 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                 width: screen.width,
                                 fontSize: 31.0,
                                 barHeight: 84.0,
-                                timingFuture: _timingFuture,
+                                initialTimingData: services.timing.getCachedTimingSync(reciterSlug: track.reciterSlug, timingBaseUrl: track.timingBaseUrl, surahNumber: track.surahNumber),
+                                    timingFuture: _timingFuture,
                                 wordPositionMsListenable: audio.wordPositionMsListenable,
                                 onTrackingChanged: audio.setWordTrackingActive,
                                 onTapWord: (ms) =>

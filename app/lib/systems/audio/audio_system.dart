@@ -540,8 +540,8 @@ class AudioSystem extends ChangeNotifier {
       wordPositionMsListenable.value = _position.inMilliseconds;
       _highFreqPosSub ??= _player
           .createPositionStream(
-            minPeriod: const Duration(milliseconds: 60),
-            maxPeriod: const Duration(milliseconds: 100),
+            minPeriod: const Duration(milliseconds: 30),
+            maxPeriod: const Duration(milliseconds: 50),
           )
           .listen((pos) {
             if (_disposed ||

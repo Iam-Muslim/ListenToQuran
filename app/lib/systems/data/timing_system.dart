@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -7,6 +8,108 @@ import '../platform/diagnostics.dart';
 Map<String, dynamic>? _decodeJsonMap(String raw) {
   final decoded = jsonDecode(raw);
   return decoded is Map<String, dynamic> ? decoded : null;
+}
+
+class _Mp3ParsePayload {
+  final int surahNumber;
+  final Map<String, dynamic> wordJson;
+  final Map<String, dynamic>? letterJson;
+  final Map<int, Map<int, String>> textMap;
+  const _Mp3ParsePayload(this.surahNumber, this.wordJson, this.letterJson, this.textMap);
+}
+
+SurahTimingData? _parseMp3QuranV4Payload(_Mp3ParsePayload p) {
+  final data = p.wordJson['data'];
+  if (data is! Map<String, dynamic>) return null;
+  var textMap = p.textMap;
+  if (textMap.isEmpty) {
+    final textObj = data['text'];
+    if (textObj is Map<String, dynamic>) {
+      textMap = TimingSystem.parseMp3QuranAyahsPublic(textObj['ayahs']);
+    }
+  }
+  if (textMap.isEmpty) return null;
+
+  final flatLetters = <TimedLetter>[];
+  final lData = p.letterJson?['data'];
+  final rawLetters = lData is Map<String, dynamic> ? lData['letters'] : null;
+  if (rawLetters is List) {
+    for (final item in rawLetters) {
+      if (item is List &&
+          item.length >= 5 &&
+          item[0] is num &&
+          item[1] is num &&
+          item[2] is num &&
+          item[3] is num &&
+          item[4] is num) {
+        final occ = (item.length >= 6 && item[5] is num) ? (item[5] as num).toInt() : 1;
+        flatLetters.add(
+          TimedLetter(
+            ayah: (item[0] as num).toInt(),
+            wordPosition: (item[1] as num).toInt(),
+            letterIndex: (item[2] as num).toInt(),
+            startMs: (item[3] as num).toInt(),
+            endMs: (item[4] as num).toInt(),
+            occurrence: occ,
+          ),
+        );
+      }
+    }
+    flatLetters.sort((a, b) {
+      final c = a.startMs.compareTo(b.startMs);
+      if (c != 0) return c;
+      final e = a.endMs.compareTo(b.endMs);
+      return e != 0 ? e : a.letterIndex.compareTo(b.letterIndex);
+    });
+  }
+
+  final flat = <TimedWord>[];
+  final ayahBounds = <int, (int, int)>{};
+  final rawWords = data['words'];
+  if (rawWords is List) {
+    for (final item in rawWords) {
+      if (item is List &&
+          item.length >= 4 &&
+          item[0] is num &&
+          item[1] is num &&
+          item[2] is num &&
+          item[3] is num) {
+        final ayah = (item[0] as num).toInt();
+        final pos = (item[1] as num).toInt();
+        final startMs = (item[2] as num).toInt();
+        final endMs = (item[3] as num).toInt();
+        final wordText = textMap[ayah]?[pos];
+        if (wordText == null || wordText.isEmpty) continue;
+        final occ = (item.length >= 5 && item[4] is num) ? (item[4] as num).toInt() : 1;
+        flat.add(
+          TimedWord(
+            ayah: ayah,
+            position: pos,
+            text: wordText,
+            startMs: startMs,
+            endMs: endMs,
+            occurrence: occ,
+          ),
+        );
+        final prev = ayahBounds[ayah];
+        if (prev == null) {
+          ayahBounds[ayah] = (startMs, endMs);
+        } else {
+          ayahBounds[ayah] = (
+            startMs < prev.$1 ? startMs : prev.$1,
+            endMs > prev.$2 ? endMs : prev.$2,
+          );
+        }
+      }
+    }
+  }
+  return TimingSystem.buildCanonicalSurahDataPublic(
+    p.surahNumber,
+    textMap,
+    flat,
+    ayahBounds,
+    flatLetters: flatLetters,
+  );
 }
 
 typedef TimingDiskReader = Future<String?> Function(String cacheKey);
@@ -28,6 +131,8 @@ class _HostCircuitState {
 }
 
 class TimingSystem {
+  static const String _edgeTimingBaseUrl = 'https://listen2quraan.pages.dev/api/v1/timing';
+  static const String _edgeTextBaseUrl = 'https://listen2quraan.pages.dev/api/v1/text';
   static const String _mp3QuranTextBaseUrl = 'https://api-staging.mp3quran.net/v4';
 
   final http.Client _client;
@@ -77,6 +182,19 @@ class TimingSystem {
         .replaceAll('ࣲ', 'ٍ');
   }
 
+  /// Synchronous RAM cache lookup so FutureBuilder paints cached timing on Frame 1 with zero spinner flash.
+  SurahTimingData? getCachedTimingSync({
+    required String reciterSlug,
+    required String timingBaseUrl,
+    required int surahNumber,
+  }) {
+    final base = timingBaseUrl.trim();
+    if (base.isEmpty || surahNumber < 1 || surahNumber > 114) return null;
+    final cleanBase = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
+    final key = 'timing_${_cleanSlug(reciterSlug)}_${_stableHash(cleanBase)}_$surahNumber';
+    return _memCache[key];
+  }
+
   Future<SurahTimingData?> fetchSurahTiming({
     required String reciterSlug,
     required String timingBaseUrl,
@@ -98,6 +216,7 @@ class TimingSystem {
     if (existing != null) return existing;
 
     final future = _loadTiming(
+      reciterSlug: reciterSlug,
       cleanBase: cleanBase,
       surahNumber: surahNumber,
       key: key,
@@ -169,6 +288,7 @@ class TimingSystem {
   }
 
   Future<SurahTimingData?> _loadTiming({
+    required String reciterSlug,
     required String cleanBase,
     required int surahNumber,
     required String key,
@@ -177,11 +297,11 @@ class TimingSystem {
       final lower = cleanBase.toLowerCase();
       final SurahTimingData? parsed;
       if (lower.contains('mp3quran.net')) {
-        parsed = await _fetchMp3QuranV4(cleanBase, surahNumber, key);
+        parsed = await _fetchMp3QuranV4(reciterSlug, cleanBase, surahNumber, key);
       } else if (lower.contains('quran.com') || lower.contains('qurancdn.com')) {
         parsed = await _fetchQuranComV4(cleanBase, surahNumber, key);
       } else {
-        parsed = await _fetchMp3QuranV4(cleanBase, surahNumber, key);
+        parsed = await _fetchMp3QuranV4(reciterSlug, cleanBase, surahNumber, key);
       }
       if (parsed != null && parsed.ayahs.isNotEmpty) {
         if (_memCache.length >= 4 && !_memCache.containsKey(key)) {
@@ -214,6 +334,7 @@ class TimingSystem {
     String cacheKey,
     Uri uri, {
     bool trackPermanent404 = false,
+    Duration timeout = const Duration(seconds: 8),
   }) async {
     final cached = await _readDisk?.call(cacheKey);
     if (cached != null && cached.isNotEmpty) {
@@ -232,7 +353,7 @@ class TimingSystem {
     final maxAttempts = (_hostBreakers[host]?.consecutiveFailures ?? 0) > 0 ? 1 : 3;
     for (int attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        final res = await _client.get(uri).timeout(const Duration(seconds: 8));
+        final res = await _client.get(uri).timeout(timeout);
         if (res.statusCode == 404) {
           _recordHostSuccess(host);
           if (trackPermanent404) {
@@ -251,7 +372,7 @@ class TimingSystem {
         if (decoded == null) return null;
         _recordHostSuccess(host);
         _permanent404Keys.remove(cacheKey);
-        await _writeDisk?.call(cacheKey, raw);
+        if (_writeDisk != null) unawaited(_writeDisk.call(cacheKey, raw).catchError((_) {}));
         return decoded;
       } catch (e) {
         if (attempt == maxAttempts - 1) {
@@ -267,6 +388,8 @@ class TimingSystem {
 
   /// Parses MP3Quran API v4 `ayahs` array (`[[ayahNum, [[pos, uthmani, plain, id], ...]], ...]`)
   /// into canonical `{ayahNum: {pos: normalizedUthmaniWord}}`.
+  static Map<int, Map<int, String>> parseMp3QuranAyahsPublic(dynamic rawAyahs) => _parseMp3QuranAyahs(rawAyahs);
+
   static Map<int, Map<int, String>> _parseMp3QuranAyahs(dynamic rawAyahs) {
     final textMap = <int, Map<int, String>>{};
     if (rawAyahs is! List) return textMap;
@@ -292,8 +415,17 @@ class TimingSystem {
   /// Fetches `GET /v4/surahs/{n}/text?riwayah=hafs` once per surah and persists it on disk under
   /// `mp3quran_text_hafs_surah_{n}` so it works 100% offline across every reciter.
   Future<Map<int, Map<int, String>>> _fetchMp3QuranTextMap(int surahNumber) async {
-    final textUri = Uri.parse('$_mp3QuranTextBaseUrl/surahs/$surahNumber/text?riwayah=hafs');
-    final textJson = await _getCachedJson('mp3quran_text_hafs_surah_$surahNumber', textUri);
+    final cacheKey = 'mp3quran_text_hafs_surah_$surahNumber';
+    // Primary: 7-day Cloudflare edge-cached text API (~15-30ms); fallback: MP3Quran v4.
+    var textJson = await _getCachedJson(
+      cacheKey,
+      Uri.parse('$_edgeTextBaseUrl/$surahNumber'),
+      timeout: const Duration(seconds: 5),
+    );
+    textJson ??= await _getCachedJson(
+      cacheKey,
+      Uri.parse('$_mp3QuranTextBaseUrl/surahs/$surahNumber/text?riwayah=hafs'),
+    );
     final data = textJson?['data'];
     if (data is Map<String, dynamic>) {
       return _parseMp3QuranAyahs(data['ayahs']);
@@ -306,108 +438,66 @@ class TimingSystem {
   /// - Word timings from `{cleanBase}/surahs/{n}/word-timings` (cached on disk per reciter+surah)
   /// - Letter timings from `{cleanBase}/surahs/{n}/letter-timings` (cached on disk per reciter+surah)
   Future<SurahTimingData?> _fetchMp3QuranV4(
+    String reciterSlug,
     String cleanBase,
     int surahNumber,
     String cacheKey,
   ) async {
-    final wordUri = Uri.parse('$cleanBase/surahs/$surahNumber/word-timings');
-    final letterUri = Uri.parse('$cleanBase/surahs/$surahNumber/letter-timings');
+    final slug = reciterSlug.trim();
+    final edgeWordUri = slug.isNotEmpty
+        ? Uri.parse('$_edgeTimingBaseUrl/$slug/$surahNumber?level=word')
+        : null;
+    final edgeLetterUri = slug.isNotEmpty
+        ? Uri.parse('$_edgeTimingBaseUrl/$slug/$surahNumber?level=letter')
+        : null;
+    final directWordUri = Uri.parse('$cleanBase/surahs/$surahNumber/word-timings');
+    final directLetterUri = Uri.parse('$cleanBase/surahs/$surahNumber/letter-timings');
+
+    Future<Map<String, dynamic>?> fetchWord() async {
+      if (edgeWordUri != null) {
+        final edge = await _getCachedJson(
+          cacheKey,
+          edgeWordUri,
+          timeout: const Duration(seconds: 5),
+        );
+        if (edge != null && edge['data'] is Map<String, dynamic>) return edge;
+      }
+      return _getCachedJson(cacheKey, directWordUri, trackPermanent404: true);
+    }
+
+    Future<Map<String, dynamic>?> fetchLetter() async {
+      if (edgeLetterUri != null) {
+        final edge = await _getCachedJson(
+          '${cacheKey}_letters',
+          edgeLetterUri,
+          timeout: const Duration(seconds: 4),
+        );
+        if (edge != null && edge['data'] is Map<String, dynamic>) return edge;
+      }
+      return _getCachedJson(
+        '${cacheKey}_letters',
+        directLetterUri,
+        timeout: const Duration(seconds: 4),
+      );
+    }
+
     final results = await Future.wait<dynamic>([
-      _getCachedJson(cacheKey, wordUri, trackPermanent404: true),
-      _getCachedJson('${cacheKey}_letters', letterUri),
+      fetchWord(),
+      fetchLetter(),
       _fetchMp3QuranTextMap(surahNumber),
     ]);
     final json = results[0] as Map<String, dynamic>?;
     final letterJson = results[1] as Map<String, dynamic>?;
-    var textMap = results[2] as Map<int, Map<int, String>>;
+    final textMap = results[2] as Map<int, Map<int, String>>;
     if (json == null) return null;
-    final data = json['data'];
-    if (data is! Map<String, dynamic>) return null;
 
-    // Backward-compatible fallback if an older disk cache entry embedded `data.text`.
-    if (textMap.isEmpty) {
-      final textObj = data['text'];
-      if (textObj is Map<String, dynamic>) {
-        textMap = _parseMp3QuranAyahs(textObj['ayahs']);
-      }
+    final payload = _Mp3ParsePayload(surahNumber, json, letterJson, textMap);
+    final rawLetters = (letterJson?['data'] is Map) ? (letterJson!['data']['letters']) : null;
+    final isLarge = (rawLetters is List && rawLetters.length > 1500) || textMap.length > 40;
+    if (isLarge) {
+      return compute(_parseMp3QuranV4Payload, payload);
     }
-    if (textMap.isEmpty) return null;
-
-    final flatLetters = <TimedLetter>[];
-    final lData = letterJson?['data'];
-    final rawLetters = lData is Map<String, dynamic> ? lData['letters'] : null;
-    if (rawLetters is List) {
-      for (final item in rawLetters) {
-        if (item is List &&
-            item.length >= 5 &&
-            item[0] is num &&
-            item[1] is num &&
-            item[2] is num &&
-            item[3] is num &&
-            item[4] is num) {
-          final occ = (item.length >= 6 && item[5] is num) ? (item[5] as num).toInt() : 1;
-          flatLetters.add(
-            TimedLetter(
-              ayah: (item[0] as num).toInt(),
-              wordPosition: (item[1] as num).toInt(),
-              letterIndex: (item[2] as num).toInt(),
-              startMs: (item[3] as num).toInt(),
-              endMs: (item[4] as num).toInt(),
-              occurrence: occ,
-            ),
-          );
-        }
-      }
-      flatLetters.sort((a, b) {
-        final c = a.startMs.compareTo(b.startMs);
-        if (c != 0) return c;
-        final e = a.endMs.compareTo(b.endMs);
-        return e != 0 ? e : a.letterIndex.compareTo(b.letterIndex);
-      });
-    }
-
-    final flat = <TimedWord>[];
-    final ayahBounds = <int, (int, int)>{};
-    final rawWords = data['words'];
-    if (rawWords is List) {
-      for (final item in rawWords) {
-        if (item is List &&
-            item.length >= 4 &&
-            item[0] is num &&
-            item[1] is num &&
-            item[2] is num &&
-            item[3] is num) {
-          final ayah = (item[0] as num).toInt();
-          final pos = (item[1] as num).toInt();
-          final startMs = (item[2] as num).toInt();
-          final endMs = (item[3] as num).toInt();
-          final wordText = textMap[ayah]?[pos];
-          if (wordText == null || wordText.isEmpty) continue;
-          final occ = (item.length >= 5 && item[4] is num) ? (item[4] as num).toInt() : 1;
-          flat.add(
-            TimedWord(
-              ayah: ayah,
-              position: pos,
-              text: wordText,
-              startMs: startMs,
-              endMs: endMs,
-              occurrence: occ,
-            ),
-          );
-          final prev = ayahBounds[ayah];
-          if (prev == null) {
-            ayahBounds[ayah] = (startMs, endMs);
-          } else {
-            ayahBounds[ayah] = (
-              startMs < prev.$1 ? startMs : prev.$1,
-              endMs > prev.$2 ? endMs : prev.$2,
-            );
-          }
-        }
-      }
-    }
-
-    return _buildCanonicalSurahData(surahNumber, textMap, flat, ayahBounds, flatLetters: flatLetters);
+    return _parseMp3QuranV4Payload(payload);
   }
 
   /// Parses Quran.com API v4 & QuranCDN QDC v4 word timings:
@@ -481,7 +571,23 @@ class TimingSystem {
   /// Timing segments in `flat` map onto those canonical word positions by `(ayah, position)`:
   /// - Repeated recitation of a word adds a second entry in `flat` (re-highlighting the same word).
   /// - Missing timing on a word NEVER removes it from the ayah text.
+  static SurahTimingData buildCanonicalSurahDataPublic(
+    int surahNumber,
+    Map<int, Map<int, String>> textMap,
+    List<TimedWord> flat,
+    Map<int, (int, int)> ayahBounds, {
+    List<TimedLetter> flatLetters = const [],
+  }) => _buildCanonicalSurahDataStatic(surahNumber, textMap, flat, ayahBounds, flatLetters: flatLetters);
+
   SurahTimingData _buildCanonicalSurahData(
+    int surahNumber,
+    Map<int, Map<int, String>> textMap,
+    List<TimedWord> flat,
+    Map<int, (int, int)> ayahBounds, {
+    List<TimedLetter> flatLetters = const [],
+  }) => _buildCanonicalSurahDataStatic(surahNumber, textMap, flat, ayahBounds, flatLetters: flatLetters);
+
+  static SurahTimingData _buildCanonicalSurahDataStatic(
     int surahNumber,
     Map<int, Map<int, String>> textMap,
     List<TimedWord> flat,

@@ -32,6 +32,7 @@ class QuranTimelineBar extends StatefulWidget {
   final double fontSize;
   final double barHeight;
   final Future<SurahTimingData?>? timingFuture;
+  final SurahTimingData? initialTimingData;
   final ValueNotifier<int> wordPositionMsListenable;
   final ValueChanged<bool> onTrackingChanged;
   final ValueChanged<int> onTapWord;
@@ -42,6 +43,7 @@ class QuranTimelineBar extends StatefulWidget {
     this.fontSize = 31.0,
     this.barHeight = 84.0,
     required this.timingFuture,
+    this.initialTimingData,
     required this.wordPositionMsListenable,
     required this.onTrackingChanged,
     required this.onTapWord,
@@ -363,9 +365,10 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
         width: widget.width,
         height: widget.barHeight,
         child: FutureBuilder<SurahTimingData?>(
+          initialData: widget.initialTimingData,
           future: widget.timingFuture,
           builder: (context, snap) {
-            if (snap.connectionState == ConnectionState.waiting) {
+            if (snap.connectionState == ConnectionState.waiting && snap.data == null) {
               return Center(
                 child: SizedBox(
                   width: 18,
@@ -392,9 +395,9 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: Center(
                 child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 340),
-                  reverseDuration: const Duration(milliseconds: 130),
-                  switchInCurve: const Interval(0.38, 1.0, curve: Curves.easeOutCubic),
+                  duration: const Duration(milliseconds: 140),
+                  reverseDuration: const Duration(milliseconds: 80),
+                  switchInCurve: Curves.easeOut,
                   switchOutCurve: Curves.easeIn,
                   transitionBuilder: (child, animation) {
                     final isEntering =
@@ -465,7 +468,7 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
                                               // bridges 60-100ms audio ticks into fluid warm champagne-sand ink flow.
                                               return TweenAnimationBuilder<double>(
                                                 tween: Tween<double>(end: progress),
-                                                duration: const Duration(milliseconds: 90),
+                                                duration: const Duration(milliseconds: 45),
                                                 curve: Curves.linear,
                                                 child: Text(
                                                   pw.word.text,
