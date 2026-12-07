@@ -4,10 +4,12 @@ import 'file_store_web.dart' if (dart.library.io) 'file_store_io.dart' as impl;
 /// Stores offline files using their REAL detected media extension (.flac, .mp3, .m4a, .ogg, .opus, .wav)
 /// so iOS AVPlayer, macOS, Windows, and Android ExoPlayer all decode them natively.
 abstract class FileStore {
+  static const String defaultExtension = '.m4a';
+
   static const List<String> knownAudioExtensions = [
+    '.m4a',
     '.flac',
     '.mp3',
-    '.m4a',
     '.ogg',
     '.opus',
     '.wav',
@@ -45,7 +47,7 @@ abstract class FileStore {
         if (fromQuery != null) return fromQuery;
       } catch (_) {}
     }
-    return '.flac';
+    return defaultExtension;
   }
 
   static String? _matchKnownExt(String? raw) {

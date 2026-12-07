@@ -90,7 +90,7 @@ class _IoFileStore implements FileStore {
     final part = await _partFile(saveKey);
     if (!await part.exists()) return null;
     final dir = await _ensureOfflineDir();
-    final safeExt = FileStore.knownAudioExtensions.contains(extension) ? extension : '.flac';
+    final safeExt = FileStore.knownAudioExtensions.contains(extension) ? extension : FileStore.defaultExtension;
     final prefix = _safe(saveKey);
 
     // Remove any older file for this key under a different extension.

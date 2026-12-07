@@ -551,81 +551,95 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                             : (l10n.isAr
                                                 ? 'تحميل للاستماع بدون إنترنت'
                                                 : 'Download for offline'),
-                                    child: InkWell(
-                                      customBorder: const CircleBorder(),
-                                      onTap: () async {
-                                        if (isDownloading) {
-                                          services.downloads.cancelTrack(track.saveKey);
-                                          return;
-                                        }
-                                        if (isDownloaded) {
-                                          final ok = await showDialog<bool>(
-                                            context: context,
-                                            builder: (ctx) => AlertDialog(
-                                              title: Text(
-                                                l10n.isAr
-                                                    ? 'حذف السورة المحمّلة؟'
-                                                    : 'Delete Downloaded Surah?',
-                                              ),
-                                              content: Text(
-                                                l10n.isAr
-                                                    ? 'سيتم حذف النسخة المحفوظة من «${track.title(lang)}» وستحتاج للإنترنت لتشغيلها لاحقاً.'
-                                                    : 'This removes the offline file for "${track.title(lang)}". You will need internet to stream it later.',
-                                              ),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () => Navigator.pop(ctx, false),
-                                                  child: Text(l10n.isAr ? 'إلغاء' : 'Cancel'),
-                                                ),
-                                                FilledButton(
-                                                  onPressed: () => Navigator.pop(ctx, true),
-                                                  child: Text(l10n.isAr ? 'حذف' : 'Delete'),
-                                                ),
-                                              ],
-                                            ),
-                                          );
-                                          if (ok == true) {
-                                            await services.downloads
-                                                .deleteDownload(track.saveKey);
+                                    child: Material(
+                                      color: isDownloaded
+                                          ? const Color(0x24E5C16C)
+                                          : Colors.white.withValues(alpha: 0.10),
+                                      shape: CircleBorder(
+                                        side: BorderSide(
+                                          color: isDownloaded
+                                              ? const Color(0x66E5C16C)
+                                              : Colors.white.withValues(alpha: 0.16),
+                                          width: 1,
+                                        ),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () async {
+                                          if (isDownloading) {
+                                            services.downloads.cancelTrack(track.saveKey);
+                                            return;
                                           }
-                                          return;
-                                        }
-                                        await services.downloads.downloadTrack(track);
-                                      },
-                                      child: SizedBox(
-                                        width: 40,
-                                        height: 40,
-                                        child: Center(
-                                          child: isDownloading
-                                              ? Stack(
-                                                  alignment: Alignment.center,
-                                                  children: [
-                                                    SizedBox(
-                                                      width: 24,
-                                                      height: 24,
-                                                      child: CircularProgressIndicator(
-                                                        value: progress > 0 ? progress : null,
-                                                        strokeWidth: 2.2,
-                                                        color: const Color(0xFFE5C16C),
-                                                        backgroundColor: Colors.white24,
-                                                      ),
-                                                    ),
-                                                    const Icon(
-                                                      Icons.close_rounded,
-                                                      size: 13,
-                                                      color: Colors.white,
-                                                    ),
-                                                  ],
-                                                )
-                                              : Icon(
-                                                  isDownloaded
-                                                      ? Icons.offline_pin_rounded
-                                                      : Icons.download_for_offline_outlined,
-                                                  size: 25,
-                                                  color: isDownloaded
-                                                      ? const Color(0xFFE5C16C)
-                                                      : Colors.white.withValues(alpha: 0.78),
+                                          if (isDownloaded) {
+                                            final ok = await showDialog<bool>(
+                                              context: context,
+                                              builder: (ctx) => AlertDialog(
+                                                title: Text(
+                                                  l10n.isAr
+                                                      ? 'حذف السورة المحمّلة؟'
+                                                      : 'Delete Downloaded Surah?',
                                                 ),
+                                                content: Text(
+                                                  l10n.isAr
+                                                      ? 'سيتم حذف النسخة المحفوظة من «${track.title(lang)}» وستحتاج للإنترنت لتشغيلها لاحقاً.'
+                                                      : 'This removes the offline file for "${track.title(lang)}". You will need internet to stream it later.',
+                                                ),
+                                                actions: [
+                                                  TextButton(
+                                                    onPressed: () => Navigator.pop(ctx, false),
+                                                    child: Text(l10n.isAr ? 'إلغاء' : 'Cancel'),
+                                                  ),
+                                                  FilledButton(
+                                                    onPressed: () => Navigator.pop(ctx, true),
+                                                    child: Text(l10n.isAr ? 'حذف' : 'Delete'),
+                                                  ),
+                                                ],
+                                              ),
+                                            );
+                                            if (ok == true) {
+                                              await services.downloads
+                                                  .deleteDownload(track.saveKey);
+                                            }
+                                            return;
+                                          }
+                                          await services.downloads.downloadTrack(track);
+                                        },
+                                        child: SizedBox(
+                                          width: 40,
+                                          height: 40,
+                                          child: Center(
+                                            child: isDownloading
+                                                ? Stack(
+                                                    alignment: Alignment.center,
+                                                    children: [
+                                                      SizedBox(
+                                                        width: 22,
+                                                        height: 22,
+                                                        child: CircularProgressIndicator(
+                                                          value: progress > 0 ? progress : null,
+                                                          strokeWidth: 2.2,
+                                                          color: const Color(0xFFE5C16C),
+                                                          backgroundColor: Colors.white24,
+                                                        ),
+                                                      ),
+                                                      const Icon(
+                                                        Icons.close_rounded,
+                                                        size: 13,
+                                                        color: Colors.white,
+                                                      ),
+                                                    ],
+                                                  )
+                                                : Icon(
+                                                    isDownloaded
+                                                        ? Icons.check_rounded
+                                                        : Icons.download_rounded,
+                                                    size: 20,
+                                                    color: isDownloaded
+                                                        ? const Color(0xFFE5C16C)
+                                                        : Colors.white.withValues(alpha: 0.90),
+                                                  ),
+                                          ),
                                         ),
                                       ),
                                     ),
