@@ -158,10 +158,16 @@
               <div id="abOrigSource" class="ab-orig-source"></div>
             </div>
 
-            <div id="abSwitch" class="ab-switch" role="tablist" aria-label="Audio source">
-              <span class="ab-switch-thumb" aria-hidden="true"></span>
-              <button id="abRestBtn" type="button" class="ab-switch-btn is-active" role="tab" aria-selected="true" data-i18n="restored">Denoised</button>
-              <button id="abOrigBtn" type="button" class="ab-switch-btn" role="tab" aria-selected="false" data-i18n="original">Original</button>
+            <div class="ab-switch-cluster">
+              <div id="abSwitch" class="ab-switch" role="tablist" aria-label="Audio source">
+                <span class="ab-switch-thumb" aria-hidden="true"></span>
+                <button id="abRestBtn" type="button" class="ab-switch-btn is-active" role="tab" aria-selected="true" data-i18n="restored">Denoised</button>
+                <button id="abOrigBtn" type="button" class="ab-switch-btn" role="tab" aria-selected="false" data-i18n="original">Original</button>
+              </div>
+              <button id="abPeekBtn" type="button" class="ab-peek-btn" aria-label="Hold to hear original">
+                <span class="ab-peek-dot" aria-hidden="true"></span>
+                <span data-i18n="holdOriginal">Hold for Original</span>
+              </button>
             </div>
           </div>
 
@@ -175,6 +181,21 @@
             <span id="abTime" class="ab-time-chip">0:00 / 0:00</span>
             <div class="ab-stage-rail">
               <input id="abSeek" type="range" min="0" max="1000" value="0" aria-label="Seek audio" />
+            </div>
+          </div>
+
+          <div class="ab-meters" aria-label="Live sound level comparison">
+            <div class="ab-meter-row is-restored">
+              <span class="ab-meter-label" data-i18n="restored">Denoised</span>
+              <div class="ab-meter-track">
+                <div id="abRestMeter" class="ab-meter-fill"></div>
+              </div>
+            </div>
+            <div class="ab-meter-row is-original">
+              <span class="ab-meter-label" data-i18n="original">Original</span>
+              <div class="ab-meter-track">
+                <div id="abOrigMeter" class="ab-meter-fill"></div>
+              </div>
             </div>
           </div>
 
@@ -195,8 +216,9 @@
             </div>
 
             <div class="ab-transport-right">
-              <button id="abLoopBtn" type="button" class="ab-tool-btn is-icon" aria-pressed="false" aria-label="Repeat 10 seconds" title="Repeat 10s">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+              <button id="abLoopBtn" type="button" class="ab-tool-btn" aria-pressed="false" title="Repeat 10 seconds">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                <span data-i18n="loopPassage">Loop 10s</span>
               </button>
               <button id="abMuteBtn" type="button" class="ab-tool-btn is-icon" aria-label="Mute" title="Mute">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>

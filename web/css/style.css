@@ -2558,16 +2558,27 @@ body.is-compare-view .player {
   flex-wrap: wrap;
 }
 .ab-preset-chip {
-  height: 34px;
-  padding: 0 13px;
+  height: 36px;
+  padding: 0 13px 0 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink-muted);
   font-size: 0.82rem;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
-  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+[dir="rtl"] .ab-preset-chip { padding: 0 10px 0 13px; }
+.ab-preset-chip:active { transform: scale(0.97); }
+.ab-preset-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 .ab-preset-chip:hover {
   border-color: var(--border-strong);
@@ -2690,17 +2701,116 @@ body.is-compare-view .player {
 .ab-switch-btn.is-pending { animation: l2qPulse 0.9s ease-in-out infinite; }
 .ab-switch-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
+.ab-switch-cluster {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ab-peek-btn {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+.ab-peek-btn:hover:not(:disabled) { border-color: var(--gold); }
+.ab-peek-btn.is-peeking {
+  transform: scale(0.97);
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.ab-peek-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.ab-peek-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  opacity: 0.65;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.ab-peek-btn.is-peeking .ab-peek-dot {
+  opacity: 1;
+  transform: scale(1.25);
+}
+
+.ab-meters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.ab-meter-row {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: border-color 0.22s ease;
+}
+.ab-studio[data-mode="restored"] .ab-meter-row.is-restored {
+  border-color: rgba(15, 92, 82, 0.36);
+}
+[data-theme="dark"] .ab-studio[data-mode="restored"] .ab-meter-row.is-restored {
+  border-color: rgba(34, 146, 130, 0.42);
+}
+.ab-studio[data-mode="original"] .ab-meter-row.is-original {
+  border-color: rgba(194, 145, 59, 0.44);
+}
+.ab-meter-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ab-meter-row.is-restored .ab-meter-label { color: var(--accent); }
+.ab-meter-row.is-original .ab-meter-label { color: var(--gold); }
+.ab-meter-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+.ab-meter-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.06s linear;
+}
+.ab-meter-row.is-original .ab-meter-fill { background: var(--gold); }
+
 .ab-stage {
   position: relative;
-  height: 152px;
+  height: 164px;
   border-radius: 14px;
-  background: var(--bg);
+  background:
+    radial-gradient(ellipse 85% 90% at 50% 100%, rgba(var(--ab-tone-rgb), 0.08), transparent 72%),
+    var(--bg);
   border: 1px solid var(--border);
   overflow: hidden;
   cursor: pointer;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  transition: border-color 0.24s ease, background 0.3s ease;
+}
+.ab-stage:hover { border-color: var(--border-strong); }
+.ab-studio.is-playing {
+  box-shadow: 0 16px 36px rgba(var(--ab-tone-rgb), 0.11), var(--shadow-md);
 }
 .ab-canvas {
   display: block;
@@ -2906,7 +3016,10 @@ body.is-compare-view .player {
 
 @media (max-width: 680px) {
   .ab-studio { padding: 15px; border-radius: 16px; gap: 14px; }
-  .ab-switch { width: 100%; min-width: 0; }
+  .ab-switch-cluster { width: 100%; }
+  .ab-switch { flex: 1; min-width: 0; }
+  .ab-peek-btn { width: 100%; justify-content: center; }
   .ab-stage { height: 132px; }
+  .ab-meters { grid-template-columns: 1fr; gap: 8px; }
   .ab-transport { justify-content: center; }
 }

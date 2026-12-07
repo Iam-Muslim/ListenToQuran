@@ -5,10 +5,12 @@ const CORS = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "Range, Accept",
   "Access-Control-Expose-Headers": "X-Audio-Tier, X-Edge-Cache, Location",
+  "Vary": "Origin",
 };
 
 const MEM_REDIRECT_TTL_MS = 300_000;
 const MEM_REDIRECT_MAX = 512;
+const HEAD_TIMEOUT_MS = 4500;
 const _memRedirectCache = new Map();
 const _inFlightRedirect = new Map();
 
@@ -43,26 +45,41 @@ function isTerminalSignedCdn(urlStr) {
   }
 }
 
+async function fetchHeadWithTimeout(url, timeoutMs = HEAD_TIMEOUT_MS) {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, {
+      method: "HEAD",
+      redirect: "manual",
+      signal: ctrl ? ctrl.signal : undefined,
+      headers: { "User-Agent": "Listen2Quran-Edge/1.3" },
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function resolveDirectCdnUrl(targetUrl, maxHops = 3) {
   let current = targetUrl;
   let ok = false;
+  let status = 0;
   try {
     for (let hop = 0; hop < maxHops; hop++) {
       if (isTerminalSignedCdn(current)) {
         ok = true;
+        status = 200;
         break;
       }
-      const res = await fetch(current, {
-        method: "HEAD",
-        redirect: "manual",
-        headers: { "User-Agent": "Listen2Quran-Edge/1.2" },
-      });
+      const res = await fetchHeadWithTimeout(current);
+      status = res.status;
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get("Location");
         if (!loc) break;
         current = new URL(loc, current).toString();
         if (isTerminalSignedCdn(current)) {
           ok = true;
+          status = 200;
           break;
         }
       } else {
@@ -71,7 +88,46 @@ async function resolveDirectCdnUrl(targetUrl, maxHops = 3) {
       }
     }
   } catch (_) {}
-  return { url: current, ok };
+  return { url: current, ok, status };
+}
+
+function buildRestoredCandidates(rec, num) {
+  const primary = resolveBestAudioTarget(rec, num);
+  const pad = String(num).padStart(3, "0");
+  const candidates = [primary];
+  const seen = new Set([primary.url]);
+
+  const refinedBase = (rec?.refined_base_url || "").trim().replace(/\/$/, "");
+  if (refinedBase) {
+    const u = `${refinedBase}/${pad}.flac`;
+    if (!seen.has(u)) {
+      seen.add(u);
+      candidates.push({ url: u, format: "flac", tier: "flac_refined" });
+    }
+  }
+  const masterBase = (rec?.master_base_url || rec?.base_url || "").trim().replace(/\/$/, "");
+  if (masterBase) {
+    const fmt = (rec?.master_format || "flac").replace(/^\./, "");
+    const u = `${masterBase}/${pad}.${fmt}`;
+    if (!seen.has(u)) {
+      seen.add(u);
+      candidates.push({ url: u, format: fmt, tier: "flac" });
+    }
+  }
+  return candidates;
+}
+
+async function resolveWithTierFallback(rec, num) {
+  const candidates = buildRestoredCandidates(rec, num);
+  let last = { url: candidates[0].url, tier: candidates[0].tier, ok: false };
+  for (const cand of candidates) {
+    const res = await resolveDirectCdnUrl(cand.url);
+    last = { url: res.url, tier: cand.tier, ok: res.ok };
+    if (res.ok) return last;
+    // Only fall back to the next tier on 404/410/5xx; if network timed out (status 0), keep primary URL
+    if (res.status === 0) return { url: cand.url, tier: cand.tier, ok: false };
+  }
+  return last;
 }
 
 function resolveOriginalAudioTarget(rec, num) {
@@ -107,7 +163,7 @@ async function handleAudioRedirect(context, isHead) {
   const source = (reqUrl.searchParams.get("source") || "").toLowerCase() === "original" ? "original" : "restored";
   const memKey = `${String(context.params.reciter || "").toLowerCase()}:${num}:${source}:${download}`;
 
-  // 1. Fast in-isolate RAM cache (works on both custom domains and *.pages.dev)
+  // 1. Fast in-isolate RAM cache
   const memHit = _memRedirectCache.get(memKey);
   if (memHit && Date.now() < memHit.expiresAt) {
     return new Response(null, {
@@ -123,7 +179,7 @@ async function handleAudioRedirect(context, isHead) {
   }
   if (memHit) _memRedirectCache.delete(memKey);
 
-  // 2. Cloudflare Edge Cache (custom domains)
+  // 2. Cloudflare Edge Cache
   const cache = typeof caches !== "undefined" ? caches.default : null;
   let cacheKey = null;
   if (cache) {
@@ -155,31 +211,34 @@ async function handleAudioRedirect(context, isHead) {
     return new Response("Surah not available for this reciter yet", { status: 404, headers: CORS });
   }
 
-  let resolved;
-  if (source === "original") {
-    resolved = resolveOriginalAudioTarget(rec, num);
-    if (!resolved) {
-      return new Response("Original source audio is not available for this reciter", { status: 404, headers: CORS });
-    }
-  } else {
-    // Always resolve M4A first -> flac_refined fallback -> raw flac fallback (both streaming & downloading)
-    resolved = resolveBestAudioTarget(rec, num);
-  }
-
-  let targetUrl = resolved.url;
+  let targetUrl = "";
+  let tier = "m4a";
   let cacheable = true;
 
-  if (download === "1") {
-    targetUrl = withAttachmentParam(resolved.url);
-  } else if (source === "restored") {
+  if (source === "original") {
+    const orig = resolveOriginalAudioTarget(rec, num);
+    if (!orig) {
+      return new Response(JSON.stringify({ error: "original_unavailable" }), {
+        status: 404,
+        headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" },
+      });
+    }
+    targetUrl = orig.url;
+    tier = orig.tier;
+  } else if (download === "1") {
+    const best = resolveBestAudioTarget(rec, num);
+    targetUrl = withAttachmentParam(best.url);
+    tier = best.tier;
+  } else {
     let pending = _inFlightRedirect.get(memKey);
     if (!pending) {
-      pending = resolveDirectCdnUrl(resolved.url);
+      pending = resolveWithTierFallback(rec, num);
       _inFlightRedirect.set(memKey, pending);
     }
     try {
       const result = await pending;
       targetUrl = result.url;
+      tier = result.tier;
       cacheable = result.ok;
     } finally {
       _inFlightRedirect.delete(memKey);
@@ -189,7 +248,7 @@ async function handleAudioRedirect(context, isHead) {
   if (cacheable) {
     putMemRedirect(memKey, {
       location: targetUrl,
-      tier: resolved.tier,
+      tier,
       expiresAt: Date.now() + MEM_REDIRECT_TTL_MS,
     });
   }
@@ -200,7 +259,7 @@ async function handleAudioRedirect(context, isHead) {
       ...CORS,
       Location: targetUrl,
       "Cache-Control": cacheable ? "public, max-age=300, s-maxage=300" : "no-store",
-      "X-Audio-Tier": resolved.tier,
+      "X-Audio-Tier": tier,
       "X-Edge-Cache": cacheable ? "MISS" : "BYPASS",
     },
   });
