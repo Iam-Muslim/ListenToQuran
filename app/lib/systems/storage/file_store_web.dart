@@ -8,15 +8,6 @@ class _WebFileStore implements FileStore {
   Future<String?> getCompletedPath(String saveKey) async => null;
 
   @override
-  Future<String?> getCachedStreamPath(String saveKey) async => null;
-
-  @override
-  Future<String?> getStreamCacheDirPath() async => null;
-
-  @override
-  Future<String?> promoteCachedStreamToOffline(String saveKey, {String? sourceCacheKey}) async => null;
-
-  @override
   Future<int> getPartialSize(String saveKey) async => 0;
 
   @override
@@ -40,16 +31,7 @@ class _WebFileStore implements FileStore {
   Future<Set<String>> listCompletedKeys() async => const {};
 
   @override
-  Future<int> getStreamCacheBytes() async => 0;
-
-  @override
   Future<int> getOfflineBytes() async => 0;
-
-  @override
-  Future<int> evictStreamCacheToLimit(int maxBytes) async => 0;
-
-  @override
-  Future<void> clearStreamCache() async {}
 
   @override
   Future<String?> readTimingJson(String cacheKey) async => null;

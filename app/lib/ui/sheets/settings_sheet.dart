@@ -43,7 +43,6 @@ class SettingsSheet extends StatefulWidget {
 }
 
 class _SettingsSheetState extends State<SettingsSheet> {
-  int _cacheBytes = 0;
   int _offlineBytes = 0;
 
   @override
@@ -55,11 +54,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
   Future<void> _refreshStorage() async {
     if (!mounted) return;
     final downloads = ServicesScope.of(context).downloads;
-    final c = await downloads.getStreamCacheBytes();
     final o = await downloads.getOfflineBytes();
     if (mounted) {
       setState(() {
-        _cacheBytes = c;
         _offlineBytes = o;
       });
     }
@@ -242,51 +239,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
-                                                '${isAr ? 'الكاش' : 'Cache'}: ${_fmtSize(_cacheBytes, isAr: isAr)} · '
                                                 '${isAr ? 'المحفوظ' : 'Offline'}: ${_fmtSize(_offlineBytes, isAr: isAr)}',
                                                 style:
                                                     Theme.of(context).textTheme.bodySmall,
                                               ),
                                             ],
                                           ),
-                                        ),
-                                        TextButton(
-                                          onPressed: () async {
-                                            final confirmed = await showDialog<bool>(
-                                              context: context,
-                                              builder: (ctx) => AlertDialog(
-                                                title: Text(
-                                                  isAr
-                                                      ? 'مسح الذاكرة المؤقتة؟'
-                                                      : 'Clear Stream Cache?',
-                                                ),
-                                                content: Text(
-                                                  isAr
-                                                      ? 'سيتم مسح ملفات البث المؤقتة فقط (${_fmtSize(_cacheBytes, isAr: true)}) لتوفير المساحة.\n\nالسور التي حمّلتها يدوياً (${_fmtSize(_offlineBytes, isAr: true)}) ستبقى محفوظة ولن تُحذف.'
-                                                      : 'This clears temporary streamed audio (${_fmtSize(_cacheBytes, isAr: false)}) to free up space.\n\nSurahs you manually downloaded offline (${_fmtSize(_offlineBytes, isAr: false)}) will stay safe and will not be deleted.',
-                                                ),
-                                                actions: [
-                                                  TextButton(
-                                                    onPressed: () =>
-                                                        Navigator.pop(ctx, false),
-                                                    child: Text(isAr ? 'إلغاء' : 'Cancel'),
-                                                  ),
-                                                  FilledButton(
-                                                    onPressed: () =>
-                                                        Navigator.pop(ctx, true),
-                                                    child: Text(
-                                                      isAr ? 'مسح الكاش' : 'Clear Cache',
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            );
-                                            if (confirmed == true) {
-                                              await downloads.clearStreamCache();
-                                              await _refreshStorage();
-                                            }
-                                          },
-                                          child: Text(isAr ? 'مسح' : 'Clear'),
                                         ),
                                       ],
                                     ),

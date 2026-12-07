@@ -259,10 +259,6 @@ class PlaybackTrack {
     return preferred;
   }
 
-  /// Separates stream cache keys by quality so toggling Lossless never replays the wrong format.
-  String streamCacheKey({required bool lossless}) =>
-      lossless ? '${saveKey}_lossless' : saveKey;
-
   String title(AppLang lang) =>
       lang == AppLang.ar && surahNameAr.isNotEmpty ? surahNameAr : surahNameEn;
 

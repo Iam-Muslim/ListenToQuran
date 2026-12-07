@@ -133,7 +133,6 @@ class StorageSystem extends ChangeNotifier {
   bool get losslessAudio => _losslessAudio;
   bool get hasSeenWelcome => _prefs.getBool(_kWelcomeShown) ?? false;
   /// Automatic 5 GB ceiling for temporary streamed cache (manual downloads are uncapped).
-  int get streamCacheLimitBytes => 5 * 1024 * 1024 * 1024;
   List<String> get favoriteReciterSlugs => _favoriteReciterSlugsView;
   List<PlaybackTrack> get recentTracks => _recentTracksView;
 

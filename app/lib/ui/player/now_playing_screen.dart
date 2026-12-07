@@ -482,52 +482,158 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                           const SizedBox(height: 12),
                         ] else
                           const Spacer(),
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                track.title(lang),
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: l10n.isAr ? 0 : -0.5,
-                                  height: l10n.isAr ? 1.35 : 1.15,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 4),
-                              GestureDetector(
-                                onTap: () => openReciterSwitcherSheet(context, track),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        track.subtitle(lang),
-                                        style: TextStyle(
-                                          color: Colors.white.withValues(alpha: 0.78),
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w500,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    track.title(lang),
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: l10n.isAr ? 0 : -0.5,
+                                      height: l10n.isAr ? 1.35 : 1.15,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  GestureDetector(
+                                    onTap: () => openReciterSwitcherSheet(context, track),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            track.subtitle(lang),
+                                            style: TextStyle(
+                                              color: Colors.white.withValues(alpha: 0.78),
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
                                         ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          size: 18,
+                                          color: Colors.white.withValues(alpha: 0.65),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (services.downloads.supportsOfflineStorage) ...[
+                              const SizedBox(width: 12),
+                              ListenableBuilder(
+                                listenable: services.downloads,
+                                builder: (_, __) {
+                                  final isDownloaded =
+                                      services.downloads.isDownloaded(track.saveKey);
+                                  final progress =
+                                      services.downloads.progressFor(track.saveKey);
+                                  final isDownloading = progress != null;
+                                  return Tooltip(
+                                    message: isDownloaded
+                                        ? (l10n.isAr
+                                            ? 'محمّلة للاستماع بدون إنترنت'
+                                            : 'Downloaded for offline listening')
+                                        : isDownloading
+                                            ? (l10n.isAr ? 'إلغاء التحميل' : 'Cancel Download')
+                                            : (l10n.isAr
+                                                ? 'تحميل للاستماع بدون إنترنت'
+                                                : 'Download for offline'),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () async {
+                                        if (isDownloading) {
+                                          services.downloads.cancelTrack(track.saveKey);
+                                          return;
+                                        }
+                                        if (isDownloaded) {
+                                          final ok = await showDialog<bool>(
+                                            context: context,
+                                            builder: (ctx) => AlertDialog(
+                                              title: Text(
+                                                l10n.isAr
+                                                    ? 'حذف السورة المحمّلة؟'
+                                                    : 'Delete Downloaded Surah?',
+                                              ),
+                                              content: Text(
+                                                l10n.isAr
+                                                    ? 'سيتم حذف النسخة المحفوظة من «${track.title(lang)}» وستحتاج للإنترنت لتشغيلها لاحقاً.'
+                                                    : 'This removes the offline file for "${track.title(lang)}". You will need internet to stream it later.',
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () => Navigator.pop(ctx, false),
+                                                  child: Text(l10n.isAr ? 'إلغاء' : 'Cancel'),
+                                                ),
+                                                FilledButton(
+                                                  onPressed: () => Navigator.pop(ctx, true),
+                                                  child: Text(l10n.isAr ? 'حذف' : 'Delete'),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                          if (ok == true) {
+                                            await services.downloads
+                                                .deleteDownload(track.saveKey);
+                                          }
+                                          return;
+                                        }
+                                        await services.downloads.downloadTrack(track);
+                                      },
+                                      child: SizedBox(
+                                        width: 40,
+                                        height: 40,
+                                        child: Center(
+                                          child: isDownloading
+                                              ? Stack(
+                                                  alignment: Alignment.center,
+                                                  children: [
+                                                    SizedBox(
+                                                      width: 24,
+                                                      height: 24,
+                                                      child: CircularProgressIndicator(
+                                                        value: progress > 0 ? progress : null,
+                                                        strokeWidth: 2.2,
+                                                        color: const Color(0xFFE5C16C),
+                                                        backgroundColor: Colors.white24,
+                                                      ),
+                                                    ),
+                                                    const Icon(
+                                                      Icons.close_rounded,
+                                                      size: 13,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ],
+                                                )
+                                              : Icon(
+                                                  isDownloaded
+                                                      ? Icons.offline_pin_rounded
+                                                      : Icons.download_for_offline_outlined,
+                                                  size: 25,
+                                                  color: isDownloaded
+                                                      ? const Color(0xFFE5C16C)
+                                                      : Colors.white.withValues(alpha: 0.78),
+                                                ),
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.keyboard_arrow_down_rounded,
-                                      size: 18,
-                                      color: Colors.white.withValues(alpha: 0.65),
-                                    ),
-                                  ],
-                                ),
+                                  );
+                                },
                               ),
                             ],
-                          ),
+                          ],
                         ),
                         const SizedBox(height: 16),
                         Directionality(

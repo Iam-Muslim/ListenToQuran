@@ -139,9 +139,6 @@ class DownloadSystem extends ChangeNotifier {
       lossless: wantsLossless,
       iosNativeOnly: isIos,
     );
-    final effectiveLossless =
-        wantsLossless || (targetUrl == track.downloadUrl && targetUrl != track.streamUrl);
-    final cacheKey = track.streamCacheKey(lossless: effectiveLossless);
 
     if (!_store.supportsLocalFiles) {
       final uri = Uri.tryParse(targetUrl);
@@ -152,17 +149,6 @@ class DownloadSystem extends ChangeNotifier {
     final key = track.saveKey;
     if (_downloadedKeys.contains(key)) return true;
     if (_activeProgress.containsKey(key)) return false;
-
-    // Instant 0-byte promotion if this surah is already cached from streaming
-    // (works even offline or when Wi-Fi-only downloads are enabled).
-    final promoted = await _store.promoteCachedStreamToOffline(key, sourceCacheKey: cacheKey);
-    if (promoted != null) {
-      _downloadedKeys.add(key);
-      _log?.info('DL', 'Promoted $key from stream cache (0 network bytes)');
-      await _prefetchTimingSafe(track);
-      _notify();
-      return true;
-    }
 
     if (!await _canDownloadNow()) {
       _log?.info('DL', 'Blocked ${track.saveKey}: Wi-Fi-only policy active');
@@ -387,9 +373,7 @@ class DownloadSystem extends ChangeNotifier {
     _notify();
   }
 
-  Future<int> getStreamCacheBytes() => _store.getStreamCacheBytes();
   Future<int> getOfflineBytes() => _store.getOfflineBytes();
-  Future<void> clearStreamCache() => _store.clearStreamCache();
 
   Future<void> _prefetchTimingSafe(PlaybackTrack track) async {
     if (_prefetchTiming == null || track.timingBaseUrl.trim().isEmpty) return;

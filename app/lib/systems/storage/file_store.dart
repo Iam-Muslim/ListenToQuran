@@ -60,12 +60,6 @@ abstract class FileStore {
   }
 
   Future<String?> getCompletedPath(String saveKey);
-  Future<String?> getCachedStreamPath(String saveKey);
-  Future<String?> getStreamCacheDirPath();
-
-  /// Promotes an already-cached streamed file directly into permanent offline storage
-  /// with zero network usage. Returns the offline path if promoted, else null.
-  Future<String?> promoteCachedStreamToOffline(String saveKey, {String? sourceCacheKey});
   Future<int> getPartialSize(String saveKey);
 
   Future<int> writePartialStream(
@@ -83,12 +77,7 @@ abstract class FileStore {
   Future<void> deleteAllForKey(String saveKey);
   Future<Set<String>> listCompletedKeys();
 
-  /// Storage quota & LRU eviction (affects ONLY stream cache, NEVER offline downloads).
-  Future<int> getStreamCacheBytes();
   Future<int> getOfflineBytes();
-  Future<int> evictStreamCacheToLimit(int maxBytes);
-  Future<void> clearStreamCache();
-
   /// Dedicated disk storage for per-surah word timing JSON (isolated from SharedPreferences & stream cache).
   Future<String?> readTimingJson(String cacheKey);
   Future<void> writeTimingJson(String cacheKey, String rawJson);

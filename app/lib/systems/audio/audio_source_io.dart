@@ -12,6 +12,8 @@ ResolvedAudioSource buildSource({
     );
   }
 
+  // Strictly 1x native direct streaming (ExoPlayer / AVPlayer / libmpv)
+  // with instant HTTP 206 Range seeking and zero loopback proxy overhead.
   return ResolvedAudioSource(
     source: AudioSource.uri(Uri.parse(streamUrl)),
     isOfflineFile: false,

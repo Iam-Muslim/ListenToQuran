@@ -10,7 +10,6 @@ import '../systems/audio/redirect_resolver.dart';
 import '../systems/data/playlist_system.dart';
 import '../systems/audio/queue_system.dart';
 import '../systems/storage/storage_system.dart';
-import '../systems/storage/stream_cache_proxy.dart';
 import '../systems/data/timing_system.dart';
 
 /// Composition Root: wires all isolated systems together via contracts.
@@ -23,7 +22,6 @@ class AppServices {
   final StorageSystem storage;
   final DownloadSystem downloads;
   MediaSessionBridge? mediaSession;
-  final StreamCacheProxy streamProxy;
   final AudioRedirectResolver redirectResolver;
   final TimingSystem timing;
 
@@ -36,7 +34,6 @@ class AppServices {
     required this.storage,
     required this.downloads,
     required this.mediaSession,
-    required this.streamProxy,
     required this.redirectResolver,
     required this.timing,
   });
@@ -78,17 +75,12 @@ class AppServices {
       log: log,
     );
 
-    final streamProxy = createStreamCacheProxy();
     final redirectResolver = createAudioRedirectResolver();
 
     final queue = QueueSystem();
     final audio = AudioSystem(
       queueSystem: queue,
       resolveCompletedPath: store.getCompletedPath,
-      resolveCachedStreamPath: store.getCachedStreamPath,
-      scheduleBackgroundCache: (key, url) =>
-          streamProxy.cacheInBackground(saveKey: key, upstreamUrl: url),
-      cancelBackgroundCache: streamProxy.cancelBackgroundCache,
       evictCorruptLocal: downloads.deleteDownload,
       savePosition: storage.savePositionMs,
       readPosition: storage.readPositionMs,
@@ -113,7 +105,6 @@ class AppServices {
       storage: storage,
       downloads: downloads,
       mediaSession: null,
-      streamProxy: streamProxy,
       redirectResolver: redirectResolver,
       timing: timing,
     );
@@ -131,14 +122,6 @@ class AppServices {
     unawaited(
       Future.wait<void>([
         downloads.init(),
-        () async {
-          await streamProxy.start(
-            cacheDirPath: await store.getStreamCacheDirPath(),
-            onCacheCommitted: () async {
-              await store.evictStreamCacheToLimit(storage.streamCacheLimitBytes);
-            },
-          );
-        }(),
         audio.initHardware(),
         () async {
           final artUri = await store.ensureArtworkFileUri();
@@ -150,7 +133,6 @@ class AppServices {
             log: log,
           );
         }(),
-        store.evictStreamCacheToLimit(storage.streamCacheLimitBytes).then((_) {}),
         api.syncCatalogVersion().then((_) {}),
         audio.warmCurrentTrackRedirect(),
       ]),
@@ -162,7 +144,6 @@ class AppServices {
   void dispose() {
     mediaSession?.detach();
     redirectResolver.dispose();
-    unawaited(streamProxy.dispose());
     timing.dispose();
     api.dispose();
     audio.dispose();

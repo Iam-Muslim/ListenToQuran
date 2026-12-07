@@ -116,8 +116,8 @@ class _AppShellState extends State<AppShell> {
                             Expanded(
                               child: Text(
                                 isAr
-                                    ? 'تعمل السورة بالإنترنت في أول مرة فقط، ثم تُحفظ تلقائياً لتستمع إليها لاحقاً بدون إنترنت.'
-                                    : 'Each surah uses internet the first time you play it, then saves automatically so you can replay it offline.',
+                                    ? 'تعمل التلاوات بالإنترنت في كل مرة ما لم تقم بتحميل السورة للاستماع إليها بدون إنترنت.'
+                                    : 'Streaming uses internet every time unless you download a surah for offline listening.',
                                 style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
                                       height: 1.45,
                                     ),
