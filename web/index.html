@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Listen2Quran - Listen to the Great Quran</title>
-  <meta name="description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — plus a free keyless Audio &amp; Letter/Word Timing Sync API across 16 reciters." />
+  <meta name="description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — plus a free keyless Audio &amp; Letter/Word Timing Sync API across 23 reciters." />
   <meta property="og:title" content="Listen2Quran - Listen to the Great Quran" />
   <meta property="og:description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — free Audio &amp; Letter/Word Timing API." />
   <meta property="og:type" content="website" />
@@ -18,7 +18,7 @@
   <meta name="twitter:image" content="https://listen2quran.app/assets/og-preview.jpg?v=1" />
   <link rel="canonical" href="https://listen2quran.app/" />
   <meta name="theme-color" content="#0f5c52" />
-  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (FLAC & 128k Opus) across 16 reciters and 1,806 surahs, with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) across 23 reciters and 2,496 surahs, with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=28" />
   <link rel="apple-touch-icon" href="/assets/logo.png?v=28" />
@@ -175,7 +175,7 @@
         <div class="api-header">
           <div class="api-header-copy">
             <h2 data-i18n="apiTitle">Developer API</h2>
-            <p data-i18n="apiDesc">Free, keyless Audio (FLAC &amp; Opus) and Letter/Word Timing Sync API — works dynamically for every reciter.</p>
+            <p data-i18n="apiDesc">Free, keyless Audio (Fast-Start M4A &amp; 48 kHz FLAC) and Letter/Word Timing Sync API — works dynamically for every reciter.</p>
           </div>
           <div class="api-pills">
             <span class="api-pill is-accent">Free</span>
@@ -252,7 +252,7 @@
               <span class="ep-method is-audio">AUDIO</span>
               <div class="ep-main">
                 <code class="ep-path">/audio/<em>{reciter_slug}</em>/<em>{surah}</em></code>
-                <div class="ep-desc">Direct HTTP 302 audio redirect (<code>GET</code> &amp; <code>HEAD</code>). Drop into <code>&lt;audio&gt;</code> or Flutter <code>just_audio</code>; add <code>.flac</code> for master.</div>
+                <div class="ep-desc">Edge-cached HTTP 302 redirect straight to CDN (<code>GET</code> &amp; <code>HEAD</code>) with HTTP 206 byte-range seeking. Streams fast-start <code>.m4a</code> by default; add <code>.flac</code> for lossless master.</div>
               </div>
               <button type="button" class="btn btn-sm ep-copy" data-ep="/audio/{reciter_slug}/{surah}" data-i18n="copy">Copy</button>
             </div>
@@ -417,7 +417,7 @@
         </a>
         <a id="dlOptOpus" class="dl-opt" download>
           <span id="dlOptOpusTitle" class="dl-opt-title">Smaller Size (M4A)</span>
-          <span id="dlOptOpusDesc" class="dl-opt-desc">About half the size · clear everyday audio</span>
+          <span id="dlOptOpusDesc" class="dl-opt-desc">About 60% smaller · studio-clean audio</span>
         </a>
       </div>
     </div>
@@ -428,7 +428,7 @@
   <noscript>
     <section style="max-width:860px;margin:24px auto;padding:16px;font-family:sans-serif;">
       <h1>Listen2Quran - The Great Quran</h1>
-      <p>Pure 48 kHz Quran recitations with zero noise and zero effects (lossless FLAC and 128k Opus) across 16 reciters and 1,806 surahs, including Yasser Al-Dosari (ياسر الدوسري), Islam Sobhi (إسلام صبحي), Mishary Alafasy (مشاري العفاسي), Mahmoud Khalil Al-Husary (محمود خليل الحصري), Hatem Farid (حاتم فريد), Ahmad Al-Ajmy (أحمد العجمي), Mohammed Al-Lohaidan (محمد اللحيدان), Raad Al-Kurdi (رعد الكردي), Maher Al-Muaiqly (ماهر المعيقلي), and Mohamed Siddiq Al-Minshawi (محمد صديق المنشاوي).</p>
+      <p>Pure 48 kHz Quran recitations with zero noise and zero effects (lossless FLAC and fast-start FDK-AAC M4A) across 23 reciters and 2,496 surahs, including Yasser Al-Dosari (ياسر الدوسري), Islam Sobhi (إسلام صبحي), Mishary Alafasy (مشاري العفاسي), Mahmoud Khalil Al-Husary (محمود خليل الحصري), Hatem Farid (حاتم فريد), Ahmad Al-Ajmy (أحمد العجمي), Mohammed Al-Lohaidan (محمد اللحيدان), Raad Al-Kurdi (رعد الكردي), Maher Al-Muaiqly (ماهر المعيقلي), and Mohamed Siddiq Al-Minshawi (محمد صديق المنشاوي).</p>
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a> · Timing &amp; Sync API (letter, word &amp; ayah timestamps): <a href="https://listen2quraan.pages.dev/api/v1/timing/yasser-al-dosari/1?level=letter">/api/v1/timing/{reciter}/{surah}</a> · Quran Text API: <a href="https://listen2quraan.pages.dev/api/v1/text/1">/api/v1/text/{surah}</a></p>
     </section>
   </noscript>

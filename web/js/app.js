@@ -1153,7 +1153,7 @@ function withAttachmentParam(url) {
 function getDownloadUrl(rec, num) { return withAttachmentParam(getMasterUrl(rec, num)); }
 function getOpusDownloadUrl(rec, num) {
   if (!rec || !rec.stream_base_url) return "";
-  return withAttachmentParam(`${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.${rec.stream_format || "opus"}`);
+  return withAttachmentParam(`${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.${rec.stream_format || "m4a"}`);
 }
 function closeDownloadModal() {
   $("dlModal")?.classList.remove("is-open");
@@ -1641,23 +1641,27 @@ curl -s "${base}/api/v1/text/1"`,
 const { reciters, suwar } = await fetch(\`\${API}/api/v1/catalog\`).then((r) => r.json());
 const reciter = reciters[0];
 
-// 2. Build direct audio URLs locally in 0 ms (FLAC for Safari/Web, 128k Opus for mobile)
+// 2. Build direct fast-start M4A URL locally in 0 ms (100% Safari/iOS/Chrome native; fallback to FLAC)
 const pad = String(reciter.available_surahs[0]).padStart(3, '0');
-const audio = new Audio(\`\${reciter.master_base_url}/\${pad}.\${reciter.master_format}\`);
+const baseAudio = reciter.stream_base_url || reciter.master_base_url;
+const fmt = reciter.stream_base_url ? reciter.stream_format : reciter.master_format;
+const audio = new Audio(\`\${baseAudio}/\${pad}.\${fmt}\`);
 audio.play();`,
-    dart: `// Instant 0 ms browsing in Flutter (just_audio + cronet_http on Android)
+    dart: `// Instant 0 ms browsing & 1-request seeking in Flutter (just_audio)
 const apiBase = '${base}';
 
 // 1. Fetch once & cache locally (check /api/v1/health version to refresh)
 final data = jsonDecode((await http.get(Uri.parse('$apiBase/api/v1/catalog'))).body);
 final reciters = data['reciters'] as List;
 
-// 2. Play directly from stream_base_url (128k Opus) or master_base_url (48 kHz FLAC):
+// 2. Play directly from stream_base_url (fast-start M4A) or master_base_url (48 kHz FLAC):
 Future<void> playSurah(Map reciter, int surah, {bool lossless = false}) async {
   final pad = surah.toString().padLeft(3, '0');
   final url = lossless
       ? '\${reciter['master_base_url']}/$pad.\${reciter['master_format']}'
-      : '\${reciter['stream_base_url']}/$pad.\${reciter['stream_format']}';
+      : (reciter['stream_base_url'] != null && reciter['stream_base_url'].isNotEmpty
+          ? '\${reciter['stream_base_url']}/$pad.\${reciter['stream_format']}'
+          : '\${reciter['master_base_url']}/$pad.\${reciter['master_format']}');
   await audioPlayer.setUrl(url);
   await audioPlayer.play();
 }`,
@@ -1669,10 +1673,11 @@ API = "${base}"
 catalog = requests.get(f"{API}/api/v1/catalog").json()
 reciter = catalog["reciters"][0]
 
-# 2. Download lossless 48 kHz FLAC or smaller 128k Opus directly
+# 2. Download lossless 48 kHz FLAC or fast-start FDK-AAC M4A directly
 def download_surah(rec: dict, surah: int, out_file: str, lossless: bool = True):
-    base_url = rec["master_base_url"] if lossless else rec["stream_base_url"]
-    ext = rec["master_format"] if lossless else rec["stream_format"]
+    use_stream = (not lossless) and bool(rec.get("stream_base_url"))
+    base_url = rec["stream_base_url"] if use_stream else rec["master_base_url"]
+    ext = rec["stream_format"] if use_stream else rec["master_format"]
     r = requests.get(f"{base_url}/{surah:03d}.{ext}", stream=True)
     r.raise_for_status()
     with open(out_file, "wb") as f:
@@ -1684,7 +1689,7 @@ curl -s "${base}/api/v1/catalog"
 # 2. Check catalog version before refreshing local cache
 curl -s "${base}/api/v1/health"
 
-# 3. Download lossless FLAC or 128k Opus directly via HTTP 302
+# 3. Stream fast-start M4A or download lossless FLAC via edge-cached HTTP 302
 curl -L -o surah.flac "${base}/audio/{reciter_slug}/{surah}.flac"`,
   };
   $("apiCode").textContent = snippets[lang] || snippets.js;
