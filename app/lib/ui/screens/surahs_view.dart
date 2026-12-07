@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import '../../app/app_services.dart';
@@ -59,12 +61,32 @@ class _SurahsViewState extends State<SurahsView> {
     final lang = services.storage.lang;
     if (force || _future == null || _loadedLang != lang) {
       _loadedLang = lang;
-      _future = services.api.fetchReciterSurahs(
+      final future = services.api.fetchReciterSurahs(
         widget.reciter.slug,
         lang: lang,
         forceRefresh: force,
       );
+      _future = future;
+      unawaited(
+        future.then((res) {
+          if (mounted && _future == future) {
+            _warmFirstSurahRedirect(services, res.data);
+          }
+        }).catchError((_) {}),
+      );
     }
+  }
+
+  void _warmFirstSurahRedirect(AppServices services, List<SurahAudio> surahs) {
+    if (kIsWeb || defaultTargetPlatform == TargetPlatform.iOS || surahs.isEmpty) return;
+    final first = surahs.first;
+    final track = PlaybackTrack.fromReciterAndSurah(widget.reciter, first);
+    if (services.downloads.isDownloaded(track.saveKey)) return;
+    final url = track.resolveAudioUrl(
+      lossless: services.storage.losslessAudio,
+      iosNativeOnly: false,
+    );
+    unawaited(services.redirectResolver.resolve(url).catchError((_) => url));
   }
 
   void _openSurahActions(BuildContext context, PlaybackTrack track) {
