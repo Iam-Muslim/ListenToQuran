@@ -846,6 +846,7 @@ class AudioSystem extends ChangeNotifier {
     required Duration resumeFrom,
     required bool autoPlay,
     bool bypassLocalFile = false,
+    bool forceLosslessFallback = false,
   }) async {
     final track = currentTrack;
     if (track == null) return;
@@ -880,7 +881,7 @@ class AudioSystem extends ChangeNotifier {
 
     try {
       final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-      final wantsLossless = _readLosslessAudio?.call() == true;
+      final wantsLossless = forceLosslessFallback || (_readLosslessAudio?.call() == true);
       final targetStreamUrl = track.resolveAudioUrl(
         lossless: wantsLossless,
         iosNativeOnly: isIos,
@@ -891,9 +892,11 @@ class AudioSystem extends ChangeNotifier {
       if (gen != _loadGeneration || _disposed) return;
 
       String effectiveStreamUrl = targetStreamUrl;
-      // Skip extensionless CDN pre-resolve on iOS so AVPlayer always sees `.flac` in the URL path.
-      if (offlinePath == null && !isIos && _resolveStreamUrl != null) {
+      if (offlinePath == null) {
         _activeRawStreamUrl = targetStreamUrl;
+      }
+      // Skip extensionless CDN pre-resolve on iOS so AVPlayer always sees `.flac`/`.m4a` in the URL path.
+      if (offlinePath == null && !isIos && _resolveStreamUrl != null) {
         effectiveStreamUrl = await _resolveStreamUrl(targetStreamUrl);
         if (gen != _loadGeneration || _disposed) return;
       }
@@ -959,6 +962,24 @@ class AudioSystem extends ChangeNotifier {
           resumeFrom: resumeFrom,
           autoPlay: autoPlay,
           bypassLocalFile: true,
+        );
+        return;
+      }
+      final fallbackMasterUrl = track.downloadUrl.trim();
+      final triedDifferentStream =
+          !forceLosslessFallback &&
+          !_isPlayingOffline &&
+          fallbackMasterUrl.isNotEmpty &&
+          _activeRawStreamUrl != null &&
+          _activeRawStreamUrl != fallbackMasterUrl;
+      if (triedDifferentStream) {
+        _log?.warn('AUDIO', 'Stream failed for ${track.saveKey} ($_activeRawStreamUrl); falling back to FLAC');
+        _invalidateStreamUrl?.call(_activeRawStreamUrl!);
+        await _loadCurrent(
+          resumeFrom: resumeFrom,
+          autoPlay: autoPlay,
+          bypassLocalFile: bypassLocalFile,
+          forceLosslessFallback: true,
         );
         return;
       }

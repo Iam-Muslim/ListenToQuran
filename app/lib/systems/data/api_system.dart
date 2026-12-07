@@ -215,18 +215,28 @@ class ApiSystem {
               .toString()
               .replaceAll('.', '')
               .trim();
+          final rawStreamAvail = matched['stream_available_surahs'];
+          final Set<int>? streamAvail = rawStreamAvail is List
+              ? rawStreamAvail
+                  .map((e) => e is int ? e : int.tryParse('$e'))
+                  .whereType<int>()
+                  .toSet()
+              : null;
 
           if (avail.isNotEmpty && masterBase.isNotEmpty) {
             final list = avail.map((numVal) {
               final pad = numVal.toString().padLeft(3, '0');
               final info = suwarByNum[numVal];
+              final hasStream = streamBaseRaw.isNotEmpty &&
+                  (streamAvail == null || streamAvail.contains(numVal));
+              final masterUrl = '$masterBase/$pad.$masterFmt';
               return SurahAudio(
                 number: numVal,
                 nameEn: info?.nameEn ?? 'Surah $numVal',
                 nameAr: info?.nameAr ?? '',
                 ayahs: info?.ayahs ?? 0,
-                audioUrl: '$streamBase/$pad.$streamFmt',
-                downloadUrl: '$masterBase/$pad.$masterFmt',
+                audioUrl: hasStream ? '$streamBase/$pad.$streamFmt' : masterUrl,
+                downloadUrl: masterUrl,
               );
             }).toList(growable: false);
             return ApiResult(

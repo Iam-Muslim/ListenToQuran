@@ -69,6 +69,7 @@ class Reciter {
   final int surahTotal;
   final bool recommended;
   final List<int> availableSurahs;
+  final List<int>? streamAvailableSurahs;
 
   const Reciter({
     required this.id,
@@ -85,10 +86,17 @@ class Reciter {
     required this.surahTotal,
     required this.recommended,
     required this.availableSurahs,
+    this.streamAvailableSurahs,
   });
 
   bool hasSurah(int surahNumber) =>
       availableSurahs.isEmpty ? surahTotal > 0 : availableSurahs.contains(surahNumber);
+
+  bool hasStreamForSurah(int surahNumber) {
+    if (streamBaseUrl.trim().isEmpty) return false;
+    final list = streamAvailableSurahs;
+    return list == null ? true : list.contains(surahNumber);
+  }
 
   String displayName(AppLang lang) {
     if (lang == AppLang.ar && nameAr.trim().isNotEmpty) return nameAr;
@@ -134,6 +142,12 @@ class Reciter {
       surahTotal: (json['surah_total'] as num?)?.toInt() ?? parsedSurahs.length,
       recommended: json['recommended'] == true,
       availableSurahs: parsedSurahs,
+      streamAvailableSurahs: json['stream_available_surahs'] is List
+          ? (json['stream_available_surahs'] as List)
+              .map((e) => e is int ? e : int.tryParse('$e'))
+              .whereType<int>()
+              .toList(growable: false)
+          : null,
     );
   }
 }
@@ -322,7 +336,7 @@ class PlaybackTrack {
       final cleanMaster =
           rawMaster.endsWith('/') ? rawMaster.substring(0, rawMaster.length - 1) : rawMaster;
       downloadUrl = '$cleanMaster/$pad.$masterExt';
-      if (rawStream.isNotEmpty) {
+      if (reciter.hasStreamForSurah(surah.number)) {
         final cleanStream =
             rawStream.endsWith('/') ? rawStream.substring(0, rawStream.length - 1) : rawStream;
         final streamExt = reciter.streamFormat.trim().isNotEmpty

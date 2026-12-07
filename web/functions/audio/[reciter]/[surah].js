@@ -1,4 +1,4 @@
-import { findReciter, loadLiveCatalog } from "../../api/v1/_catalog.js";
+import { findReciter, hasStreamForSurah, loadLiveCatalog } from "../../api/v1/_catalog.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -80,7 +80,7 @@ async function handleAudioRedirect(context, isHead) {
   const forceMaster = ext === "flac" || quality === "master" || download === "1";
 
   let targetUrl;
-  if (!forceMaster && rec.stream_base_url) {
+  if (!forceMaster && hasStreamForSurah(rec, num)) {
     targetUrl = `${rec.stream_base_url.replace(/\/$/, "")}/${pad}.${rec.stream_format || "m4a"}`;
   } else {
     targetUrl = `${(rec.master_base_url || rec.base_url || "").replace(/\/$/, "")}/${pad}.${rec.master_format || "flac"}`;
@@ -100,7 +100,7 @@ async function handleAudioRedirect(context, isHead) {
     },
   });
 
-  if (cache && cacheKey && !isHead) {
+  if (cache && cacheKey) {
     try {
       const toStore = response.clone();
       if (typeof context.waitUntil === "function") {

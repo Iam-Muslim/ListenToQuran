@@ -6,8 +6,8 @@ Works on Windows, macOS, Linux, AND inside a Kaggle notebook cell.
 What it does automatically:
 1. Preserves your existing reciter order, names, and `recommended` flags in catalog.json.
 2. Syncs live `available_surahs` (1..114) and `surah_count` from Restored-Audios/.
-3. Auto-enables `stream_base_url` (.../opus) ONLY when 100% of a reciter's FLACs have matching .opus files
-   (keeps FLAC safely if Opus isn't finished yet -> zero 404s!).
+3. Auto-enables `stream_base_url` (.../m4a or .../opus) per surah via `stream_available_surahs`
+   whenever >= 1 matching .m4a/.opus file exists (missing surahs fall back to FLAC with zero 404s!).
 4. Auto-discovers brand-new reciter folders (ignoring EXCLUDED_FOLDERS), reads ATTRIBUTION.txt for
    BOTH MP3Quran and Quran.com sources, and resolves `original_base_url`, `timing_base_url`, and Arabic name.
 5. Auto-bumps `version` (e.g. 1.5 -> 1.6) & `updated` date, and uploads in-memory ONLY if something changed.
@@ -211,8 +211,8 @@ def main():
         m_set = m4as.get(folder_name, set())
         o_set = opuses.get(folder_name, set())
         avail = sorted(f_set)
-        m4a_ready = f_set.issubset(m_set) and len(f_set) > 0
-        opus_ready = f_set.issubset(o_set) and len(f_set) > 0
+        m4a_avail = sorted(f_set & m_set)
+        opus_avail = sorted(f_set & o_set)
         master_base = rec["master_base_url"].rstrip("/")
 
         if rec.get("available_surahs") != avail:
@@ -221,19 +221,29 @@ def main():
         rec["surah_count"] = len(avail)
         rec["master_format"] = "flac"
 
-        if m4a_ready:
+        if m4a_avail:
             new_stream_base = f"{master_base}/{M4A_SUBFOLDER}"
             new_stream_fmt = "m4a"
-        elif opus_ready:
+            new_stream_avail = m4a_avail
+        elif opus_avail:
             new_stream_base = f"{master_base}/{OPUS_SUBFOLDER}"
             new_stream_fmt = "opus"
+            new_stream_avail = opus_avail
         else:
             new_stream_base = None
             new_stream_fmt = "flac"
-        if rec.get("stream_base_url") != new_stream_base or rec.get("stream_format") != new_stream_fmt:
-            changes.append(f"{rec['slug']}: stream_format {rec.get('stream_format')} -> {new_stream_fmt}")
+            new_stream_avail = []
+        if (
+            rec.get("stream_base_url") != new_stream_base
+            or rec.get("stream_format") != new_stream_fmt
+            or rec.get("stream_available_surahs") != new_stream_avail
+        ):
+            changes.append(
+                f"{rec['slug']}: stream {rec.get('stream_format')}({len(rec.get('stream_available_surahs') or [])}) -> {new_stream_fmt}({len(new_stream_avail)}/{len(avail)})"
+            )
         rec["stream_base_url"] = new_stream_base
         rec["stream_format"] = new_stream_fmt
+        rec["stream_available_surahs"] = new_stream_avail
         updated_reciters.append(rec)
 
     # 4. Auto-add any brand-new reciter folders discovered on HF
@@ -244,8 +254,8 @@ def main():
         m_set = m4as.get(folder_name, set())
         o_set = opuses.get(folder_name, set())
         avail = sorted(f_set)
-        m4a_ready = f_set.issubset(m_set) and len(f_set) > 0
-        opus_ready = f_set.issubset(o_set) and len(f_set) > 0
+        m4a_avail = sorted(f_set & m_set)
+        opus_avail = sorted(f_set & o_set)
         hf_folder = f"{HF_ROOT_FOLDER}/{folder_name}"
         master_base = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/{hf_folder}"
 
@@ -299,13 +309,14 @@ def main():
             "restoration_engine": "SAWT V6.2 Pro (48 kHz)",
             "sample_rate_hz": 48000,
             "master_format": "flac",
-            "stream_format": "m4a" if m4a_ready else ("opus" if opus_ready else "flac"),
+            "stream_format": "m4a" if m4a_avail else ("opus" if opus_avail else "flac"),
+            "stream_available_surahs": m4a_avail if m4a_avail else (opus_avail if opus_avail else []),
             "hf_folder": hf_folder,
             "master_base_url": master_base,
             "stream_base_url": (
                 f"{master_base}/{M4A_SUBFOLDER}"
-                if m4a_ready
-                else (f"{master_base}/{OPUS_SUBFOLDER}" if opus_ready else None)
+                if m4a_avail
+                else (f"{master_base}/{OPUS_SUBFOLDER}" if opus_avail else None)
             ),
             "hf_tree_url": f"https://huggingface.co/datasets/{DATASET_REPO}/tree/main/{hf_folder}",
             "download_all_zip_url": None,

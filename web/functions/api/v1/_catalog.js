@@ -78,6 +78,15 @@ export function findReciter(catalog, idOrSlug) {
   ) || null;
 }
 
+export function hasStreamForSurah(rec, num) {
+  const streamBase = (rec?.stream_base_url || "").trim();
+  if (!streamBase) return false;
+  if (Array.isArray(rec?.stream_available_surahs)) {
+    return rec.stream_available_surahs.includes(num);
+  }
+  return true;
+}
+
 export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
   const avail = Array.isArray(rec.available_surahs) && rec.available_surahs.length
     ? rec.available_surahs
@@ -118,6 +127,9 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     surah_total: avail.length,
     surah_list: avail.join(","),
     available_surahs: avail,
+    stream_available_surahs: Array.isArray(rec.stream_available_surahs)
+      ? rec.stream_available_surahs
+      : (streamBase ? avail : []),
     stream_format: streamBase ? (rec.stream_format || "m4a") : (rec.master_format || "flac"),
     master_format: rec.master_format || "flac",
     sample_rate_hz: rec.sample_rate_hz || 48000,
@@ -135,9 +147,10 @@ export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
   const slug = rec.slug || rec.id;
   const masterBase = (rec.master_base_url || rec.base_url || "").replace(/\/$/, "");
   const streamBase = (rec.stream_base_url || "").replace(/\/$/, "");
-  const streamFmt = streamBase ? (rec.stream_format || "m4a") : (rec.master_format || "flac");
+  const hasStream = hasStreamForSurah(rec, num);
+  const streamFmt = hasStream ? (rec.stream_format || "m4a") : (rec.master_format || "flac");
   const masterUrl = `${masterBase}/${pad}.${rec.master_format || "flac"}`;
-  const streamUrl = streamBase ? `${streamBase}/${pad}.${streamFmt}` : masterUrl;
+  const streamUrl = hasStream ? `${streamBase}/${pad}.${streamFmt}` : masterUrl;
   const meta = getSurahMeta(num);
   return {
     reciter_id: rec.id,

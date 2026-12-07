@@ -5,8 +5,8 @@
 /sw.js
   Cache-Control: no-cache, no-store, must-revalidate
 /css/*
-  Cache-Control: no-cache, must-revalidate
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /js/*
-  Cache-Control: no-cache, must-revalidate
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /assets/*
-  Cache-Control: no-cache, must-revalidate
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
