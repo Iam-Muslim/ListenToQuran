@@ -1,7 +1,7 @@
-const SHELL_CACHE = "listen2quran-shell-v26";
+const SHELL_CACHE = "listen2quran-shell-v27";
 const SHELL_ASSETS = [
-  "/", "/index.html", "/css/style.css?v=28", "/js/app.js?v=28",
-  "/assets/logo.png?v=28", "/assets/favicon.png?v=28", "/assets/hero-banner.jpg?v=28", "/assets/feature-banner.jpg?v=28"
+  "/", "/index.html", "/css/style.css?v=29", "/js/app.js?v=29",
+  "/assets/logo.png?v=29", "/assets/favicon.png?v=29", "/assets/hero-banner.jpg?v=29", "/assets/feature-banner.jpg?v=29"
 ];
 
 self.addEventListener("install", (e) => {

@@ -807,7 +807,7 @@ function renderCompare() {
   const num = state.compareSurah || 76;
   const s = SURAHS[num - 1];
   const isAr = state.lang === "ar";
-  const restoredUrl = getMasterUrl(rec, num);
+  const restoredUrl = getStreamUrl(rec, num);
   const originalUrl = getOriginalUrl(rec, num);
 
   player.loadAB(restoredUrl, originalUrl);
@@ -897,12 +897,16 @@ curl -s "${base}/api/v1/text/1"`,
 // 1. One edge-cached bootstrap call (~15 KB gzipped) = all reciters + all 114 suwar
 const { reciters, suwar } = await fetch(\`\${API}/api/v1/catalog\`).then((r) => r.json());
 const reciter = reciters[0];
+const surah = reciter.available_surahs[0];
 
-// 2. Build direct fast-start M4A URL locally in 0 ms (100% Safari/iOS/Chrome native; fallback to FLAC)
-const pad = String(reciter.available_surahs[0]).padStart(3, '0');
-const baseAudio = reciter.stream_base_url || reciter.master_base_url;
-const fmt = reciter.stream_base_url ? reciter.stream_format : reciter.master_format;
-const audio = new Audio(\`\${baseAudio}/\${pad}.\${fmt}\`);
+// 2. Stream fast-start M4A per surah (falls back to FLAC only if that surah has no M4A yet)
+const hasM4a = Boolean(reciter.stream_base_url) &&
+  (!Array.isArray(reciter.stream_available_surahs) || reciter.stream_available_surahs.includes(surah));
+const pad = String(surah).padStart(3, '0');
+const url = hasM4a
+  ? \`\${reciter.stream_base_url}/\${pad}.\${reciter.stream_format || 'm4a'}\`
+  : \`\${reciter.master_base_url}/\${pad}.\${reciter.master_format || 'flac'}\`;
+const audio = new Audio(url);
 audio.play();`,
     dart: `// Instant 0 ms browsing & 1-request seeking in Flutter (just_audio)
 const apiBase = '${base}';
@@ -911,14 +915,16 @@ const apiBase = '${base}';
 final data = jsonDecode((await http.get(Uri.parse('$apiBase/api/v1/catalog'))).body);
 final reciters = data['reciters'] as List;
 
-// 2. Play directly from stream_base_url (fast-start M4A) or master_base_url (48 kHz FLAC):
+// 2. Stream fast-start M4A per surah (falls back to 48 kHz FLAC only if unavailable or lossless=true):
 Future<void> playSurah(Map reciter, int surah, {bool lossless = false}) async {
   final pad = surah.toString().padLeft(3, '0');
-  final url = lossless
-      ? '\${reciter['master_base_url']}/$pad.\${reciter['master_format']}'
-      : (reciter['stream_base_url'] != null && reciter['stream_base_url'].isNotEmpty
-          ? '\${reciter['stream_base_url']}/$pad.\${reciter['stream_format']}'
-          : '\${reciter['master_base_url']}/$pad.\${reciter['master_format']}');
+  final streamBase = (reciter['stream_base_url'] ?? '').toString();
+  final streamAvail = reciter['stream_available_surahs'] as List?;
+  final hasM4a = !lossless && streamBase.isNotEmpty &&
+      (streamAvail == null || streamAvail.contains(surah));
+  final url = hasM4a
+      ? '$streamBase/$pad.\${reciter['stream_format'] ?? 'm4a'}'
+      : '\${reciter['master_base_url']}/$pad.\${reciter['master_format'] ?? 'flac'}';
   await audioPlayer.setUrl(url);
   await audioPlayer.play();
 }`,
@@ -930,24 +936,26 @@ API = "${base}"
 catalog = requests.get(f"{API}/api/v1/catalog").json()
 reciter = catalog["reciters"][0]
 
-# 2. Download lossless 48 kHz FLAC or fast-start FDK-AAC M4A directly
-def download_surah(rec: dict, surah: int, out_file: str, lossless: bool = True):
-    use_stream = (not lossless) and bool(rec.get("stream_base_url"))
+# 2. Stream/download fast-start FDK-AAC M4A by default (per-surah fallback to 48 kHz FLAC)
+def download_surah(rec: dict, surah: int, out_file: str, lossless: bool = False):
+    stream_avail = rec.get("stream_available_surahs")
+    has_m4a = bool(rec.get("stream_base_url")) and (stream_avail is None or surah in stream_avail)
+    use_stream = (not lossless) and has_m4a
     base_url = rec["stream_base_url"] if use_stream else rec["master_base_url"]
-    ext = rec["stream_format"] if use_stream else rec["master_format"]
+    ext = (rec.get("stream_format") or "m4a") if use_stream else (rec.get("master_format") or "flac")
     r = requests.get(f"{base_url}/{surah:03d}.{ext}", stream=True)
     r.raise_for_status()
     with open(out_file, "wb") as f:
         for chunk in r.iter_content(chunk_size=65536):
             f.write(chunk)`,
-    curl: `# 1. Instant app bootstrap (all reciters, url_templates, and 114 suwar in 1 edge-cached call)
+    curl: `# 1. Instant app bootstrap (all reciters, stream_available_surahs, and 114 suwar in 1 call)
 curl -s "${base}/api/v1/catalog"
 
 # 2. Check catalog version before refreshing local cache
 curl -s "${base}/api/v1/health"
 
-# 3. Stream fast-start M4A or download lossless FLAC via edge-cached HTTP 302
-curl -L -o surah.flac "${base}/audio/{reciter_slug}/{surah}.flac"`,
+# 3. Stream fast-start M4A (auto-falls back to FLAC per surah) via edge-cached HTTP 302
+curl -L -o surah.m4a "${base}/audio/{reciter_slug}/{surah}"`,
   };
   $("apiCode").textContent = snippets[lang] || snippets.js;
 
@@ -984,7 +992,7 @@ AUTH, CORS & STREAMING:
 
 ALL ENDPOINTS (100% Cloudflare Edge-Cached):
 0) GET ${base}/api/v1/catalog  [RECOMMENDED FOR APPS — 1 CALL BOOTSTRAP]
-   Returns all reciters (with slug, name_en, name_ar, country_en, country_ar, available_surahs, stream_base_url, master_base_url, stream_format, master_format, has_timing, timing_base_url), url_templates, and all 114 suwar in a single ~15 KB gzipped payload. Cache locally and poll /api/v1/health to detect catalog version changes.
+   Returns all reciters (with slug, name_en, name_ar, country_en, country_ar, available_surahs, stream_available_surahs, stream_base_url, master_base_url, stream_format, master_format, has_timing, timing_base_url), url_templates, and all 114 suwar in a single ~15 KB gzipped payload. Always stream M4A when surah is in stream_available_surahs, falling back to master_base_url (.flac) only for surahs not yet in stream_available_surahs. Cache locally and poll /api/v1/health to detect catalog version changes.
 
 1) GET ${base}/api/v1/reciters
    Query params (optional): ?lang=en|ar, ?recommended=true, ?rewayah=hafs
@@ -1002,7 +1010,7 @@ ALL ENDPOINTS (100% Cloudflare Edge-Cached):
        "country": "Saudi Arabia",
        "rewayah": "Hafs An Assem",
        "server": "${base}/audio/yasser-al-dosari/",
-       "surah_total": 90,
+       "surah_total": 114,
        "surah_list": "1,2,...",
        "available_surahs": [1, 2, ...],
        "recommended": true
