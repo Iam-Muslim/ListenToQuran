@@ -453,15 +453,30 @@ class AudioSystem extends ChangeNotifier {
   }
 
   Future<void> pause() async {
+    final wasLoadingOrReconnecting = _isLoadingSource ||
+        _status == PlaybackStatus.loading ||
+        _status == PlaybackStatus.buffering ||
+        _status == PlaybackStatus.reconnecting;
     _wantsToPlay = false;
     _reconnectTimer?.cancel();
     _isHandlingError = false;
     _abortPendingBgCache();
-    _status = PlaybackStatus.paused;
-    _notify();
-    try {
-      await _player.pause();
-    } catch (_) {}
+    if (wasLoadingOrReconnecting) {
+      // Cancel in-flight load & stop ExoPlayer network fetch immediately while keeping track/position.
+      _loadGeneration++;
+      _isLoadingSource = false;
+      _status = PlaybackStatus.paused;
+      _notify();
+      try {
+        await _player.stop();
+      } catch (_) {}
+    } else {
+      _status = PlaybackStatus.paused;
+      _notify();
+      try {
+        await _player.pause();
+      } catch (_) {}
+    }
     _persistPosition(force: true);
   }
 
@@ -850,10 +865,17 @@ class AudioSystem extends ChangeNotifier {
           _status = PlaybackStatus.idle;
         }
       case ProcessingState.loading:
+        if (!_wantsToPlay) {
+          _status = PlaybackStatus.paused;
+          break;
+        }
         _status = PlaybackStatus.loading;
       case ProcessingState.buffering:
-        // Immediately yield 100% of bandwidth back to ExoPlayer if buffering occurs.
         _abortPendingBgCache();
+        if (!_wantsToPlay) {
+          _status = PlaybackStatus.paused;
+          break;
+        }
         _status = PlaybackStatus.buffering;
       case ProcessingState.ready:
         _reconnectAttempts = 0;

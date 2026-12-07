@@ -133,9 +133,9 @@ class PlayerBar extends StatelessWidget {
                                     ),
                                   ),
                                   if (audio.isBuffering)
-                                    const Padding(
-                                      padding: EdgeInsets.all(10),
-                                      child: SizedBox(
+                                    IconButton(
+                                      onPressed: audio.togglePlayPause,
+                                      icon: const SizedBox(
                                         width: 20,
                                         height: 20,
                                         child: CircularProgressIndicator(
