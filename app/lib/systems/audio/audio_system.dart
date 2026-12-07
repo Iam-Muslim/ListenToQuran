@@ -128,7 +128,7 @@ class AudioSystem extends ChangeNotifier {
                     minBufferDuration: Duration(seconds: 15),
                     maxBufferDuration: Duration(seconds: 60),
                     bufferForPlaybackDuration: Duration(milliseconds: 500),
-                    bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1200),
+                    bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 500),
                   ),
                   darwinLoadControl: DarwinLoadControl(
                     automaticallyWaitsToMinimizeStalling: true,
