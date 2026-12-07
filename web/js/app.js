@@ -49,12 +49,22 @@ function normalizeAr(str) {
     .replace(/ى/g, "ي");
 }
 
+// Precomputed 32-point cosine/sine equal-power crossfade curves (no -3 dB midpoint dip)
+const XFADE_STEPS = 32;
+const XFADE_IN_CURVE = new Float32Array(XFADE_STEPS);
+const XFADE_OUT_CURVE = new Float32Array(XFADE_STEPS);
+for (let i = 0; i < XFADE_STEPS; i++) {
+  const x = i / (XFADE_STEPS - 1);
+  XFADE_IN_CURVE[i] = Math.sin(x * Math.PI * 0.5);
+  XFADE_OUT_CURVE[i] = Math.cos(x * Math.PI * 0.5);
+}
+
 class QuranAudioEngine {
   constructor() {
     this.audio = new Audio();
     this.audio.preload = "metadata";
 
-    // Dual-deck synchronized A/B engine (zero-gap Web Audio crossfade + dual analysers)
+    // Dual-deck synchronized A/B engine (equal-power Web Audio crossfade + dual analysers + level match)
     this.abRestored = new Audio();
     this.abRestored.crossOrigin = "anonymous";
     this.abRestored.preload = "auto";
@@ -64,18 +74,24 @@ class QuranAudioEngine {
     this.abOriginal.preload = "auto";
 
     this.abMode = "restored";
+    this.abPendingMode = null;
     this.abUrls = { restored: "", fallbackRestored: "", original: "" };
     this.abReady = { restored: false, original: false };
     this.abError = { restored: false, original: false };
     this.abActive = false;
     this.abMuted = false;
+    this.abLevelMatch = true;
+    this.abLoop = null; // { start, end } in seconds
+    this._abEmaRest = 0;
+    this._abEmaOrig = 0;
     this._abLoadToken = 0;
     this._abFallbackTried = false;
     this._abDriftTimer = null;
     this._abCtx = null;
     this._abNodes = null;
     this._abGraphFailed = false;
-    this._abFreqBuf = null;
+    this._abFreqRestBuf = null;
+    this._abFreqOrigBuf = null;
     this._abRestTimeBuf = null;
     this._abOrigTimeBuf = null;
     this.onABStateChange = null;
@@ -99,7 +115,24 @@ class QuranAudioEngine {
       this.abError[deckName] = false;
       const deck = deckName === "original" ? this.abOriginal : this.abRestored;
       const other = deckName === "original" ? this.abRestored : this.abOriginal;
-      // If the other deck is already playing, align and join silently in lockstep
+
+      // If user clicked this deck while it was still buffering, crossfade cleanly now!
+      if (this.abPendingMode === deckName) {
+        this.abPendingMode = null;
+        if (this.abActive && !other.paused) {
+          const t = other.currentTime || 0;
+          if (Number.isFinite(deck.duration) && t < deck.duration - 0.25) {
+            try { deck.currentTime = t; } catch (_) {}
+          }
+          deck.play().catch(() => {});
+        }
+        this.abMode = deckName;
+        this._applyABGains(false);
+        this.onABStateChange?.();
+        return;
+      }
+
+      // Otherwise, if the other deck is already playing, align and join silently in lockstep
       if (this.abActive && !other.paused && deck.paused) {
         const t = other.currentTime || 0;
         if (Number.isFinite(deck.duration) && t < deck.duration - 0.25) {
@@ -136,17 +169,28 @@ class QuranAudioEngine {
       syncPlayingDeck(deckName);
     };
 
+    const handleTime = (deckName, deck) => {
+      const isActiveDeck = (deckName === "original") === (this.abMode === "original");
+      if (!isActiveDeck) return;
+      const cur = deck.currentTime || 0;
+      const dur = deck.duration || 0;
+      if (this.abLoop && this.abActive && cur >= this.abLoop.end) {
+        this.seekAB(this.abLoop.start);
+        return;
+      }
+      this.onABTimeUpdate?.(cur, dur);
+    };
+
     this.abRestored.addEventListener("canplay", () => onDeckReady("restored"));
     this.abRestored.addEventListener("loadedmetadata", () => this.onABStateChange?.());
+    this.abRestored.addEventListener("progress", () => this.onABStateChange?.());
     this.abRestored.addEventListener("waiting", () => onDeckWaiting("restored"));
     this.abRestored.addEventListener("playing", () => onDeckPlaying("restored"));
     this.abRestored.addEventListener("pause", () => syncPlayingDeck("restored"));
     this.abRestored.addEventListener("ended", () => {
       if (this.abMode === "restored") this.stopAB();
     });
-    this.abRestored.addEventListener("timeupdate", () => {
-      if (this.abMode === "restored") this.onABTimeUpdate?.(this.abRestored.currentTime || 0, this.abRestored.duration || 0);
-    });
+    this.abRestored.addEventListener("timeupdate", () => handleTime("restored", this.abRestored));
     this.abRestored.addEventListener("error", () => {
       if (!this._abFallbackTried && this.abUrls.fallbackRestored && this.abUrls.fallbackRestored !== this.abUrls.restored) {
         this._abFallbackTried = true;
@@ -156,23 +200,24 @@ class QuranAudioEngine {
       }
       this.abError.restored = true;
       this.abReady.restored = false;
+      if (this.abPendingMode === "restored") this.abPendingMode = null;
       this.onABStateChange?.();
     });
 
     this.abOriginal.addEventListener("canplay", () => onDeckReady("original"));
     this.abOriginal.addEventListener("loadedmetadata", () => this.onABStateChange?.());
+    this.abOriginal.addEventListener("progress", () => this.onABStateChange?.());
     this.abOriginal.addEventListener("waiting", () => onDeckWaiting("original"));
     this.abOriginal.addEventListener("playing", () => onDeckPlaying("original"));
     this.abOriginal.addEventListener("pause", () => syncPlayingDeck("original"));
     this.abOriginal.addEventListener("ended", () => {
       if (this.abMode === "original") this.stopAB();
     });
-    this.abOriginal.addEventListener("timeupdate", () => {
-      if (this.abMode === "original") this.onABTimeUpdate?.(this.abOriginal.currentTime || 0, this.abOriginal.duration || 0);
-    });
+    this.abOriginal.addEventListener("timeupdate", () => handleTime("original", this.abOriginal));
     this.abOriginal.addEventListener("error", () => {
       this.abError.original = true;
       this.abReady.original = false;
+      if (this.abPendingMode === "original") this.abPendingMode = null;
       this.onABStateChange?.();
     });
   }
@@ -197,25 +242,33 @@ class QuranAudioEngine {
 
       const gainRest = ctx.createGain();
       const gainOrig = ctx.createGain();
+      const trimRest = ctx.createGain();
+      const trimOrig = ctx.createGain();
       const masterGain = ctx.createGain();
+
       gainRest.gain.value = this.abMode === "restored" ? 1 : 0;
       gainOrig.gain.value = this.abMode === "original" ? 1 : 0;
+      trimRest.gain.value = 1;
+      trimOrig.gain.value = 1;
       masterGain.gain.value = this.abMuted ? 0 : 1;
 
-      // Pre-gain analysers allow live comparison of BOTH tracks' levels simultaneously
+      // Pre-gain analysers allow live dual-overlay spectrum + vocal loudness matching
       srcRest.connect(anaRest);
       anaRest.connect(gainRest);
-      gainRest.connect(masterGain);
+      gainRest.connect(trimRest);
+      trimRest.connect(masterGain);
 
       srcOrig.connect(anaOrig);
       anaOrig.connect(gainOrig);
-      gainOrig.connect(masterGain);
+      gainOrig.connect(trimOrig);
+      trimOrig.connect(masterGain);
 
       masterGain.connect(ctx.destination);
 
       this._abCtx = ctx;
-      this._abNodes = { anaRest, anaOrig, gainRest, gainOrig, masterGain };
-      this._abFreqBuf = new Uint8Array(anaRest.frequencyBinCount);
+      this._abNodes = { anaRest, anaOrig, gainRest, gainOrig, trimRest, trimOrig, masterGain };
+      this._abFreqRestBuf = new Uint8Array(anaRest.frequencyBinCount);
+      this._abFreqOrigBuf = new Uint8Array(anaOrig.frequencyBinCount);
       this._abRestTimeBuf = new Uint8Array(anaRest.fftSize);
       this._abOrigTimeBuf = new Uint8Array(anaOrig.fftSize);
       return true;
@@ -229,20 +282,57 @@ class QuranAudioEngine {
     const isOrig = this.abMode === "original" && Boolean(this.abUrls.original);
     if (this._abNodes && this._abCtx) {
       const now = this._abCtx.currentTime;
-      const ramp = instant ? 0.002 : 0.024;
       const { gainRest, gainOrig, masterGain } = this._abNodes;
       gainRest.gain.cancelScheduledValues(now);
       gainOrig.gain.cancelScheduledValues(now);
-      gainRest.gain.setValueAtTime(gainRest.gain.value, now);
-      gainOrig.gain.setValueAtTime(gainOrig.gain.value, now);
-      gainRest.gain.linearRampToValueAtTime(isOrig ? 0 : 1, now + ramp);
-      gainOrig.gain.linearRampToValueAtTime(isOrig ? 1 : 0, now + ramp);
+      if (instant) {
+        gainRest.gain.setValueAtTime(isOrig ? 0 : 1, now);
+        gainOrig.gain.setValueAtTime(isOrig ? 1 : 0, now);
+      } else {
+        // True equal-power cosine/sine crossfade (28 ms, zero -3 dB dip, zero click)
+        const dur = 0.028;
+        try {
+          gainRest.gain.setValueCurveAtTime(isOrig ? XFADE_OUT_CURVE : XFADE_IN_CURVE, now, dur);
+          gainOrig.gain.setValueCurveAtTime(isOrig ? XFADE_IN_CURVE : XFADE_OUT_CURVE, now, dur);
+        } catch (_) {
+          gainRest.gain.linearRampToValueAtTime(isOrig ? 0 : 1, now + dur);
+          gainOrig.gain.linearRampToValueAtTime(isOrig ? 1 : 0, now + dur);
+        }
+      }
       masterGain.gain.setTargetAtTime(this.abMuted ? 0 : 1, now, 0.01);
       this.abRestored.muted = false;
       this.abOriginal.muted = false;
     } else {
       this.abRestored.muted = this.abMuted || isOrig;
       this.abOriginal.muted = this.abMuted || !isOrig;
+    }
+  }
+
+  _updateLevelMatchTrim(rmsRest, rmsOrig) {
+    if (!this._abNodes || !this._abCtx) return;
+    const now = this._abCtx.currentTime;
+    const { trimRest, trimOrig } = this._abNodes;
+    if (!this.abLevelMatch || !this.abUrls.original) {
+      trimRest.gain.setTargetAtTime(1, now, 0.08);
+      trimOrig.gain.setTargetAtTime(1, now, 0.08);
+      return;
+    }
+    // Only learn vocal loudness ratio when both decks have clear speech (above -34 dB)
+    if (rmsRest > 0.02 && rmsOrig > 0.02) {
+      this._abEmaRest = this._abEmaRest ? (this._abEmaRest * 0.94 + rmsRest * 0.06) : rmsRest;
+      this._abEmaOrig = this._abEmaOrig ? (this._abEmaOrig * 0.94 + rmsOrig * 0.06) : rmsOrig;
+    }
+    if (this._abEmaRest > 0.01 && this._abEmaOrig > 0.01) {
+      // Attenuate only the louder deck (never boost/clip), capped at -6 dB (0.5x)
+      if (this._abEmaRest > this._abEmaOrig) {
+        const g = Math.max(0.5, Math.min(1, this._abEmaOrig / this._abEmaRest));
+        trimRest.gain.setTargetAtTime(g, now, 0.12);
+        trimOrig.gain.setTargetAtTime(1, now, 0.12);
+      } else {
+        const g = Math.max(0.5, Math.min(1, this._abEmaRest / this._abEmaOrig));
+        trimRest.gain.setTargetAtTime(1, now, 0.12);
+        trimOrig.gain.setTargetAtTime(g, now, 0.12);
+      }
     }
   }
 
@@ -254,10 +344,10 @@ class QuranAudioEngine {
       const inactive = this.abMode === "original" ? this.abRestored : this.abOriginal;
       if (active.paused || inactive.paused || active.readyState < 2 || inactive.readyState < 2) return;
       const drift = Math.abs((inactive.currentTime || 0) - (active.currentTime || 0));
-      if (drift > 0.06 && Number.isFinite(inactive.duration) && active.currentTime < inactive.duration - 0.25) {
+      if (drift > 0.055 && Number.isFinite(inactive.duration) && active.currentTime < inactive.duration - 0.25) {
         try { inactive.currentTime = active.currentTime; } catch (_) {}
       }
-    }, 350);
+    }, 320);
   }
 
   _stopDriftSync() {
@@ -296,6 +386,10 @@ class QuranAudioEngine {
     this._abLoadToken += 1;
     this.stopAB();
     this._abFallbackTried = false;
+    this.abPendingMode = null;
+    this.abLoop = null;
+    this._abEmaRest = 0;
+    this._abEmaOrig = 0;
     this.abUrls = {
       restored: restoredUrl || "",
       fallbackRestored: fallbackRestoredUrl || "",
@@ -372,7 +466,11 @@ class QuranAudioEngine {
   switchABMode(mode) {
     if (mode !== "restored" && mode !== "original") return false;
     if (!this.abUrls[mode]) return false;
-    if (this.abMode === mode) return true;
+    if (this.abMode === mode) {
+      this.abPendingMode = null;
+      this.onABStateChange?.();
+      return true;
+    }
 
     const outgoing = this.abMode === "original" ? this.abOriginal : this.abRestored;
     const incoming = mode === "original" ? this.abOriginal : this.abRestored;
@@ -383,16 +481,23 @@ class QuranAudioEngine {
       this._abCtx.resume().catch(() => {});
     }
 
+    // Never fade out audible audio into a still-buffering deck! Queue & crossfade on canplay.
+    if (this.abActive && !outgoing.paused && incoming.readyState < 2 && !this.abError[mode]) {
+      this.abPendingMode = mode;
+      incoming.play().catch(() => {});
+      this.onABStateChange?.();
+      return true;
+    }
+
+    this.abPendingMode = null;
     this.abMode = mode;
 
-    // Align incoming deck if it drifted or hasn't started yet
     if (incoming.readyState >= 1 && Number.isFinite(incoming.duration) && curT < incoming.duration - 0.25) {
       if (Math.abs((incoming.currentTime || 0) - curT) > 0.05) {
         try { incoming.currentTime = curT; } catch (_) {}
       }
     }
 
-    // Smooth 24 ms equal-power crossfade (0 ms perceived latency, zero audio pop)
     this._applyABGains(false);
 
     if (this.abActive && incoming.paused) {
@@ -416,16 +521,50 @@ class QuranAudioEngine {
     this.onABTimeUpdate?.(clamped, this.abAudio.duration || 0);
   }
 
+  toggleABLoop() {
+    if (this.abLoop) {
+      this.abLoop = null;
+      this.onABStateChange?.();
+      return null;
+    }
+    const dur = this.abAudio.duration || 0;
+    if (dur < 4) return null;
+    const cur = this.abAudio.currentTime || 0;
+    const start = Math.max(0, Math.min(dur - 10, cur));
+    const end = Math.min(dur - 0.2, start + 10);
+    this.abLoop = { start, end };
+    this.onABStateChange?.();
+    return this.abLoop;
+  }
+
+  setABLevelMatch(on) {
+    this.abLevelMatch = Boolean(on);
+    if (!this.abLevelMatch) this._updateLevelMatchTrim(0, 0);
+    this.onABStateChange?.();
+  }
+
   setABMuted(muted) {
     this.abMuted = Boolean(muted);
     this._applyABGains(true);
+    this.onABStateChange?.();
+  }
+
+  getABBufferedRatio() {
+    const deck = this.abAudio;
+    const dur = deck.duration || 0;
+    if (!dur) return 0;
+    try {
+      const b = deck.buffered;
+      if (b && b.length) return Math.min(1, b.end(b.length - 1) / dur);
+    } catch (_) {}
+    return 0;
   }
 
   getABMeterData() {
-    if (!this._abNodes || !this._abFreqBuf) return null;
+    if (!this._abNodes || !this._abFreqRestBuf) return null;
     const { anaRest, anaOrig } = this._abNodes;
-    const activeAna = this.abMode === "original" && this.abUrls.original ? anaOrig : anaRest;
-    activeAna.getByteFrequencyData(this._abFreqBuf);
+    anaRest.getByteFrequencyData(this._abFreqRestBuf);
+    if (this.abUrls.original) anaOrig.getByteFrequencyData(this._abFreqOrigBuf);
 
     const calcRms = (ana, buf) => {
       ana.getByteTimeDomainData(buf);
@@ -437,16 +576,23 @@ class QuranAudioEngine {
       const rms = Math.sqrt(sum / buf.length);
       const db = rms > 0.00015 ? 20 * Math.log10(rms) : -72;
       const pct = Math.max(0, Math.min(100, ((db + 64) / 60) * 100));
-      return { db, pct };
+      return { rms, db, pct };
     };
 
     const rest = calcRms(anaRest, this._abRestTimeBuf);
-    const orig = this.abUrls.original ? calcRms(anaOrig, this._abOrigTimeBuf) : { db: -72, pct: 0 };
-    return { freq: this._abFreqBuf, rest, orig };
+    const orig = this.abUrls.original ? calcRms(anaOrig, this._abOrigTimeBuf) : { rms: 0, db: -72, pct: 0 };
+    this._updateLevelMatchTrim(rest.rms, orig.rms);
+    return {
+      freqRest: this._abFreqRestBuf,
+      freqOrig: this.abUrls.original ? this._abFreqOrigBuf : null,
+      rest,
+      orig,
+    };
   }
 
   stopAB() {
     this.abActive = false;
+    this.abPendingMode = null;
     this._stopDriftSync();
     this.abRestored.pause();
     this.abOriginal.pause();
@@ -537,7 +683,11 @@ const I18N = {
     syncLocked: "Both decks locked · 0 ms switch",
     syncLoadingOrig: "Denoised ready · buffering Original…",
     syncNoOrig: "Original recording unavailable for this reciter",
-    abKbdHint: "Shortcuts: Space play · A / B switch · ← → seek",
+    abKbdHint: "Space play · A / B switch · L loop 10s · ← → seek",
+    loopPassage: "Loop 10s",
+    levelMatch: "Level Match",
+    loopOnToast: "Looping 10s passage",
+    loopOffToast: "Loop cleared",
     mutedToast: "Muted",
     unmutedToast: "Unmuted",
   },
@@ -601,7 +751,11 @@ const I18N = {
     syncLocked: "المساران متزامنان · تبديل فوري 0ms",
     syncLoadingOrig: "المُنقّى جاهز · جارٍ تجهيز الأصلي…",
     syncNoOrig: "التسجيل الأصلي غير متوفر لهذا القارئ",
-    abKbdHint: "اختصارات: Space تشغيل · A / B تبديل · ← → تقديم",
+    abKbdHint: "Space تشغيل · A / B تبديل · L تكرار 10ث · ← → تقديم",
+    loopPassage: "تكرار 10ث",
+    levelMatch: "موازنة الصوت",
+    loopOnToast: "تكرار مقطع 10 ثوانٍ",
+    loopOffToast: "تم إيقاف التكرار",
     mutedToast: "تم كتم الصوت",
     unmutedToast: "تم تشغيل الصوت",
   },
@@ -802,6 +956,7 @@ function applyLang() {
   renderSurahs();
   renderPlayerUI();
   renderCompareSelectors();
+  renderComparePresets();
   updateCompareStatusUI();
   renderApiReciterSelect();
   renderApi();
@@ -1112,18 +1267,70 @@ function populateCompareSurahs() {
   syncCustomSelect($("compareSurahSel"));
 }
 
+const AB_SHOWCASE_PRESETS = [
+  { slug: "yasser-al-dosari", surah: 76 },
+  { slug: "husary", surah: 1 },
+  { slug: "minshawi", surah: 76 },
+  { slug: "islam-sobhi", surah: 76 },
+];
+
+function renderComparePresets() {
+  const wrap = $("abPresets");
+  if (!wrap || !state.catalog) return;
+  const isAr = state.lang === "ar";
+  const items = AB_SHOWCASE_PRESETS
+    .map((p) => ({ ...p, rec: getReciterById(p.slug) }))
+    .filter((p) => p.rec && p.rec.original_base_url);
+  wrap.innerHTML = "";
+  items.forEach((p) => {
+    const avail = getAvailableSurahs(p.rec);
+    const num = avail.includes(p.surah) ? p.surah : avail[0];
+    const active = state.compareReciterId === p.rec.id && state.compareSurah === num;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ab-preset-chip" + (active ? " is-active" : "");
+    btn.textContent = isAr ? p.rec.name_ar : p.rec.name_en;
+    btn.addEventListener("click", () => {
+      state.compareReciterId = p.rec.id;
+      state.compareSurah = num;
+      renderCompare();
+    });
+    wrap.appendChild(btn);
+  });
+}
+
+function updateCompareLoopUI() {
+  const region = $("abLoopRegion");
+  const loopBtn = $("abLoopBtn");
+  const dur = player.abAudio.duration || 0;
+  const active = Boolean(player.abLoop && dur > 0);
+  if (loopBtn) {
+    loopBtn.classList.toggle("is-active", Boolean(player.abLoop));
+    loopBtn.setAttribute("aria-pressed", player.abLoop ? "true" : "false");
+  }
+  if (!region) return;
+  region.classList.toggle("is-active", active);
+  if (active) {
+    const startPct = (player.abLoop.start / dur) * 100;
+    const widthPct = ((player.abLoop.end - player.abLoop.start) / dur) * 100;
+    if (document.documentElement.dir === "rtl") {
+      region.style.right = startPct.toFixed(2) + "%";
+      region.style.left = "auto";
+    } else {
+      region.style.left = startPct.toFixed(2) + "%";
+      region.style.right = "auto";
+    }
+    region.style.width = Math.max(2, widthPct).toFixed(2) + "%";
+  }
+}
+
 function updateCompareStatusUI() {
   const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
   const studioEl = $("abStudio");
-  const statusEl = $("abStatus");
-  const textEl = $("abStatusText");
   const playBtn = $("abPlayBtn");
   const playLabel = $("abPlayLabel");
-  const modeTagText = $("abModeTagText");
-  const specPill = $("abSpecPill");
-  const syncBadge = $("abSyncBadge");
-  const syncText = $("abSyncText");
-  if (!rec || !statusEl || !textEl) return;
+  const origSourceEl = $("abOrigSource");
+  if (!rec) return;
 
   const hasOrig = Boolean(player.abUrls.original);
   const isOrig = player.abMode === "original" && hasOrig;
@@ -1136,63 +1343,40 @@ function updateCompareStatusUI() {
     studioEl.classList.toggle("is-playing", isPlaying);
   }
   $("abRestBtn")?.classList.toggle("is-active", !isOrig);
+  $("abRestBtn")?.classList.toggle("is-pending", player.abPendingMode === "restored");
   $("abRestBtn")?.setAttribute("aria-selected", !isOrig ? "true" : "false");
   $("abOrigBtn")?.classList.toggle("is-active", isOrig);
+  $("abOrigBtn")?.classList.toggle("is-pending", player.abPendingMode === "original");
   $("abOrigBtn")?.setAttribute("aria-selected", isOrig ? "true" : "false");
   if ($("abOrigBtn")) $("abOrigBtn").disabled = !hasOrig;
-  if ($("abPeekBtn")) $("abPeekBtn").disabled = !hasOrig;
+  if ($("abMuteBtn")) $("abMuteBtn").classList.toggle("is-active", player.abMuted);
 
-  statusEl.classList.toggle("is-original", isOrig);
-  statusEl.classList.toggle("is-playing", isPlaying);
-
-  if (modeTagText) modeTagText.textContent = isOrig ? t("original") : t("restored");
-  if (specPill) {
-    specPill.textContent = isOrig
-      ? `${rec.original_source_name || "Original"} · MP3`
-      : "48 kHz · SAWT V6.2 Pro";
-  }
-
-  if (syncBadge && syncText) {
-    syncBadge.classList.remove("is-locked", "is-syncing", "is-unavailable");
-    if (!hasOrig) {
-      syncBadge.classList.add("is-unavailable");
-      syncText.textContent = t("syncNoOrig");
-    } else if (player.abReady.restored && player.abReady.original) {
-      syncBadge.classList.add("is-locked");
-      syncText.textContent = t("syncLocked");
-    } else if (player.abReady.restored) {
-      syncBadge.classList.add("is-syncing");
-      syncText.textContent = t("syncLoadingOrig");
+  if (origSourceEl) {
+    if (isOrig && rec.original_source_name) {
+      const href = rec.original_source_page || getOriginalUrl(rec, state.compareSurah);
+      origSourceEl.innerHTML = `<a href="${href}" target="_blank" rel="noopener">${rec.original_source_name}</a>`;
     } else {
-      syncBadge.classList.add("is-syncing");
-      syncText.textContent = t("syncPreparing");
+      origSourceEl.textContent = "";
     }
   }
 
   if (playBtn) {
+    const nextState = isLoading ? "loading" : (isPlaying ? "playing" : "paused");
     playBtn.classList.toggle("is-loading", isLoading);
-    const svgSlot = playBtn.querySelector("svg");
-    const nextSvg = isLoading ? SVG_SPINNER : (isPlaying ? SVG_PAUSE : SVG_PLAY);
-    if (svgSlot) svgSlot.outerHTML = nextSvg;
+    if (playBtn.dataset.iconState !== nextState) {
+      playBtn.dataset.iconState = nextState;
+      const svgSlot = playBtn.querySelector("svg");
+      const nextSvg = isLoading ? SVG_SPINNER : (isPlaying ? SVG_PAUSE : SVG_PLAY);
+      if (svgSlot) svgSlot.outerHTML = nextSvg;
+    }
     if (playLabel) playLabel.textContent = isLoading ? t("loadingSample") : (isPlaying ? t("pauseSample") : t("playSample"));
   }
 
-  if (!isOrig) {
-    if (isLoading) textEl.textContent = t("loadingSample");
-    else if (isPlaying) textEl.textContent = t("statusPlayingDenoised");
-    else if ((activeDeck.currentTime || 0) > 0) textEl.textContent = t("statusPausedDenoised");
-    else textEl.textContent = t("statusReadyDenoised");
-  } else {
-    const label = isLoading
-      ? t("loadingSample")
-      : (isPlaying ? t("statusPlayingOrig") : ((activeDeck.currentTime || 0) > 0 ? t("statusPausedOrig") : t("statusReadyOrig")));
-    if (rec.original_source_name) {
-      const href = rec.original_source_page || getOriginalUrl(rec, state.compareSurah);
-      textEl.innerHTML = `${label} · <a href="${href}" target="_blank" rel="noopener">${rec.original_source_name}</a>`;
-    } else {
-      textEl.textContent = label;
-    }
+  const seek = $("abSeek");
+  if (seek) {
+    seek.style.setProperty("--buf-pct", (player.getABBufferedRatio() * 100).toFixed(1) + "%");
   }
+  updateCompareLoopUI();
 }
 
 function updateCompareProgressUI(cur, dur) {
@@ -1203,6 +1387,7 @@ function updateCompareProgressUI(cur, dur) {
   if (seek) {
     seek.value = String(v);
     seek.style.setProperty("--seek-pct", pct.toFixed(2) + "%");
+    seek.style.setProperty("--buf-pct", (player.getABBufferedRatio() * 100).toFixed(1) + "%");
   }
   const head = $("abPlayhead");
   if (head) {
@@ -1214,12 +1399,14 @@ function updateCompareProgressUI(cur, dur) {
       head.style.right = "auto";
     }
   }
+  updateCompareLoopUI();
 }
 
 let abVisRaf = 0;
-let abVisColorBlend = 0; // 0 = emerald (denoised), 1 = studio brass (original)
+let abVisColorBlend = 0;
 const AB_BAR_COUNT = 64;
-const abBarSmoothed = new Float32Array(AB_BAR_COUNT);
+const abRestSmoothed = new Float32Array(AB_BAR_COUNT);
+const abOrigSmoothed = new Float32Array(AB_BAR_COUNT);
 
 function stopABVisualizer() {
   if (abVisRaf) {
@@ -1254,10 +1441,9 @@ function startABVisualizer() {
 
     const isDark = document.documentElement.dataset.theme === "dark";
     const isRtl = document.documentElement.dir === "rtl";
-    const targetBlend = player.abMode === "original" && player.abUrls.original ? 1 : 0;
-    abVisColorBlend += (targetBlend - abVisColorBlend) * 0.16;
+    const isOrig = player.abMode === "original" && Boolean(player.abUrls.original);
+    abVisColorBlend += ((isOrig ? 1 : 0) - abVisColorBlend) * 0.16;
 
-    // Interpolate calmly between Listen2Quran emerald and studio brass
     const cRest = isDark ? [34, 146, 130] : [15, 92, 82];
     const cOrig = isDark ? [226, 180, 90] : [194, 145, 59];
     const r = Math.round(cRest[0] + (cOrig[0] - cRest[0]) * abVisColorBlend);
@@ -1266,8 +1452,7 @@ function startABVisualizer() {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle horizontal studio baseline
-    const midY = h * 0.56;
+    const midY = h * 0.54;
     ctx.fillStyle = isDark ? "rgba(255,255,255,0.06)" : "rgba(27,34,38,0.07)";
     ctx.fillRect(0, Math.round(midY), w, Math.max(1, Math.round(dpr)));
 
@@ -1276,64 +1461,55 @@ function startABVisualizer() {
     const cur = player.abAudio.currentTime || 0;
     const progressRatio = dur > 0 ? Math.min(1, Math.max(0, cur / dur)) : 0;
 
-    // Update live dual signal / noise-floor meters
-    const restMeter = $("abRestMeter");
-    const origMeter = $("abOrigMeter");
-    const restDbEl = $("abRestDb");
-    const origDbEl = $("abOrigDb");
-    if (meter) {
-      if (restMeter) restMeter.style.width = `${meter.rest.pct.toFixed(1)}%`;
-      if (origMeter) origMeter.style.width = `${meter.orig.pct.toFixed(1)}%`;
-      if (restDbEl) restDbEl.textContent = meter.rest.db <= -68 ? "−∞ dB" : `${meter.rest.db.toFixed(1)} dB`;
-      if (origDbEl) origDbEl.textContent = meter.orig.db <= -68 ? "−∞ dB" : `${meter.orig.db.toFixed(1)} dB`;
-    } else {
-      if (restMeter) restMeter.style.width = "0%";
-      if (origMeter) origMeter.style.width = "0%";
-      if (restDbEl) restDbEl.textContent = "−∞ dB";
-      if (origDbEl) origDbEl.textContent = "−∞ dB";
-    }
-
     const padX = 16 * dpr;
     const usableW = w - padX * 2;
     const step = usableW / AB_BAR_COUNT;
-    const barW = Math.max(2 * dpr, step * 0.56);
-    const maxAmp = h * 0.34;
-    const phase = (ts || 0) * 0.0012;
+    const barW = Math.max(2 * dpr, step * 0.54);
+    const maxAmp = h * 0.36;
+    const phase = (ts || 0) * 0.0011;
 
     for (let i = 0; i < AB_BAR_COUNT; i++) {
-      let targetVal;
-      if (meter && meter.freq) {
-        // Map vocal-focused frequency bins (bins 1..84) smoothly across 64 bars
-        const binIdx = Math.min(meter.freq.length - 1, Math.floor(1 + (i / AB_BAR_COUNT) * 76));
-        const raw = meter.freq[binIdx] / 255;
-        targetVal = Math.pow(raw, 1.15);
+      let targetRest, targetOrig;
+      if (meter && meter.freqRest) {
+        const binIdx = Math.min(meter.freqRest.length - 1, Math.floor(1 + (i / AB_BAR_COUNT) * 76));
+        targetRest = Math.pow(meter.freqRest[binIdx] / 255, 1.15);
+        targetOrig = meter.freqOrig ? Math.pow(meter.freqOrig[binIdx] / 255, 1.15) : 0;
       } else {
-        // Calm, subtle resting acoustic envelope when paused (no erratic fake animation)
         const xNorm = i / (AB_BAR_COUNT - 1);
         const bell = Math.sin(xNorm * Math.PI);
-        targetVal = (0.08 + 0.09 * Math.abs(Math.sin(i * 0.42 + phase * 0.35))) * (0.35 + 0.65 * bell);
+        const idle = (0.07 + 0.08 * Math.abs(Math.sin(i * 0.42 + phase * 0.35))) * (0.35 + 0.65 * bell);
+        targetRest = idle;
+        targetOrig = idle * 0.9;
       }
 
-      const prev = abBarSmoothed[i];
-      const attack = targetVal > prev ? 0.38 : 0.16;
-      const val = prev + (targetVal - prev) * attack;
-      abBarSmoothed[i] = val;
+      abRestSmoothed[i] += (targetRest - abRestSmoothed[i]) * (targetRest > abRestSmoothed[i] ? 0.38 : 0.16);
+      abOrigSmoothed[i] += (targetOrig - abOrigSmoothed[i]) * (targetOrig > abOrigSmoothed[i] ? 0.38 : 0.16);
 
+      const x = padX + i * step + (step - barW) * 0.5;
+      const radius = Math.min(barW * 0.5, 3 * dpr);
+
+      if (meter && meter.freqOrig) {
+        const ghostVal = isOrig ? abRestSmoothed[i] : abOrigSmoothed[i];
+        const ghostCol = isOrig ? cRest : cOrig;
+        const ghostH = Math.max(2 * dpr, ghostVal * maxAmp * 2);
+        const ghostY = midY - ghostH * 0.55;
+        ctx.fillStyle = `rgba(${ghostCol[0]}, ${ghostCol[1]}, ${ghostCol[2]}, ${isDark ? 0.16 : 0.14})`;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, ghostY, barW, ghostH, radius);
+        else ctx.rect(x, ghostY, barW, ghostH);
+        ctx.fill();
+      }
+
+      const activeVal = isOrig ? abOrigSmoothed[i] : abRestSmoothed[i];
       const xRatio = (i + 0.5) / AB_BAR_COUNT;
       const played = isRtl ? (1 - xRatio) <= progressRatio : xRatio <= progressRatio;
-      const barH = Math.max(3 * dpr, val * maxAmp * 2);
-      const x = padX + i * step + (step - barW) * 0.5;
+      const barH = Math.max(3 * dpr, activeVal * maxAmp * 2);
       const y = midY - barH * 0.55;
-
-      const alpha = played ? 0.92 : (isDark ? 0.34 : 0.28);
+      const alpha = played ? 0.92 : (isDark ? 0.36 : 0.3);
       ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
-      const radius = Math.min(barW * 0.5, 3 * dpr);
       ctx.beginPath();
-      if (ctx.roundRect) {
-        ctx.roundRect(x, y, barW, barH, radius);
-      } else {
-        ctx.rect(x, y, barW, barH);
-      }
+      if (ctx.roundRect) ctx.roundRect(x, y, barW, barH, radius);
+      else ctx.rect(x, y, barW, barH);
       ctx.fill();
     }
   };
@@ -1358,6 +1534,7 @@ function renderCompare() {
   $("abLabel").textContent = isAr ? `${num}. ${s[1]} — ${rec.name_ar}` : `${num}. ${s[2]} — ${rec.name_en}`;
   updateCompareProgressUI(0, 0);
   $("abDlLink").href = getDownloadUrl(rec, num);
+  renderComparePresets();
   updateCompareStatusUI();
 }
 
@@ -2076,33 +2253,16 @@ function bindEvents() {
     if (!ok) showToast(t("audioError"));
   });
 
-  // Hold-to-Hear-Original tactile peek (mouse + touch)
-  const peekBtn = $("abPeekBtn");
-  if (peekBtn) {
-    let peekPriorMode = "restored";
-    let isPeeking = false;
-    const startPeek = (e) => {
-      if (peekBtn.disabled || !player.abUrls.original) return;
-      e.preventDefault();
-      if (isPeeking) return;
-      isPeeking = true;
-      peekPriorMode = player.abMode;
-      peekBtn.classList.add("is-peeking");
-      player.switchABMode("original");
-    };
-    const endPeek = () => {
-      if (!isPeeking) return;
-      isPeeking = false;
-      peekBtn.classList.remove("is-peeking");
-      player.switchABMode(peekPriorMode === "original" ? "restored" : peekPriorMode);
-    };
-    peekBtn.addEventListener("pointerdown", startPeek);
-    peekBtn.addEventListener("pointerup", endPeek);
-    peekBtn.addEventListener("pointerleave", endPeek);
-    peekBtn.addEventListener("pointercancel", endPeek);
-    window.addEventListener("blur", endPeek);
-  }
+  $("abLoopBtn")?.addEventListener("click", () => {
+    const loop = player.toggleABLoop();
+    showToast(loop ? t("loopOnToast") : t("loopOffToast"));
+  });
+  $("abMuteBtn")?.addEventListener("click", () => {
+    player.setABMuted(!player.abMuted);
+    showToast(player.abMuted ? t("mutedToast") : t("unmutedToast"));
+  });
 
+  $("abSeek").addEventListener("pointerdown", (e) => e.stopPropagation());
   $("abSeek").addEventListener("input", (e) => {
     const dur = player.abAudio.duration || 0;
     const ratio = Number(e.target.value) / 1000;
@@ -2263,7 +2423,8 @@ function bindEvents() {
         showToast(player.audio.muted ? t("mutedToast") : t("unmutedToast"));
       }
     } else if (e.key === "l" || e.key === "L") {
-      $("loopBtn").click();
+      if (state.view === "compare") $("abLoopBtn")?.click();
+      else $("loopBtn").click();
     }
   });
 }
