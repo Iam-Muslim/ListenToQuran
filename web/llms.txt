@@ -6,12 +6,15 @@ Base URL: https://listen2quraan.pages.dev
 Website: https://listen2quran.app
 Dataset: https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text
 
-## Audio API
+## Instant App Bootstrap (Recommended for Mobile & Web Apps)
+- GET /api/v1/catalog — Single edge-cached bootstrap payload (~15 KB gzipped) returning all 16 reciters (with available_surahs, stream_base_url, master_base_url, timing_base_url), url_templates, and all 114 surah names for 0 ms local navigation. Check `version` via /api/v1/health to refresh.
+
+## Audio REST API (Granular Lookups & Embeds)
 - GET /api/v1/reciters — List all reciters with slug, available_surahs, stream_format, master_format, has_timing, and timing_provider (?lang=en|ar, ?recommended=true).
 - GET /api/v1/reciters/{reciter_slug} — Full reciter profile and audio_files manifest.
 - GET /api/v1/suwar — All 114 surahs with Arabic/English names and ayah counts.
 - GET /api/v1/surah/{reciter_slug}/{surah} — Returns audio_url, stream_url (128k Opus), master_url (48 kHz FLAC), and timing_url.
-- GET /audio/{reciter_slug}/{surah} — Direct HTTP 302 audio redirect with HTTP 206 byte-range seeking (add .flac for lossless master).
+- GET /audio/{reciter_slug}/{surah} — Direct HTTP 302 audio redirect with HTTP 206 byte-range seeking (add .flac for lossless master or .opus for 128k stream).
 - GET /api/v1/health — Live catalog version, updated date, total reciters, and total surahs.
 
 ## Timing & Sync API

@@ -15,6 +15,15 @@ class _WebNoopStreamCacheProxy implements StreamCacheProxy {
       upstreamUrl;
 
   @override
+  void cacheInBackground({
+    required String saveKey,
+    required String upstreamUrl,
+  }) {}
+
+  @override
+  void cancelBackgroundCache() {}
+
+  @override
   Future<void> dispose() async {}
 }
 

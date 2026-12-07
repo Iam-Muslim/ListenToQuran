@@ -1,4 +1,4 @@
-import { API_CORS, corsPreflight, findReciter, loadLiveCatalog } from "../../_catalog.js";
+import { API_CORS, corsPreflight, findReciter, loadLiveCatalog , withEdgeCache } from "../../_catalog.js";
 
 const TIMING_CACHE_HEADERS = {
   ...API_CORS,
@@ -16,6 +16,10 @@ export function onRequestOptions() {
 }
 
 export async function onRequestGet(context) {
+  return withEdgeCache(context, 86400, () => _handleGet(context), ["level"]);
+}
+
+async function _handleGet(context) {
   const num = Number(context.params.surah);
   if (!Number.isInteger(num) || num < 1 || num > 114) {
     return new Response(

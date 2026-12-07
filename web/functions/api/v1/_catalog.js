@@ -180,3 +180,45 @@ export async function loadLiveCatalog(context) {
 
   return { catalog: { version: "1.4", updated: "2026-12-06", reciters: [] }, source: "empty" };
 }
+
+export async function withEdgeCache(context, sMaxAge, producer, allowedParams = []) {
+  const req = context.request;
+  if (req.method !== "GET" || typeof caches === "undefined" || !caches.default) {
+    return producer();
+  }
+  const url = new URL(req.url);
+  const cleanUrl = new URL(url.origin + url.pathname);
+  for (const key of allowedParams) {
+    const val = url.searchParams.get(key);
+    if (val !== null && val !== "") cleanUrl.searchParams.set(key, val);
+  }
+  const cache = caches.default;
+  const cacheKey = new Request(cleanUrl.toString(), { method: "GET" });
+  try {
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      const hit = new Response(cached.body, cached);
+      hit.headers.set("X-Edge-Cache", "HIT");
+      return hit;
+    }
+  } catch (_) {}
+
+  const fresh = await producer();
+  if (fresh && fresh.status === 200) {
+    const headers = new Headers(fresh.headers);
+    if (!headers.has("Cache-Control")) {
+      headers.set("Cache-Control", `public, max-age=300, s-maxage=${sMaxAge}, stale-while-revalidate=3600, stale-if-error=86400`);
+    }
+    headers.set("X-Edge-Cache", "MISS");
+    const wrapped = new Response(fresh.body, { status: fresh.status, headers });
+    try {
+      if (typeof context.waitUntil === "function") {
+        context.waitUntil(cache.put(cacheKey, wrapped.clone()));
+      } else {
+        await cache.put(cacheKey, wrapped.clone());
+      }
+    } catch (_) {}
+    return wrapped;
+  }
+  return fresh;
+}

@@ -1632,47 +1632,54 @@ curl -s "${base}/api/v1/text/1"`,
   } : {
     js: `const API = '${base}';
 
-// 1. Fetch all reciters dynamically (works for every reciter in the catalog)
-const { reciters } = await fetch(\`\${API}/api/v1/reciters\`).then((r) => r.json());
+// 1. One edge-cached bootstrap call (~15 KB gzipped) = all reciters + all 114 suwar
+const { reciters, suwar } = await fetch(\`\${API}/api/v1/catalog\`).then((r) => r.json());
 const reciter = reciters[0];
 
-// 2. Play any available surah directly via HTTP 302 audio link
-const surah = String(reciter.available_surahs[0]).padStart(3, '0');
-const audio = new Audio(\`\${API}/audio/\${reciter.slug}/\${surah}\`);
+// 2. Build direct audio URLs locally in 0 ms (FLAC for Safari/Web, 128k Opus for mobile)
+const pad = String(reciter.available_surahs[0]).padStart(3, '0');
+const audio = new Audio(\`\${reciter.master_base_url}/\${pad}.\${reciter.master_format}\`);
 audio.play();`,
-    dart: `// Works with Flutter just_audio / audioplayers for any reciter
+    dart: `// Instant 0 ms browsing in Flutter (just_audio + cronet_http on Android)
 const apiBase = '${base}';
 
-final res = await http.get(Uri.parse('$apiBase/api/v1/reciters?lang=ar'));
-final reciters = jsonDecode(res.body)['reciters'];
+// 1. Fetch once & cache locally (check /api/v1/health version to refresh)
+final data = jsonDecode((await http.get(Uri.parse('$apiBase/api/v1/catalog'))).body);
+final reciters = data['reciters'] as List;
 
-// Play any reciterSlug + surah (1..114) directly:
-Future<void> playSurah(String reciterSlug, int surah) async {
-  final pad = surah.toString().padStart(3, '0');
-  await audioPlayer.setUrl('$apiBase/audio/$reciterSlug/$pad');
+// 2. Play directly from stream_base_url (128k Opus) or master_base_url (48 kHz FLAC):
+Future<void> playSurah(Map reciter, int surah, {bool lossless = false}) async {
+  final pad = surah.toString().padLeft(3, '0');
+  final url = lossless
+      ? '\${reciter['master_base_url']}/$pad.\${reciter['master_format']}'
+      : '\${reciter['stream_base_url']}/$pad.\${reciter['stream_format']}';
+  await audioPlayer.setUrl(url);
   await audioPlayer.play();
 }`,
     python: `import requests
 
 API = "${base}"
 
-# 1. List all available reciters & their slugs
-reciters = requests.get(f"{API}/api/v1/reciters").json()["reciters"]
+# 1. Fetch complete edge-cached catalog (all reciters + 114 suwar in 1 call)
+catalog = requests.get(f"{API}/api/v1/catalog").json()
+reciter = catalog["reciters"][0]
 
-# 2. Download any reciter's denoised lossless surah (follows 302 redirect)
-def download_surah(reciter_slug: str, surah: int, out_file: str):
-    r = requests.get(f"{API}/audio/{reciter_slug}/{surah:03d}.flac", stream=True)
+# 2. Download lossless 48 kHz FLAC or smaller 128k Opus directly
+def download_surah(rec: dict, surah: int, out_file: str, lossless: bool = True):
+    base_url = rec["master_base_url"] if lossless else rec["stream_base_url"]
+    ext = rec["master_format"] if lossless else rec["stream_format"]
+    r = requests.get(f"{base_url}/{surah:03d}.{ext}", stream=True)
     r.raise_for_status()
     with open(out_file, "wb") as f:
         for chunk in r.iter_content(chunk_size=65536):
             f.write(chunk)`,
-    curl: `# 1. List all reciters & their slugs
-curl -s "${base}/api/v1/reciters"
+    curl: `# 1. Instant app bootstrap (all reciters, url_templates, and 114 suwar in 1 edge-cached call)
+curl -s "${base}/api/v1/catalog"
 
-# 2. Get full manifest for any reciter
-curl -s "${base}/api/v1/reciters/{reciter_slug}"
+# 2. Check catalog version before refreshing local cache
+curl -s "${base}/api/v1/health"
 
-# 3. Download denoised lossless surah directly
+# 3. Download lossless FLAC or 128k Opus directly via HTTP 302
 curl -L -o surah.flac "${base}/audio/{reciter_slug}/{surah}.flac"`,
   };
   $("apiCode").textContent = snippets[lang] || snippets.js;
@@ -1708,7 +1715,10 @@ AUTH, CORS & STREAMING:
 - CORS enabled (Access-Control-Allow-Origin: *, supports GET, HEAD, OPTIONS)
 - Full HTTP 206 byte-range seeking supported on all audio redirects
 
-ALL ENDPOINTS:
+ALL ENDPOINTS (100% Cloudflare Edge-Cached):
+0) GET ${base}/api/v1/catalog  [RECOMMENDED FOR APPS — 1 CALL BOOTSTRAP]
+   Returns all reciters (with slug, name_en, name_ar, country_en, country_ar, available_surahs, stream_base_url, master_base_url, stream_format, master_format, has_timing, timing_base_url), url_templates, and all 114 suwar in a single ~15 KB gzipped payload. Cache locally and poll /api/v1/health to detect catalog version changes.
+
 1) GET ${base}/api/v1/reciters
    Query params (optional): ?lang=en|ar, ?recommended=true, ?rewayah=hafs
    Response:

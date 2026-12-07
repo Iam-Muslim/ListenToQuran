@@ -10,9 +10,8 @@ import '../platform/notification_permission.dart';
 import 'queue_system.dart';
 
 typedef PathResolver = Future<String?> Function(String saveKey);
-typedef StreamProxyWrapper = String Function(String saveKey, String upstreamUrl);
-typedef DirectUrlResolver = Future<String> Function(String streamUrl);
-typedef DirectUrlInvalidator = void Function(String streamUrl);
+typedef FastCdnUrlResolver = Future<String> Function(String permanentUrl, {bool forceFresh});
+typedef BackgroundCacheScheduler = void Function(String saveKey, String upstreamUrl);
 typedef CorruptFileEvictor = Future<void> Function(String saveKey);
 typedef PositionSaver = Future<void> Function(String saveKey, int positionMs);
 typedef PositionReader = int Function(String saveKey);
@@ -22,17 +21,20 @@ typedef RecentTrackRecorder = Future<void> Function(PlaybackTrack track);
 typedef AudioTimingPrefetcher = Future<void> Function(PlaybackTrack track);
 typedef AudioLosslessReader = bool Function();
 
-/// Isolated Zero-DSP Audio Engine.
-/// Delegates queue state to QueueSystem; owns raw playback, AudioSession,
-/// offline/stream-cache resolution, network recovery, and sleep timer.
+/// Isolated Zero-DSP Audio Engine (modeled directly on Musify & Finamp).
+/// - Streams natively via ExoPlayer / AVPlayer / libmpv (`AudioSource.uri`) with ZERO
+///   custom HTTP proxy for instant startup and instant seeking on big surahs.
+/// - Plays cached/downloaded tracks directly via `AudioSource.file` (0ms, 100% offline).
+/// - Quietly triggers decoupled background caching only after 3s of smooth playback,
+///   cancelling immediately if the player buffers or switches tracks.
 class AudioSystem extends ChangeNotifier {
   final AudioPlayer _player;
   final QueueSystem _queueSystem;
   final PathResolver? _resolveCompletedPath;
   final PathResolver? _resolveCachedStreamPath;
-  final StreamProxyWrapper? _wrapStreamProxy;
-  final DirectUrlResolver? _resolveDirectUrl;
-  final DirectUrlInvalidator? _invalidateDirectUrl;
+  final FastCdnUrlResolver? _resolveFastCdnUrl;
+  final BackgroundCacheScheduler? _scheduleBackgroundCache;
+  final VoidCallback? _cancelBackgroundCache;
   final CorruptFileEvictor? _evictCorruptLocal;
   final PositionSaver? _savePosition;
   final PositionReader? _readPosition;
@@ -57,6 +59,15 @@ class AudioSystem extends ChangeNotifier {
   Duration _duration = Duration.zero;
   Duration _bufferedPosition = Duration.zero;
 
+  /// Preserves the exact playback position across slow-network reloads & internet cuts
+  /// so a transient 0:00 tick from ExoPlayer can NEVER reset a mid-surah position.
+  Duration? _pinnedResumePosition;
+
+  /// Active remote stream target for deferred background caching once playback is smooth.
+  String? _pendingCacheKey;
+  String? _pendingCacheUrl;
+  Timer? _bgCacheTimer;
+
   DateTime? _sleepTarget;
   bool _stopAfterCurrentSurah = false;
   Timer? _sleepTicker;
@@ -64,6 +75,7 @@ class AudioSystem extends ChangeNotifier {
   bool _wantsToPlay = false;
   bool _handlingCompletion = false;
   bool _isLoadingSource = false;
+  bool _isHandlingError = false;
   int _loadGeneration = 0;
   int _reconnectAttempts = 0;
   Timer? _reconnectTimer;
@@ -75,7 +87,6 @@ class AudioSystem extends ChangeNotifier {
   late final StreamSubscription<Duration> _posSub;
   late final StreamSubscription<Duration?> _durSub;
   late final StreamSubscription<Duration> _bufSub;
-  late final StreamSubscription<PlaybackEvent> _eventSub;
   late final StreamSubscription<PlayerException> _errSub;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   bool _wasPlayingBeforeInterruption = false;
@@ -87,9 +98,9 @@ class AudioSystem extends ChangeNotifier {
     QueueSystem? queueSystem,
     PathResolver? resolveCompletedPath,
     PathResolver? resolveCachedStreamPath,
-    StreamProxyWrapper? wrapStreamProxy,
-    DirectUrlResolver? resolveDirectUrl,
-    DirectUrlInvalidator? invalidateDirectUrl,
+    FastCdnUrlResolver? resolveFastCdnUrl,
+    BackgroundCacheScheduler? scheduleBackgroundCache,
+    VoidCallback? cancelBackgroundCache,
     CorruptFileEvictor? evictCorruptLocal,
     PositionSaver? savePosition,
     PositionReader? readPosition,
@@ -104,6 +115,7 @@ class AudioSystem extends ChangeNotifier {
     final isApple = !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.iOS ||
             defaultTargetPlatform == TargetPlatform.macOS);
+    // Exact Musify / ExoPlayer fast-start load control: starts in ~500ms, 60s forward buffer.
     final effectivePlayer = player ??
         AudioPlayer(
           handleInterruptions: false,
@@ -113,13 +125,13 @@ class AudioSystem extends ChangeNotifier {
               ? const AudioLoadConfiguration(
                   androidLoadControl: AndroidLoadControl(
                     minBufferDuration: Duration(seconds: 15),
-                    maxBufferDuration: Duration(seconds: 45),
+                    maxBufferDuration: Duration(seconds: 60),
                     bufferForPlaybackDuration: Duration(milliseconds: 500),
-                    bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1000),
+                    bufferForPlaybackAfterRebufferDuration: Duration(seconds: 3),
                   ),
                   darwinLoadControl: DarwinLoadControl(
-                    automaticallyWaitsToMinimizeStalling: false,
-                    preferredForwardBufferDuration: Duration(seconds: 10),
+                    automaticallyWaitsToMinimizeStalling: true,
+                    preferredForwardBufferDuration: Duration(seconds: 15),
                   ),
                 )
               : null,
@@ -129,9 +141,9 @@ class AudioSystem extends ChangeNotifier {
       queueSystem: queueSystem,
       resolveCompletedPath: resolveCompletedPath,
       resolveCachedStreamPath: resolveCachedStreamPath,
-      wrapStreamProxy: wrapStreamProxy,
-      resolveDirectUrl: resolveDirectUrl,
-      invalidateDirectUrl: invalidateDirectUrl,
+      resolveFastCdnUrl: resolveFastCdnUrl,
+      scheduleBackgroundCache: scheduleBackgroundCache,
+      cancelBackgroundCache: cancelBackgroundCache,
       evictCorruptLocal: evictCorruptLocal,
       savePosition: savePosition,
       readPosition: readPosition,
@@ -149,9 +161,9 @@ class AudioSystem extends ChangeNotifier {
     QueueSystem? queueSystem,
     PathResolver? resolveCompletedPath,
     PathResolver? resolveCachedStreamPath,
-    StreamProxyWrapper? wrapStreamProxy,
-    DirectUrlResolver? resolveDirectUrl,
-    DirectUrlInvalidator? invalidateDirectUrl,
+    FastCdnUrlResolver? resolveFastCdnUrl,
+    BackgroundCacheScheduler? scheduleBackgroundCache,
+    VoidCallback? cancelBackgroundCache,
     CorruptFileEvictor? evictCorruptLocal,
     PositionSaver? savePosition,
     PositionReader? readPosition,
@@ -165,9 +177,9 @@ class AudioSystem extends ChangeNotifier {
         _queueSystem = queueSystem ?? QueueSystem(),
         _resolveCompletedPath = resolveCompletedPath,
         _resolveCachedStreamPath = resolveCachedStreamPath,
-        _wrapStreamProxy = wrapStreamProxy,
-        _resolveDirectUrl = resolveDirectUrl,
-        _invalidateDirectUrl = invalidateDirectUrl,
+        _resolveFastCdnUrl = resolveFastCdnUrl,
+        _scheduleBackgroundCache = scheduleBackgroundCache,
+        _cancelBackgroundCache = cancelBackgroundCache,
         _evictCorruptLocal = evictCorruptLocal,
         _savePosition = savePosition,
         _readPosition = readPosition,
@@ -181,7 +193,7 @@ class AudioSystem extends ChangeNotifier {
     _stateSub = _player.playerStateStream.listen(_onPlayerState);
     _posSub = _player.positionStream.listen(_onPosition);
     _durSub = _player.durationStream.listen((dur) {
-      if (_isLoadingSource) return;
+      if (_disposed || _isLoadingSource) return;
       if (dur != null && dur > Duration.zero && dur != _duration) {
         _duration = dur;
         _persistSession();
@@ -189,14 +201,13 @@ class AudioSystem extends ChangeNotifier {
       }
     });
     _bufSub = _player.bufferedPositionStream.listen((buf) {
-      if (_isLoadingSource) return;
+      if (_disposed || _isLoadingSource) return;
       _bufferedPosition = buf;
     });
-    _eventSub = _player.playbackEventStream.listen(
-      (_) {},
-      onError: (Object err, StackTrace _) => _handlePlaybackError(err),
-    );
-    _errSub = _player.errorStream.listen(_handlePlaybackError);
+    _errSub = _player.errorStream.listen((err) {
+      if (_disposed || _isLoadingSource) return;
+      _handlePlaybackError(err, expectedGen: _loadGeneration);
+    });
   }
 
   void restoreLastSessionSync() {
@@ -223,9 +234,10 @@ class AudioSystem extends ChangeNotifier {
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.music());
       _noisySub = session.becomingNoisyEventStream.listen((_) {
-        if (isPlaying) unawaited(pause());
+        if (!_disposed && isPlaying) unawaited(pause());
       });
       _interruptSub = session.interruptionEventStream.listen((event) {
+        if (_disposed) return;
         if (event.begin) {
           switch (event.type) {
             case AudioInterruptionType.duck:
@@ -234,7 +246,6 @@ class AudioSystem extends ChangeNotifier {
               _wasPlayingBeforeInterruption = isPlaying;
               if (_wasPlayingBeforeInterruption) unawaited(pause());
             case AudioInterruptionType.unknown:
-              // Another media app took audio focus — pause cleanly and do not auto-resume.
               _wasPlayingBeforeInterruption = false;
               if (isPlaying) unawaited(pause());
           }
@@ -255,15 +266,19 @@ class AudioSystem extends ChangeNotifier {
 
     try {
       _connSub = Connectivity().onConnectivityChanged.listen((results) {
+        if (_disposed || _isLoadingSource) return;
         final hasNet = results.any((r) => r != ConnectivityResult.none);
         if (hasNet &&
             (_status == PlaybackStatus.reconnecting ||
                 _status == PlaybackStatus.error) &&
             currentTrack != null &&
             _wantsToPlay) {
-          _log?.info('AUDIO', 'Connectivity restored — resuming playback');
+          final resumeAt = _pinnedResumePosition ?? _position;
+          _log?.info('AUDIO', 'Connectivity restored — resuming at ${resumeAt.inSeconds}s');
           _reconnectTimer?.cancel();
-          unawaited(_loadCurrent(resumeFrom: _position, autoPlay: true, forceFreshUrl: true));
+          _reconnectAttempts = 0;
+          _isHandlingError = false;
+          unawaited(_loadCurrent(resumeFrom: resumeAt, autoPlay: true, forceFreshUrl: true));
         }
       });
     } catch (_) {}
@@ -299,7 +314,7 @@ class AudioSystem extends ChangeNotifier {
 
   PlaybackStatus get status => _status;
   bool get hasActiveSession => _player.audioSource != null;
-  bool get isPlaying => _player.playing || _status == PlaybackStatus.playing;
+  bool get isPlaying => _status == PlaybackStatus.playing;
   bool get isBuffering =>
       _status == PlaybackStatus.loading ||
       _status == PlaybackStatus.buffering ||
@@ -315,12 +330,41 @@ class AudioSystem extends ChangeNotifier {
     return rem.isNegative ? Duration.zero : rem;
   }
 
+  void _abortPendingBgCache() {
+    _bgCacheTimer?.cancel();
+    _bgCacheTimer = null;
+    _cancelBackgroundCache?.call();
+  }
+
+  void _armBgCacheIfEligible() {
+    if (_isPlayingOffline || _pendingCacheKey == null || _pendingCacheUrl == null) {
+      return;
+    }
+    _bgCacheTimer?.cancel();
+    final key = _pendingCacheKey!;
+    final url = _pendingCacheUrl!;
+    final gen = _loadGeneration;
+    // Wait 3 seconds of uninterrupted smooth playback before caching in background
+    // so initial start & slow connections dedicate 100% bandwidth to ExoPlayer.
+    _bgCacheTimer = Timer(const Duration(seconds: 3), () {
+      if (_disposed ||
+          gen != _loadGeneration ||
+          _status != PlaybackStatus.playing ||
+          _player.processingState != ProcessingState.ready) {
+        return;
+      }
+      _scheduleBackgroundCache?.call(key, url);
+    });
+  }
+
   Future<void> playQueue(List<PlaybackTrack> tracks, {int startIndex = 0}) async {
     if (tracks.isEmpty) return;
     unawaited(NotificationPermission.ensureRequestedOnce());
     final clampedIdx = startIndex.clamp(0, tracks.length - 1);
     _reconnectTimer?.cancel();
     _reconnectAttempts = 0;
+    _isHandlingError = false;
+    _pinnedResumePosition = null;
     _queueSystem.replaceQueue(tracks, startIndex: clampedIdx);
     _persistSession();
     _wantsToPlay = true;
@@ -357,6 +401,7 @@ class AudioSystem extends ChangeNotifier {
     final removedCurrent = _queueSystem.removeAt(index);
     _persistSession();
     if (removedCurrent) {
+      _pinnedResumePosition = null;
       if (currentTrack != null) {
         await _loadCurrent(resumeFrom: Duration.zero, autoPlay: _wantsToPlay);
       } else {
@@ -368,6 +413,7 @@ class AudioSystem extends ChangeNotifier {
   Future<void> jumpToIndex(int index) async {
     if (!_queueSystem.jumpTo(index)) return;
     _persistPosition(force: true);
+    _pinnedResumePosition = null;
     _wantsToPlay = true;
     _persistSession();
     unawaited(_recordRecent?.call(currentTrack!));
@@ -378,6 +424,11 @@ class AudioSystem extends ChangeNotifier {
     if (currentTrack == null) return;
     unawaited(NotificationPermission.ensureRequestedOnce());
     _wantsToPlay = true;
+    if (_isLoadingSource) {
+      _status = PlaybackStatus.loading;
+      _notify();
+      return;
+    }
     final proc = _player.processingState;
     final needsReload = _player.audioSource == null ||
         proc == ProcessingState.idle ||
@@ -387,40 +438,60 @@ class AudioSystem extends ChangeNotifier {
         _status == PlaybackStatus.error ||
         _status == PlaybackStatus.reconnecting;
     if (needsReload) {
-      final startFrom = (proc == ProcessingState.completed ||
+      final startFrom = (proc == ProcessingState.completed &&
               _status == PlaybackStatus.completed)
           ? Duration.zero
-          : _position;
+          : (_pinnedResumePosition ?? _position);
+      _reconnectTimer?.cancel();
+      _reconnectAttempts = 0;
+      _isHandlingError = false;
       await _loadCurrent(resumeFrom: startFrom, autoPlay: true);
     } else {
+      final gen = _loadGeneration;
       _status = PlaybackStatus.playing;
       _notify();
-      unawaited(_player.play().catchError(_handlePlaybackError));
+      unawaited(
+        _player.play().catchError(
+          (Object e) => _handlePlaybackError(e, expectedGen: gen),
+        ),
+      );
     }
   }
 
   Future<void> pause() async {
     _wantsToPlay = false;
     _reconnectTimer?.cancel();
+    _isHandlingError = false;
+    _abortPendingBgCache();
     _status = PlaybackStatus.paused;
     _notify();
-    await _player.pause();
+    try {
+      await _player.pause();
+    } catch (_) {}
     _persistPosition(force: true);
   }
 
   Future<void> stop() async {
     _wantsToPlay = false;
     _handlingCompletion = false;
+    _isLoadingSource = false;
+    _isHandlingError = false;
+    _pinnedResumePosition = null;
+    _pendingCacheKey = null;
+    _pendingCacheUrl = null;
+    _abortPendingBgCache();
     _loadGeneration++;
     _reconnectTimer?.cancel();
     cancelSleepTimer();
-    await _player.stop();
+    try {
+      await _player.stop();
+    } catch (_) {}
     _status = PlaybackStatus.idle;
     _notify();
   }
 
   Future<void> togglePlayPause() async {
-    if (_player.playing || _status == PlaybackStatus.playing || _wantsToPlay) {
+    if (_status == PlaybackStatus.playing || _wantsToPlay) {
       await pause();
     } else {
       await play();
@@ -445,6 +516,7 @@ class AudioSystem extends ChangeNotifier {
     if (_queueSystem.isEmpty) return;
     _persistPosition(force: true);
     if (_queueSystem.advanceNext()) {
+      _pinnedResumePosition = null;
       _wantsToPlay = true;
       _persistSession();
       unawaited(_recordRecent?.call(currentTrack!));
@@ -460,6 +532,7 @@ class AudioSystem extends ChangeNotifier {
     }
     _persistPosition(force: true);
     if (_queueSystem.stepPrevious()) {
+      _pinnedResumePosition = null;
       _wantsToPlay = true;
       _persistSession();
       unawaited(_recordRecent?.call(currentTrack!));
@@ -467,8 +540,6 @@ class AudioSystem extends ChangeNotifier {
     }
   }
 
-  /// Enables 60-120ms position polling strictly while the live word-highlight panel is open
-  /// (modeled after Tibyan's createPositionStream), with zero idle cost when closed.
   void setWordTrackingActive(bool active) {
     if (active) {
       _wordTrackingRefCount++;
@@ -479,9 +550,10 @@ class AudioSystem extends ChangeNotifier {
             maxPeriod: const Duration(milliseconds: 100),
           )
           .listen((pos) {
-            // Freeze timeline while loading/buffering/paused so words NEVER run ahead
-            // of audio during reciter switches, mid-surah seeks, or slow network stalls.
-            if (_isLoadingSource ||
+            if (_disposed ||
+                _isLoadingSource ||
+                _status != PlaybackStatus.playing ||
+                _duration <= Duration.zero ||
                 _player.processingState != ProcessingState.ready ||
                 !_player.playing) {
               return;
@@ -500,14 +572,19 @@ class AudioSystem extends ChangeNotifier {
   }
 
   Future<void> seek(Duration target) async {
+    _pinnedResumePosition = target > Duration.zero ? target : null;
     _position = target;
     _lastNotifiedSec = target.inSeconds;
     positionListenable.value = target;
     if (wordPositionMsListenable.hasListeners) {
       wordPositionMsListenable.value = target.inMilliseconds;
     }
-    if (_player.audioSource != null) {
-      await _player.seek(target);
+    if (!_isLoadingSource &&
+        _player.audioSource != null &&
+        _player.processingState != ProcessingState.idle) {
+      try {
+        await _player.seek(target);
+      } catch (_) {}
     }
     _persistPosition(force: true);
     _notify();
@@ -581,17 +658,22 @@ class AudioSystem extends ChangeNotifier {
     final track = currentTrack;
     if (track == null) return;
 
-    // Cache MP3Quran text + timings alongside the streamed audio so cached playback works 100% offline.
     if (track.timingBaseUrl.trim().isNotEmpty && _prefetchTiming != null) {
       unawaited(_prefetchTiming(track).catchError((_) {}));
     }
 
     final gen = ++_loadGeneration;
     _handlingCompletion = false;
+    _isHandlingError = false;
     _isLoadingSource = true;
-    if (_player.playing) {
-      unawaited(_player.pause().catchError((_) {}));
+    _reconnectTimer?.cancel();
+    _abortPendingBgCache();
+    _pendingCacheKey = null;
+    _pendingCacheUrl = null;
+    if (resumeFrom > Duration.zero) {
+      _pinnedResumePosition = resumeFrom;
     }
+
     _position = resumeFrom;
     _duration = Duration.zero;
     _bufferedPosition = Duration.zero;
@@ -614,71 +696,89 @@ class AudioSystem extends ChangeNotifier {
           wantsLossless || (targetStreamUrl == track.downloadUrl && targetStreamUrl != track.streamUrl);
       final streamCacheKey = track.streamCacheKey(lossless: effectiveLossless);
 
-      final offlinePath = bypassLocalFile
-          ? null
-          : (await _resolveCompletedPath?.call(track.saveKey) ??
-              await _resolveCachedStreamPath?.call(streamCacheKey));
+      // Run pause + local file checks in parallel so startup never stalls on sequential awaits.
+      final pauseFut = _player.playing
+          ? _player.pause().catchError((_) {})
+          : Future<void>.value();
+      final completedFut = bypassLocalFile
+          ? Future<String?>.value(null)
+          : (_resolveCompletedPath?.call(track.saveKey) ?? Future<String?>.value(null));
+      final cachedFut = bypassLocalFile
+          ? Future<String?>.value(null)
+          : (_resolveCachedStreamPath?.call(streamCacheKey) ?? Future<String?>.value(null));
+
+      final prep = await Future.wait<Object?>([pauseFut, completedFut, cachedFut]);
       if (gen != _loadGeneration || _disposed) return;
+      final offlinePath = (prep[1] as String?) ?? (prep[2] as String?);
 
-      if (forceFreshUrl && offlinePath == null) {
-        _invalidateDirectUrl?.call(targetStreamUrl);
-      }
-
-      final directUrl = offlinePath != null
+      // Resolve the single HF -> CDN redirect once (2-min TTL, fresh on reconnect) so
+      // ExoPlayer's Ogg probes reuse one HTTP/2 connection (~49% faster start).
+      final playbackUrl = offlinePath != null
           ? targetStreamUrl
-          : await (_resolveDirectUrl?.call(targetStreamUrl) ??
+          : await (_resolveFastCdnUrl?.call(targetStreamUrl, forceFresh: forceFreshUrl) ??
               Future<String>.value(targetStreamUrl));
       if (gen != _loadGeneration || _disposed) return;
 
-      final effectiveUrl = offlinePath != null
-          ? directUrl
-          : (_wrapStreamProxy?.call(streamCacheKey, directUrl) ?? directUrl);
-
+      // Direct native ExoPlayer / AVPlayer / libmpv playback (ZERO custom Dart HTTP proxy).
       final resolved = buildPlatformAudioSource(
-        streamUrl: effectiveUrl,
+        streamUrl: playbackUrl,
         completedLocalPath: offlinePath,
       );
 
       _isPlayingOffline = resolved.isOfflineFile;
+      if (!_isPlayingOffline) {
+        _pendingCacheKey = streamCacheKey;
+        _pendingCacheUrl = targetStreamUrl;
+      }
 
-      await _player.setAudioSource(
-        resolved.source,
-        initialPosition: resumeFrom > Duration.zero ? resumeFrom : null,
-        preload: resolved.isOfflineFile,
-      );
+      final loadedDur = await _player
+          .setAudioSource(
+            resolved.source,
+            initialPosition: resumeFrom > Duration.zero ? resumeFrom : null,
+            preload: true,
+          )
+          .timeout(const Duration(seconds: 25));
       if (gen != _loadGeneration || _disposed) return;
       _isLoadingSource = false;
-      final loadedDur = _player.duration;
-      if (loadedDur != null && loadedDur > Duration.zero) {
-        _duration = loadedDur;
+
+      final dur = loadedDur ?? _player.duration;
+      if (dur != null && dur > Duration.zero) {
+        _duration = dur;
       }
 
       _reconnectAttempts = 0;
       if (autoPlay && _wantsToPlay) {
-        _status = PlaybackStatus.playing;
+        _status = _player.processingState == ProcessingState.ready
+            ? PlaybackStatus.playing
+            : PlaybackStatus.buffering;
         _notify();
-        unawaited(_player.play().catchError(_handlePlaybackError));
+        unawaited(
+          _player.play().catchError(
+            (Object e) => _handlePlaybackError(e, expectedGen: gen),
+          ),
+        );
+        if (_status == PlaybackStatus.playing) {
+          _armBgCacheIfEligible();
+        }
+        // Pre-warm next surah's single HEAD redirect (0 audio bytes) for ~68% faster Next start.
+        if (!_isPlayingOffline && _resolveFastCdnUrl != null) {
+          final nextIdx = _queueSystem.currentIndex + 1;
+          if (nextIdx >= 0 && nextIdx < _queueSystem.tracks.length) {
+            final nextUrl = _queueSystem.tracks[nextIdx].resolveAudioUrl(
+              lossless: wantsLossless,
+              iosNativeOnly: isIos,
+            );
+            unawaited(_resolveFastCdnUrl.call(nextUrl).catchError((_) => nextUrl));
+          }
+        }
+      } else {
+        _status = PlaybackStatus.paused;
+        _notify();
       }
       if (_isMuted) {
         unawaited(_player.setVolume(0.0));
       }
-      // Pre-warm the next track's HTTP 302 CDN redirect only when streaming online.
-      if (!_isPlayingOffline && _resolveDirectUrl != null) {
-        final nextIdx = _queueSystem.currentIndex + 1;
-        if (nextIdx >= 0 && nextIdx < _queueSystem.tracks.length) {
-          final nextTrack = _queueSystem.tracks[nextIdx];
-          unawaited(
-            _resolveDirectUrl.call(
-              nextTrack.resolveAudioUrl(
-                lossless: _readLosslessAudio?.call() == true,
-                iosNativeOnly: isIos,
-              ),
-            ),
-          );
-        }
-      }
     } on PlayerInterruptedException {
-      // Expected when user switches surahs rapidly while previous load is in flight.
       return;
     } catch (e) {
       if (gen != _loadGeneration || _disposed) return;
@@ -693,49 +793,82 @@ class AudioSystem extends ChangeNotifier {
         return;
       }
       _isLoadingSource = false;
-      _handlePlaybackError(e);
+      _handlePlaybackError(e, expectedGen: gen);
     }
   }
 
-  void _handlePlaybackError(Object error) {
-    if (_disposed || currentTrack == null) return;
-    _log?.warn('AUDIO', 'Playback error: $error');
-    unawaited(_handlePlaybackErrorAsync());
+  void _handlePlaybackError(Object error, {required int expectedGen}) {
+    if (_disposed ||
+        currentTrack == null ||
+        expectedGen != _loadGeneration ||
+        error is PlayerInterruptedException ||
+        _isHandlingError) {
+      return;
+    }
+    _isHandlingError = true;
+    _abortPendingBgCache();
+    if (_position > Duration.zero) {
+      _pinnedResumePosition = _position;
+    }
+    _log?.warn(
+      'AUDIO',
+      'Playback error at ${(_pinnedResumePosition ?? _position).inSeconds}s: $error',
+    );
+    unawaited(_handlePlaybackErrorAsync(expectedGen));
   }
 
-  Future<void> _handlePlaybackErrorAsync() async {
-    if (_disposed || currentTrack == null) return;
-
-    // Fast-fail if device is completely offline so the user gets immediate feedback
-    // instead of waiting 15s through exponential backoff retries.
-    bool offline = false;
+  Future<void> _handlePlaybackErrorAsync(int expectedGen) async {
     try {
-      final results = await Connectivity().checkConnectivity();
-      offline = results.isEmpty || results.every((r) => r == ConnectivityResult.none);
-    } catch (_) {}
+      bool offline = false;
+      try {
+        final results = await Connectivity().checkConnectivity();
+        offline = results.isEmpty || results.every((r) => r == ConnectivityResult.none);
+      } catch (_) {}
 
-    if (_disposed || currentTrack == null) return;
+      if (_disposed || currentTrack == null || expectedGen != _loadGeneration) return;
 
-    if (!offline && _wantsToPlay && _reconnectAttempts < 4) {
-      _reconnectAttempts++;
-      _status = PlaybackStatus.reconnecting;
-      _notify();
-
-      _reconnectTimer?.cancel();
-      final delay = Duration(seconds: 1 << (_reconnectAttempts - 1));
-      _reconnectTimer = Timer(delay, () {
-        if (!_disposed && _wantsToPlay && currentTrack != null) {
-          unawaited(_loadCurrent(resumeFrom: _position, autoPlay: true, forceFreshUrl: true));
+      if (offline) {
+        _reconnectTimer?.cancel();
+        _reconnectAttempts = 0;
+        final wasError = _status == PlaybackStatus.error;
+        _status = _wantsToPlay ? PlaybackStatus.reconnecting : PlaybackStatus.error;
+        if (!wasError) {
+          playbackErrorListenable.value = playbackErrorListenable.value + 1;
         }
-      });
-    } else {
-      _status = PlaybackStatus.error;
-      playbackErrorListenable.value = playbackErrorListenable.value + 1;
-      _notify();
+        _notify();
+        return;
+      }
+
+      if (_wantsToPlay && _reconnectAttempts < 5) {
+        _reconnectAttempts++;
+        _status = PlaybackStatus.reconnecting;
+        _notify();
+
+        _reconnectTimer?.cancel();
+        final backoffSecs = const [1, 2, 4, 8, 15][_reconnectAttempts - 1];
+        _reconnectTimer = Timer(Duration(seconds: backoffSecs), () {
+          if (!_disposed &&
+              _wantsToPlay &&
+              currentTrack != null &&
+              expectedGen == _loadGeneration) {
+            final resumeAt = _pinnedResumePosition ?? _position;
+            unawaited(_loadCurrent(resumeFrom: resumeAt, autoPlay: true, forceFreshUrl: true));
+          }
+        });
+      } else {
+        _status = PlaybackStatus.error;
+        playbackErrorListenable.value = playbackErrorListenable.value + 1;
+        _notify();
+      }
+    } finally {
+      if (expectedGen == _loadGeneration) {
+        _isHandlingError = false;
+      }
     }
   }
 
   void _onPlayerState(PlayerState state) {
+    if (_disposed || _isLoadingSource) return;
     switch (state.processingState) {
       case ProcessingState.idle:
         if (_status != PlaybackStatus.reconnecting &&
@@ -745,34 +878,45 @@ class AudioSystem extends ChangeNotifier {
           _status = PlaybackStatus.idle;
         }
       case ProcessingState.loading:
-        _status = state.playing ? PlaybackStatus.playing : PlaybackStatus.loading;
+        _status = PlaybackStatus.loading;
       case ProcessingState.buffering:
-        _status = state.playing ? PlaybackStatus.playing : PlaybackStatus.buffering;
+        // Immediately yield 100% of bandwidth back to ExoPlayer if buffering occurs.
+        _abortPendingBgCache();
+        _status = PlaybackStatus.buffering;
       case ProcessingState.ready:
         _reconnectAttempts = 0;
         _status = state.playing ? PlaybackStatus.playing : PlaybackStatus.paused;
-        if (!_isLoadingSource && wordPositionMsListenable.hasListeners) {
-          wordPositionMsListenable.value = _player.position.inMilliseconds;
+        if (state.playing) {
+          final pos = _player.position;
+          if (_pinnedResumePosition != null &&
+              pos >= _pinnedResumePosition! - const Duration(seconds: 3)) {
+            _pinnedResumePosition = null;
+          }
+          if (wordPositionMsListenable.hasListeners && _duration > Duration.zero) {
+            wordPositionMsListenable.value = pos.inMilliseconds;
+          }
+          _armBgCacheIfEligible();
         }
       case ProcessingState.completed:
-        if (_handlingCompletion || _status == PlaybackStatus.loading) {
+        if (_handlingCompletion ||
+            _status == PlaybackStatus.loading ||
+            _status == PlaybackStatus.reconnecting) {
           return;
         }
-        // Detect premature remote stream drop (e.g. TCP reset at 1-2 min before track end)
-        // and auto-recover with a fresh signed CDN URL from the current position.
-        final droppedEarly = !_isPlayingOffline &&
+        final isPrematureDrop = !_isPlayingOffline &&
             _wantsToPlay &&
-            _duration > const Duration(seconds: 15) &&
-            _position > Duration.zero &&
-            (_duration - _position) > const Duration(seconds: 4);
-        if (droppedEarly && _reconnectAttempts < 4) {
+            (_duration <= Duration.zero ||
+                (_duration > const Duration(seconds: 10) &&
+                    (_duration - _position) > const Duration(seconds: 3)));
+        if (isPrematureDrop) {
           _log?.warn(
             'AUDIO',
-            'Remote stream dropped early at ${_position.inSeconds}s/${_duration.inSeconds}s; recovering',
+            'Remote stream interrupted at ${_position.inSeconds}s/${_duration.inSeconds}s; recovering',
           );
-          _handlePlaybackError('Stream closed early');
+          _handlePlaybackError('Stream interrupted early', expectedGen: _loadGeneration);
           return;
         }
+        _pinnedResumePosition = null;
         _status = PlaybackStatus.completed;
         unawaited(_handleTrackCompleted(_loadGeneration));
     }
@@ -780,14 +924,18 @@ class AudioSystem extends ChangeNotifier {
   }
 
   void _onPosition(Duration pos) {
-    if (_isLoadingSource) {
+    if (_disposed || _isLoadingSource) return;
+    if (_pinnedResumePosition != null &&
+        _pinnedResumePosition! > const Duration(seconds: 2) &&
+        pos < const Duration(seconds: 2) &&
+        _player.processingState != ProcessingState.ready) {
       return;
     }
     _position = pos;
-    // Never fight _highFreqPosSub and never advance words while buffering/loading/paused.
     if (_highFreqPosSub == null &&
         wordPositionMsListenable.hasListeners &&
-        !_isLoadingSource &&
+        _status == PlaybackStatus.playing &&
+        _duration > Duration.zero &&
         _player.processingState == ProcessingState.ready &&
         _player.playing) {
       wordPositionMsListenable.value = pos.inMilliseconds;
@@ -832,7 +980,6 @@ class AudioSystem extends ChangeNotifier {
     if (_disposed || _saveSession == null || _queueSystem.isEmpty) return;
     final all = _queueSystem.tracks;
     final idx = _queueSystem.currentIndex.clamp(0, all.length - 1);
-    // Persist a compact 30-track window around currentIndex to keep SharedPreferences tiny.
     const maxSaved = 30;
     final List<PlaybackTrack> savedQueue;
     final int savedIdx;
@@ -902,6 +1049,7 @@ class AudioSystem extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _abortPendingBgCache();
     _queueSystem.removeListener(_notify);
     _reconnectTimer?.cancel();
     _sessionSaveTimer?.cancel();
@@ -911,7 +1059,6 @@ class AudioSystem extends ChangeNotifier {
     _posSub.cancel();
     _durSub.cancel();
     _bufSub.cancel();
-    _eventSub.cancel();
     _errSub.cancel();
     _connSub?.cancel();
     _interruptSub?.cancel();

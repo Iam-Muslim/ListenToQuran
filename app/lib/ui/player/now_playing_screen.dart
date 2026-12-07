@@ -393,13 +393,24 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                   child: SizedBox(
                                     width: 56,
                                     height: 56,
-                                    child: Icon(
-                                      audio.isPlaying
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                      color: const Color(0x8CF5F2EA),
-                                      size: 26,
-                                    ),
+                                    child: audio.isBuffering
+                                        ? const Center(
+                                            child: SizedBox(
+                                              width: 22,
+                                              height: 22,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.2,
+                                                color: Color(0xCCF5F2EA),
+                                              ),
+                                            ),
+                                          )
+                                        : Icon(
+                                            audio.isPlaying
+                                                ? Icons.pause_rounded
+                                                : Icons.play_arrow_rounded,
+                                            color: const Color(0x8CF5F2EA),
+                                            size: 26,
+                                          ),
                                   ),
                                 ),
                               ),
@@ -524,11 +535,13 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                               ValueListenableBuilder<Duration>(
                                 valueListenable: audio.positionListenable,
                                 builder: (_, pos, __) {
-                                  final maxMs = audio.duration.inMilliseconds > 0
+                                  final hasDuration = audio.duration.inMilliseconds > 0;
+                                  final maxMs = hasDuration
                                       ? audio.duration.inMilliseconds.toDouble()
                                       : 1.0;
-                                  final displayedMs =
-                                      (_dragValueMs ?? pos.inMilliseconds.toDouble())
+                                  final displayedMs = !hasDuration
+                                      ? 0.0
+                                      : (_dragValueMs ?? pos.inMilliseconds.toDouble())
                                           .clamp(0.0, maxMs);
                                   final displayedPos =
                                       Duration(milliseconds: displayedMs.round());
@@ -625,19 +638,30 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                       child: SizedBox(
                                         width: 68,
                                         height: 62,
-                                        child: AnimatedSwitcher(
-                                          duration: const Duration(milliseconds: 150),
-                                          transitionBuilder: (child, anim) =>
-                                              ScaleTransition(scale: anim, child: child),
-                                          child: Icon(
-                                            audio.isPlaying
-                                                ? Icons.pause_rounded
-                                                : Icons.play_arrow_rounded,
-                                            key: ValueKey(audio.isPlaying),
-                                            color: const Color(0xFF0E1412),
-                                            size: 38,
-                                          ),
-                                        ),
+                                        child: audio.isBuffering
+                                            ? const Center(
+                                                child: SizedBox(
+                                                  width: 26,
+                                                  height: 26,
+                                                  child: CircularProgressIndicator(
+                                                    strokeWidth: 2.6,
+                                                    color: Color(0xFF0E1412),
+                                                  ),
+                                                ),
+                                              )
+                                            : AnimatedSwitcher(
+                                                duration: const Duration(milliseconds: 150),
+                                                transitionBuilder: (child, anim) =>
+                                                    ScaleTransition(scale: anim, child: child),
+                                                child: Icon(
+                                                  audio.isPlaying
+                                                      ? Icons.pause_rounded
+                                                      : Icons.play_arrow_rounded,
+                                                  key: ValueKey(audio.isPlaying),
+                                                  color: const Color(0xFF0E1412),
+                                                  size: 38,
+                                                ),
+                                              ),
                                       ),
                                     ),
                                   ),

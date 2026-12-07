@@ -1,10 +1,14 @@
-import { API_CORS, API_ORIGIN, SOURCE_DATASET, buildSurahPayload, corsPreflight, findReciter, loadLiveCatalog } from "../../_catalog.js";
+import { API_CORS, API_ORIGIN, SOURCE_DATASET, buildSurahPayload, corsPreflight, findReciter, loadLiveCatalog , withEdgeCache } from "../../_catalog.js";
 
 export function onRequestOptions() {
   return corsPreflight();
 }
 
 export async function onRequestGet(context) {
+  return withEdgeCache(context, 600, () => _handleGet(context), []);
+}
+
+async function _handleGet(context) {
   const num = Number(context.params.number);
   if (!Number.isInteger(num) || num < 1 || num > 114) {
     return new Response(JSON.stringify({ error: "Surah number must be an integer between 1 and 114" }), { status: 400, headers: API_CORS });

@@ -1,10 +1,14 @@
-import { API_CORS, API_ORIGIN, SOURCE_DATASET, buildSurahPayload, corsPreflight, findReciter, formatReciterSummary, loadLiveCatalog } from "../_catalog.js";
+import { API_CORS, API_ORIGIN, SOURCE_DATASET, buildSurahPayload, corsPreflight, findReciter, formatReciterSummary, loadLiveCatalog , withEdgeCache } from "../_catalog.js";
 
 export function onRequestOptions() {
   return corsPreflight();
 }
 
 export async function onRequestGet(context) {
+  return withEdgeCache(context, 600, () => _handleGet(context), ["lang"]);
+}
+
+async function _handleGet(context) {
   const url = new URL(context.request.url);
   const lang = url.searchParams.get("lang") === "ar" ? "ar" : "en";
   const { catalog, source } = await loadLiveCatalog(context);

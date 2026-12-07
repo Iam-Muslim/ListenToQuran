@@ -1,4 +1,4 @@
-import { API_CORS, corsPreflight } from "../_catalog.js";
+import { API_CORS, corsPreflight , withEdgeCache } from "../_catalog.js";
 
 const TEXT_CACHE_HEADERS = {
   ...API_CORS,
@@ -10,6 +10,10 @@ export function onRequestOptions() {
 }
 
 export async function onRequestGet(context) {
+  return withEdgeCache(context, 604800, () => _handleGet(context), []);
+}
+
+async function _handleGet(context) {
   const num = Number(context.params.surah);
   if (!Number.isInteger(num) || num < 1 || num > 114) {
     return new Response(
