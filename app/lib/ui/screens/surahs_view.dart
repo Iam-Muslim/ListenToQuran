@@ -83,7 +83,7 @@ class _SurahsViewState extends State<SurahsView> {
     final track = PlaybackTrack.fromReciterAndSurah(widget.reciter, first);
     if (services.downloads.isDownloaded(track.saveKey)) return;
     final url = track.resolveAudioUrl(
-      lossless: services.storage.losslessAudio,
+      useFallback: false,
       iosNativeOnly: false,
     );
     unawaited(services.redirectResolver.resolve(url).catchError((_) => url));

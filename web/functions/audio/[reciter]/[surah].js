@@ -1,4 +1,4 @@
-import { findReciter, hasStreamForSurah, loadLiveCatalog } from "../../api/v1/_catalog.js";
+import { findReciter, loadLiveCatalog, resolveBestAudioTarget } from "../../api/v1/_catalog.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -18,35 +18,59 @@ export async function onRequestGet(context) {
   return handleAudioRedirect(context, false);
 }
 
-async function resolveDirectCdnUrl(targetUrl) {
+function isTerminalSignedCdn(urlStr) {
   try {
-    const res = await fetch(targetUrl, {
-      method: "HEAD",
-      redirect: "manual",
-      headers: { "User-Agent": "Listen2Quran-Edge/1.0" },
-    });
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get("Location");
-      if (loc) return new URL(loc, targetUrl).toString();
+    const u = new URL(urlStr);
+    const host = u.hostname.toLowerCase();
+    if (host.includes("cdn.hf.co") || host.includes("cas-bridge")) return true;
+    return u.searchParams.has("Expires") || u.searchParams.has("Signature") || u.searchParams.has("X-Amz-Signature");
+  } catch (_) {
+    return false;
+  }
+}
+
+async function resolveDirectCdnUrl(targetUrl, maxHops = 3) {
+  let current = targetUrl;
+  try {
+    for (let hop = 0; hop < maxHops; hop++) {
+      if (isTerminalSignedCdn(current)) break;
+      const res = await fetch(current, {
+        method: "HEAD",
+        redirect: "manual",
+        headers: { "User-Agent": "Listen2Quran-Edge/1.1" },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("Location");
+        if (!loc) break;
+        current = new URL(loc, current).toString();
+      } else {
+        break;
+      }
     }
   } catch (_) {}
-  return targetUrl;
+  return current;
+}
+
+function withAttachmentParam(url) {
+  if (!url) return url;
+  if (url.includes("huggingface.co") && !url.includes("download=true")) {
+    return url + (url.includes("?") ? "&download=true" : "?download=true");
+  }
+  return url;
 }
 
 async function handleAudioRedirect(context, isHead) {
   const rawSurah = String(context.params.surah || "").trim();
-  const match = rawSurah.match(/^(\d{1,3})(?:\.(flac|m4a|mp3|opus))?$/i);
+  const match = rawSurah.match(/^(\d{1,3})(?:\.(m4a|flac|mp3|opus))?$/i);
   if (!match) {
-    return new Response("Invalid surah (expected 1-114, optionally .flac, .m4a, .opus, or .mp3)", { status: 400, headers: CORS });
+    return new Response("Invalid surah (expected 1-114)", { status: 400, headers: CORS });
   }
   const num = Number(match[1]);
-  const ext = (match[2] || "").toLowerCase();
   if (num < 1 || num > 114) {
     return new Response("Surah must be between 1 and 114", { status: 400, headers: CORS });
   }
 
   const reqUrl = new URL(context.request.url);
-  const quality = reqUrl.searchParams.get("quality") || "";
   const download = reqUrl.searchParams.get("download") || "";
 
   // Edge-cache the resolved 302 Location for 5 minutes (safely below HF's ~60-min signed TTL)
@@ -54,7 +78,6 @@ async function handleAudioRedirect(context, isHead) {
   let cacheKey = null;
   if (cache) {
     const clean = new URL(reqUrl.origin + reqUrl.pathname);
-    if (quality) clean.searchParams.set("quality", quality);
     if (download) clean.searchParams.set("download", download);
     cacheKey = new Request(clean.toString(), { method: "GET" });
     try {
@@ -76,26 +99,19 @@ async function handleAudioRedirect(context, isHead) {
     return new Response("Surah not available for this reciter yet", { status: 404, headers: CORS });
   }
 
-  const pad = String(num).padStart(3, "0");
-  const forceMaster = ext === "flac" || quality === "master" || download === "1";
-
-  let targetUrl;
-  if (!forceMaster && hasStreamForSurah(rec, num)) {
-    targetUrl = `${rec.stream_base_url.replace(/\/$/, "")}/${pad}.${rec.stream_format || "m4a"}`;
-  } else {
-    targetUrl = `${(rec.master_base_url || rec.base_url || "").replace(/\/$/, "")}/${pad}.${rec.master_format || "flac"}`;
-  }
-
-  const finalLocation = download === "1"
-    ? targetUrl
-    : await resolveDirectCdnUrl(targetUrl);
+  // Always resolve M4A first -> flac_refined fallback -> raw flac fallback (both streaming & downloading)
+  const resolved = resolveBestAudioTarget(rec, num);
+  const targetUrl = download === "1"
+    ? withAttachmentParam(resolved.url)
+    : await resolveDirectCdnUrl(resolved.url);
 
   const response = new Response(null, {
     status: 302,
     headers: {
       ...CORS,
-      Location: finalLocation,
+      Location: targetUrl,
       "Cache-Control": "public, max-age=300, s-maxage=300",
+      "X-Audio-Tier": resolved.tier,
       "X-Edge-Cache": "MISS",
     },
   });

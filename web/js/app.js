@@ -47,8 +47,6 @@ function normalizeAr(str) {
     .replace(/ى/g, "ي");
 }
 
-const AUTOPLAY_CACHE_NAME = "listen2quran-autoplay-v1";
-
 class QuranAudioEngine {
   constructor() {
     this.audio = new Audio();
@@ -58,44 +56,11 @@ class QuranAudioEngine {
     this.abMode = "restored";
     this.abUrls = { restored: "", original: "" };
     this.abActive = false;
-    this.activeBlobUrl = null;
   }
 
-  async resolveCachedUrl(url) {
-    try {
-      if (typeof caches === "undefined") return null;
-      const cache = await caches.open(AUTOPLAY_CACHE_NAME);
-      const hit = await cache.match(url);
-      if (!hit) return null;
-      const blob = await hit.blob();
-      if (this.activeBlobUrl) {
-        try { URL.revokeObjectURL(this.activeBlobUrl); } catch (_) {}
-      }
-      this.activeBlobUrl = URL.createObjectURL(blob);
-      return this.activeBlobUrl;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  async warmCache(url) {
-    try {
-      if (typeof caches === "undefined" || !url) return;
-      const cache = await caches.open(AUTOPLAY_CACHE_NAME);
-      if (await cache.match(url)) return;
-      const keys = await cache.keys();
-      await Promise.all(keys.map((k) => cache.delete(k)));
-      const res = await fetch(url, { mode: "cors" });
-      if (res.ok) await cache.put(url, res);
-    } catch (_) {}
-  }
-
-  async playTrack(url, startAt = 0, opts = {}) {
+  async playTrack(url, startAt = 0) {
     this.stopAB();
-    const cachedBlob = opts.useCache ? await this.resolveCachedUrl(url) : null;
-    const targetSrc = cachedBlob || url;
-
-    if (this.audio.src !== targetSrc) this.audio.src = targetSrc;
+    if (this.audio.src !== url) this.audio.src = url;
     if (startAt > 0) {
       const seekOnce = () => {
         if (this.audio.duration && startAt < this.audio.duration - 2) this.audio.currentTime = startAt;
@@ -104,16 +69,7 @@ class QuranAudioEngine {
       if (this.audio.readyState >= 1) seekOnce();
       else this.audio.addEventListener("loadedmetadata", seekOnce);
     }
-    const result = await this.audio.play();
-    if (opts.cacheAfterPlay && !cachedBlob) {
-      const targetUrl = url;
-      const scheduleWarm = () => {
-        if (this.audio.src === targetUrl) this.warmCache(targetUrl);
-      };
-      if (this.audio.readyState >= 4) scheduleWarm();
-      else this.audio.addEventListener("canplaythrough", scheduleWarm, { once: true });
-    }
-    return result;
+    return this.audio.play();
   }
 
   togglePlay() {
@@ -371,10 +327,6 @@ function getAvailableSurahs(rec) {
 function getReciterById(id) {
   return (state.catalog?.reciters || []).find((r) => r.id === id || r.slug === id) || null;
 }
-function getMasterUrl(rec, num) {
-  const base = (rec.master_base_url || rec.base_url || rec.server || "").replace(/\/$/, "");
-  return `${base}/${padSurah(num)}.${rec.master_format || "flac"}`;
-}
 function hasStreamForSurah(rec, num) {
   if (!rec || !rec.stream_base_url) return false;
   if (Array.isArray(rec.stream_available_surahs)) {
@@ -382,13 +334,29 @@ function hasStreamForSurah(rec, num) {
   }
   return true;
 }
+function hasRefinedForSurah(rec, num) {
+  if (!rec || !rec.refined_base_url) return false;
+  if (Array.isArray(rec.refined_available_surahs)) {
+    return rec.refined_available_surahs.includes(num);
+  }
+  return false;
+}
+function getFallbackAudioUrl(rec, num, forDownload = false) {
+  const pad = padSurah(num);
+  const slug = rec.slug || rec.id;
+  if (hasRefinedForSurah(rec, num)) {
+    const url = `${rec.refined_base_url.replace(/\/$/, "")}/${pad}.flac`;
+    return forDownload ? withAttachmentParam(url) : url;
+  }
+  const serverBase = (rec.server || `/audio/${slug}/`).replace(/\/$/, "");
+  return forDownload ? `${serverBase}/${pad}?download=1` : `${serverBase}/${pad}`;
+}
 function getStreamUrl(rec, num) {
-  // Stream fast-start AAC .m4a whenever available for this specific surah (100% Safari/iOS/Chrome native);
-  // otherwise fall back to 48 kHz lossless FLAC for this surah with zero 404s.
+  // Unified 3-tier playback & download: fast-start M4A -> flac_refined -> raw FLAC (via edge /audio/ fallback)
   if (hasStreamForSurah(rec, num) && (rec.stream_format || "m4a").toLowerCase() === "m4a") {
     return `${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.m4a`;
   }
-  return getMasterUrl(rec, num);
+  return getFallbackAudioUrl(rec, num, false);
 }
 function withAttachmentParam(url) {
   if (!url) return "";
@@ -397,34 +365,25 @@ function withAttachmentParam(url) {
   }
   return url;
 }
-function getDownloadUrl(rec, num) { return withAttachmentParam(getMasterUrl(rec, num)); }
-function getOpusDownloadUrl(rec, num) {
-  if (!hasStreamForSurah(rec, num)) return "";
-  return withAttachmentParam(`${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.${rec.stream_format || "m4a"}`);
-}
-function closeDownloadModal() {
-  $("dlModal")?.classList.remove("is-open");
-}
-function openDownloadChoice(rec, num) {
-  if (!rec || !num) return;
-  const flacUrl = getDownloadUrl(rec, num);
-  const opusUrl = getOpusDownloadUrl(rec, num);
-  if (!opusUrl || !$("dlModal")) {
-    location.href = flacUrl;
-    return;
+function getDownloadUrl(rec, num) {
+  if (hasStreamForSurah(rec, num)) {
+    return withAttachmentParam(`${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.${rec.stream_format || "m4a"}`);
   }
-  const isAr = state.lang === "ar";
-  const s = SURAHS[num - 1];
-  $("dlModalTitle").textContent = isAr ? "اختر جودة التحميل" : "Choose Download Quality";
-  $("dlModalSub").textContent = s ? `${num}. ${isAr ? s[1] : s[2]} — ${isAr ? rec.name_ar : rec.name_en}` : "";
-  $("dlOptFlacTitle").textContent = isAr ? "الجودة الأصلية (FLAC)" : "Original Quality (FLAC)";
-  $("dlOptFlacDesc").textContent = isAr ? "أعلى نقاء بدون ضغط · حجم أكبر" : "Highest quality · 48 kHz lossless, larger file";
-  const fmtLabel = (rec.stream_format || "m4a").toUpperCase();
-  $("dlOptOpusTitle").textContent = isAr ? `حجم أصغر (${fmtLabel})` : `Smaller Size (${fmtLabel})`;
-  $("dlOptOpusDesc").textContent = isAr ? "أصغر بحوالي 60% · صوت فائق النقاء" : "About 60% smaller · studio-clean audio";
-  $("dlOptFlac").href = flacUrl;
-  $("dlOptOpus").href = opusUrl;
-  $("dlModal").classList.add("is-open");
+  return getFallbackAudioUrl(rec, num, true);
+}
+function getReciterDownloadAllUrl(rec) {
+  if (!rec) return "#";
+  const tree = (rec.hf_tree_url || "").replace(/\/$/, "");
+  if (tree) {
+    if (tree.endsWith("/m4a")) return tree;
+    return rec.stream_base_url ? `${tree}/m4a` : tree;
+  }
+  return rec.stream_base_url || "#";
+}
+function downloadSurahDirect(rec, num) {
+  if (!rec || !num) return;
+  const url = getDownloadUrl(rec, num);
+  if (url) location.href = url;
 }
 function getOriginalUrl(rec, num) {
   if (!rec.original_base_url) return "";
@@ -577,7 +536,7 @@ function renderReciterHeader() {
   $("recCrest").textContent = words[words.length - 1] || rec.name_ar;
   $("recName").textContent = isAr ? rec.name_ar : rec.name_en;
   $("recSubtitle").textContent = `${(isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country)) || ""} · ${isAr ? (rec.rewayah_ar || rec.rewayah || "حفص عن عاصم") : (rec.rewayah || "Hafs")} · ${avail.length} ${t("surahsCount")} · 48 kHz`;
-  if ($("recDlAllBtn")) $("recDlAllBtn").href = rec.hf_tree_url || rec.master_base_url || "#";
+  if ($("recDlAllBtn")) $("recDlAllBtn").href = getReciterDownloadAllUrl(rec);
 }
 
 function renderSurahs() {
@@ -635,9 +594,7 @@ function renderSurahs() {
       renderSurahs();
     });
     row.querySelector(".dl-btn").addEventListener("click", (e) => {
-      e.preventDefault();
       e.stopPropagation();
-      openDownloadChoice(rec, num);
     });
     row.addEventListener("click", () => playSurah(rec, num));
     row.addEventListener("keydown", (e) => {
@@ -707,15 +664,15 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   renderPlayerUI();
   renderSurahs();
   const streamUrl = getStreamUrl(rec, num);
-  const masterUrl = getMasterUrl(rec, num);
+  const fallbackUrl = getFallbackAudioUrl(rec, num, false);
   try {
-    await player.playTrack(streamUrl, startAt, opts);
+    await player.playTrack(streamUrl, startAt);
     renderPlayerUI();
     renderSurahs();
   } catch (_) {
-    if (streamUrl !== masterUrl) {
+    if (streamUrl !== fallbackUrl) {
       try {
-        await player.playTrack(masterUrl, startAt, opts);
+        await player.playTrack(fallbackUrl, startAt);
         renderPlayerUI();
         renderSurahs();
         return;
@@ -899,13 +856,13 @@ const { reciters, suwar } = await fetch(\`\${API}/api/v1/catalog\`).then((r) => 
 const reciter = reciters[0];
 const surah = reciter.available_surahs[0];
 
-// 2. Stream fast-start M4A per surah (falls back to FLAC only if that surah has no M4A yet)
+// 2. Stream fast-start M4A per surah (auto-falls back via /audio/ if a surah has no M4A yet)
 const hasM4a = Boolean(reciter.stream_base_url) &&
   (!Array.isArray(reciter.stream_available_surahs) || reciter.stream_available_surahs.includes(surah));
 const pad = String(surah).padStart(3, '0');
 const url = hasM4a
   ? \`\${reciter.stream_base_url}/\${pad}.\${reciter.stream_format || 'm4a'}\`
-  : \`\${reciter.master_base_url}/\${pad}.\${reciter.master_format || 'flac'}\`;
+  : \`\${reciter.server}\${pad}\`;
 const audio = new Audio(url);
 audio.play();`,
     dart: `// Instant 0 ms browsing & 1-request seeking in Flutter (just_audio)
@@ -915,16 +872,16 @@ const apiBase = '${base}';
 final data = jsonDecode((await http.get(Uri.parse('$apiBase/api/v1/catalog'))).body);
 final reciters = data['reciters'] as List;
 
-// 2. Stream fast-start M4A per surah (falls back to 48 kHz FLAC only if unavailable or lossless=true):
-Future<void> playSurah(Map reciter, int surah, {bool lossless = false}) async {
+// 2. Stream fast-start M4A per surah (auto-falls back via /audio/ if unavailable):
+Future<void> playSurah(Map reciter, int surah) async {
   final pad = surah.toString().padLeft(3, '0');
   final streamBase = (reciter['stream_base_url'] ?? '').toString();
   final streamAvail = reciter['stream_available_surahs'] as List?;
-  final hasM4a = !lossless && streamBase.isNotEmpty &&
+  final hasM4a = streamBase.isNotEmpty &&
       (streamAvail == null || streamAvail.contains(surah));
   final url = hasM4a
       ? '$streamBase/$pad.\${reciter['stream_format'] ?? 'm4a'}'
-      : '\${reciter['master_base_url']}/$pad.\${reciter['master_format'] ?? 'flac'}';
+      : '\${reciter['server']}$pad';
   await audioPlayer.setUrl(url);
   await audioPlayer.play();
 }`,
@@ -936,14 +893,16 @@ API = "${base}"
 catalog = requests.get(f"{API}/api/v1/catalog").json()
 reciter = catalog["reciters"][0]
 
-# 2. Stream/download fast-start FDK-AAC M4A by default (per-surah fallback to 48 kHz FLAC)
-def download_surah(rec: dict, surah: int, out_file: str, lossless: bool = False):
+# 2. Stream/download fast-start FDK-AAC M4A by default (automatic edge fallback if missing)
+def download_surah(rec: dict, surah: int, out_file: str):
     stream_avail = rec.get("stream_available_surahs")
     has_m4a = bool(rec.get("stream_base_url")) and (stream_avail is None or surah in stream_avail)
-    use_stream = (not lossless) and has_m4a
-    base_url = rec["stream_base_url"] if use_stream else rec["master_base_url"]
-    ext = (rec.get("stream_format") or "m4a") if use_stream else (rec.get("master_format") or "flac")
-    r = requests.get(f"{base_url}/{surah:03d}.{ext}", stream=True)
+    url = (
+        f"{rec['stream_base_url']}/{surah:03d}.{rec.get('stream_format') or 'm4a'}"
+        if has_m4a
+        else f"{rec['server']}{surah:03d}?download=1"
+    )
+    r = requests.get(url, stream=True)
     r.raise_for_status()
     with open(out_file, "wb") as f:
         for chunk in r.iter_content(chunk_size=65536):
@@ -954,7 +913,7 @@ curl -s "${base}/api/v1/catalog"
 # 2. Check catalog version before refreshing local cache
 curl -s "${base}/api/v1/health"
 
-# 3. Stream fast-start M4A (auto-falls back to FLAC per surah) via edge-cached HTTP 302
+# 3. Stream/download fast-start M4A via edge-cached HTTP 302
 curl -L -o surah.m4a "${base}/audio/{reciter_slug}/{surah}"`,
   };
   $("apiCode").textContent = snippets[lang] || snippets.js;
@@ -992,7 +951,7 @@ AUTH, CORS & STREAMING:
 
 ALL ENDPOINTS (100% Cloudflare Edge-Cached):
 0) GET ${base}/api/v1/catalog  [RECOMMENDED FOR APPS — 1 CALL BOOTSTRAP]
-   Returns all reciters (with slug, name_en, name_ar, country_en, country_ar, available_surahs, stream_available_surahs, stream_base_url, master_base_url, stream_format, master_format, has_timing, timing_base_url), url_templates, and all 114 suwar in a single ~15 KB gzipped payload. Always stream M4A when surah is in stream_available_surahs, falling back to master_base_url (.flac) only for surahs not yet in stream_available_surahs. Cache locally and poll /api/v1/health to detect catalog version changes.
+   Returns all reciters (with slug, name_en, name_ar, country_en, country_ar, available_surahs, stream_available_surahs, stream_base_url, stream_format, has_timing, timing_base_url), url_templates, and all 114 suwar in a single ~15 KB gzipped payload. Always stream and download M4A when surah is in stream_available_surahs, falling back to /audio/{slug}/{pad} for surahs not yet in stream_available_surahs. Cache locally and poll /api/v1/health to detect catalog version changes.
 
 1) GET ${base}/api/v1/reciters
    Query params (optional): ?lang=en|ar, ?recommended=true, ?rewayah=hafs
@@ -1019,20 +978,20 @@ ALL ENDPOINTS (100% Cloudflare Edge-Cached):
 
 2) GET ${base}/api/v1/reciters/{reciter_slug}?lang=en|ar
    Returns full reciter metadata + audio_files array:
-   { "surah_number": 76, "name_ar": "الإنسان", "name_en": "Al-Insan", "ayahs": 31, "audio_url": "${base}/audio/{reciter_slug}/076", "download_url": "${base}/audio/{reciter_slug}/076.flac" }
+   { "surah_number": 76, "name_ar": "الإنسان", "name_en": "Al-Insan", "ayahs": 31, "audio_url": "${base}/audio/{reciter_slug}/076", "download_url": "${base}/audio/{reciter_slug}/076?download=1" }
 
 3) GET ${base}/api/v1/suwar
    Returns all 114 surahs: { "total": 114, "suwar": [{ "number": 1, "name_ar": "الفاتحة", "name_en": "Al-Fatihah", "ayahs": 7 }] }
 
 4) GET ${base}/api/v1/surah/{reciter_slug}/{surah} (surah: integer 1..114)
-   Returns { "audio_url", "download_url", "stream_url", "master_url", "sample_rate_hz": 48000, "channels": 1 }
+   Returns { "audio_url", "download_url", "stream_url", "stream_format": "m4a", "sample_rate_hz": 48000, "channels": 1 }
 
 5) GET / HEAD ${base}/audio/{reciter_slug}/{surah}
-   Direct HTTP 302 redirect to the audio file (accepts 76, 076, or 076.flac for lossless 48 kHz master).
+   Direct HTTP 302 redirect to the fast-start M4A audio file (accepts 76 or 076; add ?download=1 for file download).
    - Web HTML5: new Audio("${base}/audio/yasser-al-dosari/076")
    - Flutter just_audio: await player.setUrl("${base}/audio/yasser-al-dosari/076")
    - iOS AVPlayer / Android ExoPlayer: pass URL directly (follows 302 automatically)
-   - Python/cURL download: curl -L -o 076.flac "${base}/audio/yasser-al-dosari/076.flac"
+   - Python/cURL download: curl -L -o 076.m4a "${base}/audio/yasser-al-dosari/076?download=1"
 
 6) GET ${base}/api/v1/health
    Returns { "status": "ok", "version": "${state.catalog.version || "1.5"}", "updated": "${state.catalog.updated || "..."}", "total_reciters": ${state.catalog.reciters.length}, "total_surahs": ${state.catalog.reciters.reduce((s, r) => s + getAvailableSurahs(r).length, 0)} }
@@ -1142,7 +1101,7 @@ IMPORTANT IMPLEMENTATION RULES:
         surah_number: n,
         name_en: SURAHS[n - 1][2],
         audio_url: `${base}/audio/${slug}/${padSurah(n)}`,
-        download_url: `${base}/audio/${slug}/${padSurah(n)}.flac`,
+        download_url: `${base}/audio/${slug}/${padSurah(n)}?download=1`,
       })),
     };
   } else {
@@ -1153,9 +1112,9 @@ IMPORTANT IMPLEMENTATION RULES:
       surah_number: sampleNum,
       surah: { number: sampleNum, name_ar: s[1], name_en: s[2], ayahs: s[3] },
       audio_url: `${base}/audio/${slug}/${pad}`,
-      download_url: `${base}/audio/${slug}/${pad}.flac`,
+      download_url: `${base}/audio/${slug}/${pad}?download=1`,
       stream_url: `${base}/audio/${slug}/${pad}`,
-      master_url: `${base}/audio/${slug}/${pad}.flac`,
+      stream_format: "m4a",
       sample_rate_hz: 48000,
       channels: 1,
     };
@@ -1408,7 +1367,7 @@ function bindEvents() {
       return;
     }
     if (state.playingReciter && state.currentSurah && !player.audio.src) {
-      playSurah(state.playingReciter, state.currentSurah, 0, { useCache: true, cacheAfterPlay: true });
+      playSurah(state.playingReciter, state.currentSurah, 0);
       return;
     }
     player.togglePlay().then(renderPlayerUI).catch(() => showToast(t("audioError")));
@@ -1427,22 +1386,13 @@ function bindEvents() {
   $("playerDl")?.addEventListener("click", (e) => {
     if (!state.playingReciter || !state.currentSurah) return;
     e.preventDefault();
-    openDownloadChoice(state.playingReciter, state.currentSurah);
+    downloadSurahDirect(state.playingReciter, state.currentSurah);
   });
   $("abDlLink")?.addEventListener("click", (e) => {
     const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
     if (!rec || !state.compareSurah) return;
     e.preventDefault();
-    openDownloadChoice(rec, state.compareSurah);
-  });
-  $("dlModalClose")?.addEventListener("click", closeDownloadModal);
-  $("dlModal")?.addEventListener("click", (e) => {
-    if (e.target === $("dlModal")) closeDownloadModal();
-  });
-  $("dlOptFlac")?.addEventListener("click", closeDownloadModal);
-  $("dlOptOpus")?.addEventListener("click", closeDownloadModal);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeDownloadModal();
+    downloadSurahDirect(rec, state.compareSurah);
   });
   $("shareBtn").addEventListener("click", () => {
     if (!state.playingReciter || !state.currentSurah) return;

@@ -1,4 +1,4 @@
-import { API_CORS, API_ORIGIN, SOURCE_DATASET, buildSurahPayload, corsPreflight, findReciter, loadLiveCatalog , withEdgeCache } from "../../_catalog.js";
+import { API_CORS, SOURCE_DATASET, buildSurahPayload, corsPreflight, findReciter, loadLiveCatalog, resolveApiOrigin, withEdgeCache } from "../../_catalog.js";
 
 export function onRequestOptions() {
   return corsPreflight();
@@ -13,6 +13,7 @@ async function _handleGet(context) {
   if (!Number.isInteger(num) || num < 1 || num > 114) {
     return new Response(JSON.stringify({ error: "Surah number must be an integer between 1 and 114" }), { status: 400, headers: API_CORS });
   }
+  const origin = resolveApiOrigin(context);
   const { catalog, source } = await loadLiveCatalog(context);
   const rec = findReciter(catalog, context.params.reciter);
   if (!rec) {
@@ -23,7 +24,7 @@ async function _handleGet(context) {
     return new Response(JSON.stringify({ error: "Surah not available for this reciter yet" }), { status: 404, headers: API_CORS });
   }
   return new Response(
-    JSON.stringify({ ...buildSurahPayload(rec, num, API_ORIGIN), base_url: API_ORIGIN, source_dataset: SOURCE_DATASET }, null, 2),
+    JSON.stringify({ ...buildSurahPayload(rec, num, origin), base_url: origin, source_dataset: SOURCE_DATASET }, null, 2),
     { status: 200, headers: { ...API_CORS, "X-Catalog-Source": source } }
   );
 }

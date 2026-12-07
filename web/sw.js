@@ -1,7 +1,7 @@
-const SHELL_CACHE = "listen2quran-shell-v27";
+const SHELL_CACHE = "listen2quran-shell-v28";
 const SHELL_ASSETS = [
-  "/", "/index.html", "/css/style.css?v=29", "/js/app.js?v=29",
-  "/assets/logo.png?v=29", "/assets/favicon.png?v=29", "/assets/hero-banner.jpg?v=29", "/assets/feature-banner.jpg?v=29"
+  "/", "/index.html", "/css/style.css?v=30", "/js/app.js?v=30",
+  "/assets/logo.png?v=30", "/assets/favicon.png?v=30", "/assets/hero-banner.jpg?v=30", "/assets/feature-banner.jpg?v=30"
 ];
 
 self.addEventListener("install", (e) => {
@@ -14,7 +14,7 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
-        keys.filter((k) => k !== SHELL_CACHE && k !== "listen2quran-autoplay-v1").map((k) => caches.delete(k))
+        keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );

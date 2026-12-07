@@ -20,23 +20,23 @@
   <meta name="theme-color" content="#0f5c52" />
   <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs, with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
-  <link rel="icon" type="image/png" href="/assets/favicon.png?v=29" />
-  <link rel="apple-touch-icon" href="/assets/logo.png?v=29" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=30" />
+  <link rel="apple-touch-icon" href="/assets/logo.png?v=30" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://huggingface.co" crossorigin />
   <link rel="preconnect" href="https://us.aws.cdn.hf.co" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=29"); --feature-bg: url("/assets/feature-banner.jpg?v=29"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=29" />
+  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=30"); --feature-bg: url("/assets/feature-banner.jpg?v=30"); }</style>
+  <link rel="stylesheet" href="/css/style.css?v=30" />
 </head>
 <body>
 
   <header class="topbar">
     <div class="wrap topbar-inner">
       <button id="brandBtn" type="button" class="brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=29" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=30" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
         <span data-i18n="brand">Listen2Quran</span>
       </button>
       <nav class="nav" aria-label="Primary">
@@ -175,7 +175,7 @@
         <div class="api-header">
           <div class="api-header-copy">
             <h2 data-i18n="apiTitle">Developer API</h2>
-            <p data-i18n="apiDesc">Free, keyless Audio (Fast-Start M4A &amp; 48 kHz FLAC) and Letter/Word Timing Sync API — works dynamically for every reciter.</p>
+            <p data-i18n="apiDesc">Free, keyless Fast-Start M4A Audio and Letter/Word Timing Sync API — works dynamically for every reciter.</p>
           </div>
           <div class="api-pills">
             <span class="api-pill is-accent">Free</span>
@@ -244,7 +244,7 @@
               <span class="ep-method">GET</span>
               <div class="ep-main">
                 <code class="ep-path">/api/v1/surah/<em>{reciter_slug}</em>/<em>{surah}</em></code>
-                <div class="ep-desc">Resolve <code>audio_url</code>, <code>stream_url</code>, and lossless <code>download_url</code> for any surah (<code>1</code>–<code>114</code>).</div>
+                <div class="ep-desc">Resolve <code>audio_url</code>, <code>stream_url</code>, and <code>download_url</code> (fast-start <code>.m4a</code>) for any surah (<code>1</code>–<code>114</code>).</div>
               </div>
               <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/surah/{reciter_slug}/{surah}" data-i18n="copy">Copy</button>
             </div>
@@ -252,7 +252,7 @@
               <span class="ep-method is-audio">AUDIO</span>
               <div class="ep-main">
                 <code class="ep-path">/audio/<em>{reciter_slug}</em>/<em>{surah}</em></code>
-                <div class="ep-desc">Edge-cached HTTP 302 redirect straight to CDN (<code>GET</code> &amp; <code>HEAD</code>) with HTTP 206 byte-range seeking. Streams fast-start <code>.m4a</code> by default; add <code>.flac</code> for lossless master.</div>
+                <div class="ep-desc">Edge-cached HTTP 302 redirect straight to CDN (<code>GET</code> &amp; <code>HEAD</code>) with HTTP 206 byte-range seeking. Streams and downloads fast-start <code>.m4a</code> by default with automatic fallback if missing.</div>
               </div>
               <button type="button" class="btn btn-sm ep-copy" data-ep="/audio/{reciter_slug}/{surah}" data-i18n="copy">Copy</button>
             </div>
@@ -358,7 +358,7 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <div class="footer-brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=29" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=30" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
         <span>Listen2Quran</span>
       </div>
       <div class="footer-links">
@@ -401,28 +401,6 @@
     </div>
   </div>
 
-  <div id="dlModal" class="dl-modal" role="dialog" aria-modal="true" aria-labelledby="dlModalTitle">
-    <div class="dl-dialog">
-      <div class="dl-head">
-        <div>
-          <h3 id="dlModalTitle">Choose Download Quality</h3>
-          <div id="dlModalSub" class="dl-sub"></div>
-        </div>
-        <button id="dlModalClose" type="button" class="dl-close" aria-label="Close">&times;</button>
-      </div>
-      <div class="dl-opts">
-        <a id="dlOptFlac" class="dl-opt" download>
-          <span id="dlOptFlacTitle" class="dl-opt-title">Original Quality (FLAC)</span>
-          <span id="dlOptFlacDesc" class="dl-opt-desc">Highest quality · 48 kHz lossless, larger file</span>
-        </a>
-        <a id="dlOptOpus" class="dl-opt" download>
-          <span id="dlOptOpusTitle" class="dl-opt-title">Smaller Size (M4A)</span>
-          <span id="dlOptOpusDesc" class="dl-opt-desc">About 60% smaller · studio-clean audio</span>
-        </a>
-      </div>
-    </div>
-  </div>
-
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <noscript>
@@ -432,6 +410,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a> · Timing &amp; Sync API (letter, word &amp; ayah timestamps): <a href="https://listen2quraan.pages.dev/api/v1/timing/yasser-al-dosari/1?level=letter">/api/v1/timing/{reciter}/{surah}</a> · Quran Text API: <a href="https://listen2quraan.pages.dev/api/v1/text/1">/api/v1/text/{surah}</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=29"></script>
+  <script defer src="/js/app.js?v=30"></script>
 </body>
 </html>

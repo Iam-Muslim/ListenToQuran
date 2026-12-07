@@ -1,4 +1,4 @@
-import { API_CORS, API_ORIGIN, SOURCE_DATASET, corsPreflight, loadLiveCatalog, withEdgeCache } from "./_catalog.js";
+import { API_CORS, SOURCE_DATASET, corsPreflight, loadLiveCatalog, resolveApiOrigin, withEdgeCache } from "./_catalog.js";
 
 export function onRequestOptions() {
   return corsPreflight();
@@ -6,14 +6,15 @@ export function onRequestOptions() {
 
 export async function onRequestGet(context) {
   return withEdgeCache(context, 300, async () => {
+    const origin = resolveApiOrigin(context);
     const { catalog, source } = await loadLiveCatalog(context);
     const reciters = catalog.reciters || [];
     const total_surahs = reciters.reduce((sum, r) => sum + (Array.isArray(r.available_surahs) ? r.available_surahs.length : 114), 0);
     return new Response(
       JSON.stringify({
         status: "ok",
-        base_url: API_ORIGIN,
-        version: catalog.version || "1.5",
+        base_url: origin,
+        version: catalog.version || "1.7",
         updated: catalog.updated || "",
         catalog_source: source,
         total_reciters: reciters.length,

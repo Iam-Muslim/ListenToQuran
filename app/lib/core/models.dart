@@ -62,6 +62,7 @@ class Reciter {
   final String country;
   final String server;
   final String masterBaseUrl;
+  final String refinedBaseUrl;
   final String streamBaseUrl;
   final String streamFormat;
   final String masterFormat;
@@ -70,6 +71,7 @@ class Reciter {
   final bool recommended;
   final List<int> availableSurahs;
   final List<int>? streamAvailableSurahs;
+  final List<int>? refinedAvailableSurahs;
 
   const Reciter({
     required this.id,
@@ -79,14 +81,16 @@ class Reciter {
     required this.country,
     this.server = '',
     this.masterBaseUrl = '',
+    this.refinedBaseUrl = '',
     this.streamBaseUrl = '',
-    this.streamFormat = '',
+    this.streamFormat = 'm4a',
     this.masterFormat = 'flac',
     this.timingBaseUrl = '',
     required this.surahTotal,
     required this.recommended,
     required this.availableSurahs,
     this.streamAvailableSurahs,
+    this.refinedAvailableSurahs,
   });
 
   bool hasSurah(int surahNumber) =>
@@ -96,6 +100,12 @@ class Reciter {
     if (streamBaseUrl.trim().isEmpty) return false;
     final list = streamAvailableSurahs;
     return list == null ? true : list.contains(surahNumber);
+  }
+
+  bool hasRefinedForSurah(int surahNumber) {
+    if (refinedBaseUrl.trim().isEmpty) return false;
+    final list = refinedAvailableSurahs;
+    return list != null && list.contains(surahNumber);
   }
 
   String displayName(AppLang lang) {
@@ -133,9 +143,10 @@ class Reciter {
       masterBaseUrl: (json['master_base_url'] ?? json['base_url'] ?? '')
           .toString()
           .trim(),
+      refinedBaseUrl: (json['refined_base_url'] ?? '').toString().trim(),
       streamBaseUrl: (json['stream_base_url'] ?? '').toString().trim(),
       streamFormat:
-          (json['stream_format'] ?? '').toString().replaceAll('.', '').trim(),
+          (json['stream_format'] ?? 'm4a').toString().replaceAll('.', '').trim(),
       masterFormat:
           (json['master_format'] ?? 'flac').toString().replaceAll('.', '').trim(),
       timingBaseUrl: (json['timing_base_url'] ?? '').toString().trim(),
@@ -144,6 +155,12 @@ class Reciter {
       availableSurahs: parsedSurahs,
       streamAvailableSurahs: json['stream_available_surahs'] is List
           ? (json['stream_available_surahs'] as List)
+              .map((e) => e is int ? e : int.tryParse('$e'))
+              .whereType<int>()
+              .toList(growable: false)
+          : null,
+      refinedAvailableSurahs: json['refined_available_surahs'] is List
+          ? (json['refined_available_surahs'] as List)
               .map((e) => e is int ? e : int.tryParse('$e'))
               .whereType<int>()
               .toList(growable: false)
@@ -221,9 +238,9 @@ class SurahAudio {
               json['audio_url'] ??
               '$baseUrl/audio/$reciterSlug/$pad')
           .toString(),
-      downloadUrl: (json['master_url'] ??
+      downloadUrl: (json['audio_url'] ??
               json['download_url'] ??
-              '$baseUrl/audio/$reciterSlug/$pad.flac')
+              '$baseUrl/audio/$reciterSlug/$pad')
           .toString(),
     );
   }
@@ -254,17 +271,18 @@ class PlaybackTrack {
 
   String get saveKey => '${reciterSlug}_$surahNumber';
 
-  /// Picks the lossless master URL (FLAC) or fast-start streaming URL (M4A).
-  /// On iOS AVPlayer, any non-native extension automatically falls back to `downloadUrl` (FLAC).
-  String resolveAudioUrl({required bool lossless, bool iosNativeOnly = false}) {
-    if (lossless) {
+  /// Unified M4A-first resolver for BOTH streaming and downloading.
+  /// Only uses `downloadUrl` (refined FLAC / FLAC / edge fallback) when `useFallback` is true
+  /// or when `streamUrl` is empty / unsupported natively on iOS.
+  String resolveAudioUrl({bool useFallback = false, bool iosNativeOnly = false}) {
+    if (useFallback) {
       return downloadUrl.trim().isNotEmpty ? downloadUrl : streamUrl;
     }
     final preferred = streamUrl.trim().isNotEmpty ? streamUrl : downloadUrl;
     if (iosNativeOnly) {
       final lower = preferred.toLowerCase();
       final isIosSafe =
-          lower.endsWith('.flac') || lower.endsWith('.m4a') || lower.endsWith('.mp3');
+          lower.endsWith('.m4a') || lower.endsWith('.flac') || lower.endsWith('.mp3') || lower.contains('/audio/');
       if (!isIosSafe && downloadUrl.trim().isNotEmpty) {
         return downloadUrl;
       }
@@ -328,32 +346,40 @@ class PlaybackTrack {
         ? reciter.masterFormat.trim()
         : 'flac';
     final rawMaster = reciter.masterBaseUrl.trim();
+    final rawRefined = reciter.refinedBaseUrl.trim();
     final rawStream = reciter.streamBaseUrl.trim();
-    final String streamUrl;
-    final String downloadUrl;
+    final rawServer = reciter.server.trim();
+    final serverBase = rawServer.isNotEmpty
+        ? (rawServer.endsWith('/') ? rawServer : '$rawServer/')
+        : '$baseUrl/audio/${reciter.slug}/';
 
-    if (rawMaster.isNotEmpty) {
+    // Tier 2 -> Tier 3 fallback URL (flac_refined -> raw flac -> edge /audio/ redirect)
+    final String fallbackUrl;
+    if (reciter.hasRefinedForSurah(surah.number)) {
+      final cleanRefined =
+          rawRefined.endsWith('/') ? rawRefined.substring(0, rawRefined.length - 1) : rawRefined;
+      fallbackUrl = '$cleanRefined/$pad.flac';
+    } else if (rawMaster.isNotEmpty) {
       final cleanMaster =
           rawMaster.endsWith('/') ? rawMaster.substring(0, rawMaster.length - 1) : rawMaster;
-      downloadUrl = '$cleanMaster/$pad.$masterExt';
-      if (reciter.hasStreamForSurah(surah.number)) {
-        final cleanStream =
-            rawStream.endsWith('/') ? rawStream.substring(0, rawStream.length - 1) : rawStream;
-        final streamExt = reciter.streamFormat.trim().isNotEmpty
-            ? reciter.streamFormat.trim()
-            : 'm4a';
-        streamUrl = '$cleanStream/$pad.$streamExt';
-      } else {
-        streamUrl = downloadUrl;
-      }
+      fallbackUrl = '$cleanMaster/$pad.$masterExt';
     } else {
-      final rawServer = reciter.server.trim();
-      final serverBase = rawServer.isNotEmpty
-          ? (rawServer.endsWith('/') ? rawServer : '$rawServer/')
-          : '$baseUrl/audio/${reciter.slug}/';
-      streamUrl = '$serverBase$pad';
-      downloadUrl = '$serverBase$pad.$masterExt';
+      fallbackUrl = '$serverBase$pad';
     }
+
+    // Tier 1 primary URL: fast-start M4A whenever available, else fallbackUrl
+    final String streamUrl;
+    if (reciter.hasStreamForSurah(surah.number)) {
+      final cleanStream =
+          rawStream.endsWith('/') ? rawStream.substring(0, rawStream.length - 1) : rawStream;
+      final streamExt = reciter.streamFormat.trim().isNotEmpty
+          ? reciter.streamFormat.trim()
+          : 'm4a';
+      streamUrl = '$cleanStream/$pad.$streamExt';
+    } else {
+      streamUrl = fallbackUrl;
+    }
+    final String downloadUrl = fallbackUrl;
 
     return PlaybackTrack(
       reciterSlug: reciter.slug,

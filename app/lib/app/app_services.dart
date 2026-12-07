@@ -67,7 +67,6 @@ class AppServices {
     final downloads = DownloadSystem(
       store: store,
       readWifiOnly: () => storage.wifiOnlyDownloads,
-      readLosslessAudio: () => storage.losslessAudio,
       readPendingBatch: storage.readPendingBatch,
       writePendingBatch: storage.writePendingBatch,
       prefetchTiming: timing.prefetchForTrack,
@@ -88,7 +87,6 @@ class AppServices {
       readSession: storage.readSession,
       recordRecent: storage.recordRecentTrack,
       prefetchTiming: timing.prefetchForTrack,
-      readLosslessAudio: () => storage.losslessAudio,
       resolveStreamUrl: redirectResolver.resolve,
       invalidateStreamUrl: redirectResolver.invalidate,
       log: log,

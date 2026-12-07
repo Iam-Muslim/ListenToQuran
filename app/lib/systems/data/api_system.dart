@@ -24,8 +24,11 @@ typedef DiskJsonClearer = Future<void> Function();
 /// - Automatically falls back to `/api/v1/*` endpoints if needed.
 /// - Smart `/api/v1/health` catalog freshness check + exponential backoff + offline fallback.
 class ApiSystem {
-  static const String baseUrl = 'https://listen2quraan.pages.dev';
-  static const String apiCatalogUrl = '$baseUrl/api/v1/catalog';
+  static const String primaryBaseUrl = 'https://listen2quran.app';
+  static const String fallbackBaseUrl = 'https://listen2quraan.pages.dev';
+  static const String baseUrl = primaryBaseUrl;
+  static const String primaryCatalogUrl = '$primaryBaseUrl/api/v1/catalog';
+  static const String fallbackCatalogUrl = '$fallbackBaseUrl/api/v1/catalog';
   static const String hfCatalogUrl =
       'https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/catalog.json';
   static const String _kCatalogVersionKey = 'catalog_updated_version';
@@ -60,10 +63,19 @@ class ApiSystem {
   /// Checks `/api/v1/health`. Returns true if the remote catalog updated since last sync.
   Future<bool> syncCatalogVersion() async {
     try {
-      final res = await _client
-          .get(Uri.parse('$baseUrl/api/v1/health'))
-          .timeout(const Duration(seconds: 8));
-      if (res.statusCode != 200) return false;
+      http.Response? res;
+      for (final origin in const [primaryBaseUrl, fallbackBaseUrl]) {
+        try {
+          final candidate = await _client
+              .get(Uri.parse('$origin/api/v1/health'))
+              .timeout(const Duration(seconds: 8));
+          if (candidate.statusCode == 200) {
+            res = candidate;
+            break;
+          }
+        } catch (_) {}
+      }
+      if (res == null) return false;
       final decoded = jsonDecode(utf8.decode(res.bodyBytes));
       if (decoded is! Map<String, dynamic>) return false;
 
@@ -87,17 +99,19 @@ class ApiSystem {
   }
 
   Future<ApiResult<Map<String, dynamic>>> _fetchMasterCatalog({bool forceRefresh = false}) async {
-    try {
-      final res = await _getJsonWithResilience(
-        cacheKey: _kCatalogCacheKey,
-        uri: Uri.parse(apiCatalogUrl),
-        forceRefresh: forceRefresh,
-      );
-      if (res.data['reciters'] is List && (res.data['reciters'] as List).isNotEmpty) {
-        return res;
+    for (final url in const [primaryCatalogUrl, fallbackCatalogUrl]) {
+      try {
+        final res = await _getJsonWithResilience(
+          cacheKey: _kCatalogCacheKey,
+          uri: Uri.parse(url),
+          forceRefresh: forceRefresh,
+        );
+        if (res.data['reciters'] is List && (res.data['reciters'] as List).isNotEmpty) {
+          return res;
+        }
+      } catch (e) {
+        _log?.warn('API', 'Catalog fetch failed on $url, trying next fallback: $e');
       }
-    } catch (e) {
-      _log?.warn('API', 'Edge /api/v1/catalog fallback to HF catalog.json: $e');
     }
     return _getJsonWithResilience(
       cacheKey: _kCatalogCacheKey,
@@ -209,9 +223,18 @@ class ApiSystem {
               .toString()
               .replaceAll('.', '')
               .trim();
+          final refinedBaseRaw = (matched['refined_base_url'] ?? '').toString().trim();
+          final refinedBase = refinedBaseRaw.isNotEmpty ? _trimSlash(refinedBaseRaw) : '';
+          final rawRefinedAvail = matched['refined_available_surahs'];
+          final Set<int>? refinedAvail = rawRefinedAvail is List
+              ? rawRefinedAvail
+                  .map((e) => e is int ? e : int.tryParse('$e'))
+                  .whereType<int>()
+                  .toSet()
+              : null;
           final streamBaseRaw = (matched['stream_base_url'] ?? '').toString().trim();
-          final streamBase = streamBaseRaw.isNotEmpty ? _trimSlash(streamBaseRaw) : masterBase;
-          final streamFmt = (matched['stream_format'] ?? masterFmt)
+          final streamBase = streamBaseRaw.isNotEmpty ? _trimSlash(streamBaseRaw) : '';
+          final streamFmt = (matched['stream_format'] ?? 'm4a')
               .toString()
               .replaceAll('.', '')
               .trim();
@@ -222,21 +245,33 @@ class ApiSystem {
                   .whereType<int>()
                   .toSet()
               : null;
+          final serverRaw = (matched['server'] ?? '').toString().trim();
+          final serverBase = serverRaw.isNotEmpty
+              ? (serverRaw.endsWith('/') ? serverRaw : '$serverRaw/')
+              : '$baseUrl/audio/$reciterSlug/';
 
-          if (avail.isNotEmpty && masterBase.isNotEmpty) {
+          if (avail.isNotEmpty && (streamBase.isNotEmpty || refinedBase.isNotEmpty || masterBase.isNotEmpty || serverRaw.isNotEmpty)) {
             final list = avail.map((numVal) {
               final pad = numVal.toString().padLeft(3, '0');
               final info = suwarByNum[numVal];
-              final hasStream = streamBaseRaw.isNotEmpty &&
+              final hasStream = streamBase.isNotEmpty &&
                   (streamAvail == null || streamAvail.contains(numVal));
-              final masterUrl = '$masterBase/$pad.$masterFmt';
+              final hasRefined = refinedBase.isNotEmpty &&
+                  refinedAvail != null &&
+                  refinedAvail.contains(numVal);
+
+              // Unified 3-tier priority: M4A -> flac_refined -> raw FLAC (or edge /audio/ redirect)
+              final fallbackUrl = hasRefined
+                  ? '$refinedBase/$pad.flac'
+                  : (masterBase.isNotEmpty ? '$masterBase/$pad.$masterFmt' : '$serverBase$pad');
+              final primaryUrl = hasStream ? '$streamBase/$pad.$streamFmt' : fallbackUrl;
               return SurahAudio(
                 number: numVal,
                 nameEn: info?.nameEn ?? 'Surah $numVal',
                 nameAr: info?.nameAr ?? '',
                 ayahs: info?.ayahs ?? 0,
-                audioUrl: hasStream ? '$streamBase/$pad.$streamFmt' : masterUrl,
-                downloadUrl: masterUrl,
+                audioUrl: primaryUrl,
+                downloadUrl: fallbackUrl,
               );
             }).toList(growable: false);
             return ApiResult(

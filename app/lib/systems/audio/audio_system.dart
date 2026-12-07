@@ -17,7 +17,6 @@ typedef SessionSaver = Future<void> Function(PlaybackSessionSnapshot snapshot);
 typedef SessionReader = PlaybackSessionSnapshot? Function();
 typedef RecentTrackRecorder = Future<void> Function(PlaybackTrack track);
 typedef AudioTimingPrefetcher = Future<void> Function(PlaybackTrack track);
-typedef AudioLosslessReader = bool Function();
 typedef AudioStreamUrlResolver = Future<String> Function(String rawUrl);
 typedef AudioStreamUrlInvalidator = void Function(String rawUrl);
 
@@ -38,7 +37,6 @@ class AudioSystem extends ChangeNotifier {
   final SessionReader? _readSession;
   final RecentTrackRecorder? _recordRecent;
   final AudioTimingPrefetcher? _prefetchTiming;
-  final AudioLosslessReader? _readLosslessAudio;
   final AudioStreamUrlResolver? _resolveStreamUrl;
   final AudioStreamUrlInvalidator? _invalidateStreamUrl;
   final LogSystem? _log;
@@ -107,7 +105,6 @@ class AudioSystem extends ChangeNotifier {
     SessionReader? readSession,
     RecentTrackRecorder? recordRecent,
     AudioTimingPrefetcher? prefetchTiming,
-    AudioLosslessReader? readLosslessAudio,
     AudioStreamUrlResolver? resolveStreamUrl,
     AudioStreamUrlInvalidator? invalidateStreamUrl,
     LogSystem? log,
@@ -148,7 +145,6 @@ class AudioSystem extends ChangeNotifier {
       readSession: readSession,
       recordRecent: recordRecent,
       prefetchTiming: prefetchTiming,
-      readLosslessAudio: readLosslessAudio,
       resolveStreamUrl: resolveStreamUrl,
       invalidateStreamUrl: invalidateStreamUrl,
       log: log,
@@ -166,7 +162,6 @@ class AudioSystem extends ChangeNotifier {
     SessionReader? readSession,
     RecentTrackRecorder? recordRecent,
     AudioTimingPrefetcher? prefetchTiming,
-    AudioLosslessReader? readLosslessAudio,
     AudioStreamUrlResolver? resolveStreamUrl,
     AudioStreamUrlInvalidator? invalidateStreamUrl,
     LogSystem? log,
@@ -180,7 +175,6 @@ class AudioSystem extends ChangeNotifier {
         _readSession = readSession,
         _recordRecent = recordRecent,
         _prefetchTiming = prefetchTiming,
-        _readLosslessAudio = readLosslessAudio,
         _resolveStreamUrl = resolveStreamUrl,
         _invalidateStreamUrl = invalidateStreamUrl,
         _log = log {
@@ -216,8 +210,7 @@ class AudioSystem extends ChangeNotifier {
     final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     final track = currentTrack;
     if (_disposed || isIos || track == null || _resolveStreamUrl == null) return;
-    final wantsLossless = _readLosslessAudio?.call() == true;
-    final targetUrl = track.resolveAudioUrl(lossless: wantsLossless, iosNativeOnly: false);
+    final targetUrl = track.resolveAudioUrl(useFallback: false, iosNativeOnly: false);
     final offlinePath = await (_resolveCompletedPath?.call(track.saveKey) ?? Future<String?>.value(null));
     if (_disposed || offlinePath != null) return;
     await _resolveStreamUrl(targetUrl).catchError((_) => targetUrl);
@@ -354,9 +347,8 @@ class AudioSystem extends ChangeNotifier {
     if (nextIdx < 0 || nextIdx >= tracks.length) return;
     _warmedNextRedirect = true;
     final nextTrack = tracks[nextIdx];
-    final wantsLossless = _readLosslessAudio?.call() == true;
     final nextUrl = nextTrack.resolveAudioUrl(
-      lossless: wantsLossless,
+      useFallback: false,
       iosNativeOnly: false,
     );
     unawaited(_resolveStreamUrl(nextUrl).catchError((_) => nextUrl));
@@ -420,9 +412,8 @@ class AudioSystem extends ChangeNotifier {
     _isPreloadingNext = true;
     try {
       final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-      final wantsLossless = _readLosslessAudio?.call() == true;
       final targetUrl = nextTrack.resolveAudioUrl(
-        lossless: wantsLossless,
+        useFallback: false,
         iosNativeOnly: isIos,
       );
       final offlinePath = await (_resolveCompletedPath?.call(nextTrack.saveKey) ??
@@ -846,7 +837,7 @@ class AudioSystem extends ChangeNotifier {
     required Duration resumeFrom,
     required bool autoPlay,
     bool bypassLocalFile = false,
-    bool forceLosslessFallback = false,
+    bool forceFallback = false,
   }) async {
     final track = currentTrack;
     if (track == null) return;
@@ -881,9 +872,8 @@ class AudioSystem extends ChangeNotifier {
 
     try {
       final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-      final wantsLossless = forceLosslessFallback || (_readLosslessAudio?.call() == true);
       final targetStreamUrl = track.resolveAudioUrl(
-        lossless: wantsLossless,
+        useFallback: forceFallback,
         iosNativeOnly: isIos,
       );
       final offlinePath = bypassLocalFile
@@ -967,19 +957,19 @@ class AudioSystem extends ChangeNotifier {
       }
       final fallbackMasterUrl = track.downloadUrl.trim();
       final triedDifferentStream =
-          !forceLosslessFallback &&
+          !forceFallback &&
           !_isPlayingOffline &&
           fallbackMasterUrl.isNotEmpty &&
           _activeRawStreamUrl != null &&
           _activeRawStreamUrl != fallbackMasterUrl;
       if (triedDifferentStream) {
-        _log?.warn('AUDIO', 'Stream failed for ${track.saveKey} ($_activeRawStreamUrl); falling back to FLAC');
+        _log?.warn('AUDIO', 'Stream failed for ${track.saveKey} ($_activeRawStreamUrl); falling back to $fallbackMasterUrl');
         _invalidateStreamUrl?.call(_activeRawStreamUrl!);
         await _loadCurrent(
           resumeFrom: resumeFrom,
           autoPlay: autoPlay,
           bypassLocalFile: bypassLocalFile,
-          forceLosslessFallback: true,
+          forceFallback: true,
         );
         return;
       }

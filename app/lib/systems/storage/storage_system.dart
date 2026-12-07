@@ -11,7 +11,6 @@ class StorageSystem extends ChangeNotifier {
   static const _kThemeMode = 'l2q_theme_mode';
   static const _kLang = 'l2q_lang';
   static const _kWifiOnly = 'l2q_wifi_only';
-  static const _kLosslessAudio = 'l2q_lossless_audio';
   static const _kWelcomeShown = 'l2q_welcome_shown';
   static const _kSession = 'l2q_session';
   static const _kPendingBatch = 'l2q_pending_batch';
@@ -32,7 +31,6 @@ class StorageSystem extends ChangeNotifier {
   AppThemeMode _themeMode;
   AppLang _lang;
   bool _wifiOnlyDownloads;
-  bool _losslessAudio;
 
   StorageSystem._(
     this._prefs,
@@ -42,7 +40,6 @@ class StorageSystem extends ChangeNotifier {
     this._themeMode,
     this._lang,
     this._wifiOnlyDownloads,
-    this._losslessAudio,
   );
 
   static Future<StorageSystem> init() async {
@@ -75,7 +72,6 @@ class StorageSystem extends ChangeNotifier {
     }
 
     final wifiOnly = prefs.getBool(_kWifiOnly) ?? false;
-    final losslessAudio = prefs.getBool(_kLosslessAudio) ?? false;
 
     final recent = <PlaybackTrack>[];
     final rawRecent = prefs.getString(_kRecentTracks);
@@ -115,7 +111,6 @@ class StorageSystem extends ChangeNotifier {
       themeMode,
       lang,
       wifiOnly,
-      losslessAudio,
     );
   }
 
@@ -130,7 +125,6 @@ class StorageSystem extends ChangeNotifier {
   AppThemeMode get themeMode => _themeMode;
   AppLang get lang => _lang;
   bool get wifiOnlyDownloads => _wifiOnlyDownloads;
-  bool get losslessAudio => _losslessAudio;
   bool get hasSeenWelcome => _prefs.getBool(_kWelcomeShown) ?? false;
   /// Automatic 5 GB ceiling for temporary streamed cache (manual downloads are uncapped).
   List<String> get favoriteReciterSlugs => _favoriteReciterSlugsView;
@@ -185,13 +179,6 @@ class StorageSystem extends ChangeNotifier {
     _wifiOnlyDownloads = value;
     notifyListeners();
     await _prefs.setBool(_kWifiOnly, value);
-  }
-
-  Future<void> setLosslessAudio(bool value) async {
-    if (_losslessAudio == value) return;
-    _losslessAudio = value;
-    notifyListeners();
-    await _prefs.setBool(_kLosslessAudio, value);
   }
 
   Future<void> markWelcomeSeen() async {

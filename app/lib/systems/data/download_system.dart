@@ -8,7 +8,6 @@ import '../storage/file_store.dart';
 import '../platform/diagnostics.dart';
 
 typedef WifiOnlyReader = bool Function();
-typedef LosslessAudioReader = bool Function();
 typedef ConnectivityReader = Future<List<ConnectivityResult>> Function();
 typedef PendingBatchReader = (String, List<PlaybackTrack>)? Function();
 typedef PendingBatchWriter = Future<void> Function(
@@ -38,14 +37,13 @@ class BatchDownloadProgress {
 /// - Detects real audio extension from HTTP Content-Type / redirect URL (zero guessed extensions!)
 /// - Streams directly to `.part` via IOSink (zero RAM buffering)
 /// - Verifies `writtenBytes >= expectedTotalBytes` before atomic commit
-/// - Uses API's `download_url` (.flac master) when lossless download is selected, else `audio_url`
+/// - Always downloads fast-start M4A by default, falling back to refined FLAC / FLAC only if M4A is missing or fails
 class DownloadSystem extends ChangeNotifier {
   static const int _maxConcurrentBatch = 2;
 
   final FileStore _store;
   final http.Client _client;
   final WifiOnlyReader? _readWifiOnly;
-  final LosslessAudioReader? _readLosslessAudio;
   final ConnectivityReader _readConnectivity;
   final PendingBatchReader? _readPendingBatch;
   final PendingBatchWriter? _writePendingBatch;
@@ -67,7 +65,6 @@ class DownloadSystem extends ChangeNotifier {
     required FileStore store,
     http.Client? client,
     WifiOnlyReader? readWifiOnly,
-    LosslessAudioReader? readLosslessAudio,
     ConnectivityReader? readConnectivity,
     PendingBatchReader? readPendingBatch,
     PendingBatchWriter? writePendingBatch,
@@ -78,7 +75,6 @@ class DownloadSystem extends ChangeNotifier {
   })  : _store = store,
         _client = client ?? http.Client(),
         _readWifiOnly = readWifiOnly,
-        _readLosslessAudio = readLosslessAudio,
         _readConnectivity = readConnectivity ?? (() => Connectivity().checkConnectivity()),
         _readPendingBatch = readPendingBatch,
         _writePendingBatch = writePendingBatch,
@@ -134,14 +130,17 @@ class DownloadSystem extends ChangeNotifier {
 
   Future<bool> downloadTrack(PlaybackTrack track) async {
     final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-    final wantsLossless = _readLosslessAudio?.call() == true;
-    final targetUrl = track.resolveAudioUrl(
-      lossless: wantsLossless,
+    final primaryUrl = track.resolveAudioUrl(
+      useFallback: false,
+      iosNativeOnly: isIos,
+    );
+    final fallbackUrl = track.resolveAudioUrl(
+      useFallback: true,
       iosNativeOnly: isIos,
     );
 
     if (!_store.supportsLocalFiles) {
-      final uri = Uri.tryParse(targetUrl);
+      final uri = Uri.tryParse(primaryUrl);
       if (uri == null) return false;
       return launchUrl(uri, mode: LaunchMode.externalApplication);
     }
@@ -159,13 +158,16 @@ class DownloadSystem extends ChangeNotifier {
     _activeProgress[key] = 0.0;
     _notify();
 
+    var currentUrl = primaryUrl;
+    var switchedToFallback = false;
+
     try {
       for (int attempt = 0; attempt < 4; attempt++) {
         if (_cancelledKeys.contains(key)) return false;
         if (!await _canDownloadNow()) return false;
 
         final existing = await _store.getPartialSize(key);
-        final uri = Uri.parse(targetUrl);
+        final uri = Uri.parse(currentUrl);
         final req = http.Request('GET', uri);
         if (existing > 0) {
           req.headers['Range'] = 'bytes=$existing-';
@@ -190,6 +192,13 @@ class DownloadSystem extends ChangeNotifier {
 
           if (streamed.statusCode != 200 && streamed.statusCode != 206) {
             if (streamed.statusCode >= 400 && streamed.statusCode < 500) {
+              if (!switchedToFallback && fallbackUrl.isNotEmpty && fallbackUrl != currentUrl) {
+                _log?.warn('DL', 'HTTP ${streamed.statusCode} on M4A for $key; falling back to $fallbackUrl');
+                switchedToFallback = true;
+                currentUrl = fallbackUrl;
+                await _store.deleteAllForKey(key);
+                continue;
+              }
               _log?.error('DL', 'HTTP ${streamed.statusCode} for $key');
               return false;
             }

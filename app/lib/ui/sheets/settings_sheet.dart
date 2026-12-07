@@ -186,27 +186,13 @@ class _SettingsSheetState extends State<SettingsSheet> {
                           ],
                         ),
                         const SizedBox(height: 22),
-                        _SectionLabel(
-                          downloads.supportsOfflineStorage
-                              ? (isAr ? 'التشغيل والتخزين' : 'PLAYBACK & STORAGE')
-                              : (isAr ? 'التشغيل' : 'PLAYBACK'),
-                        ),
-                        const SizedBox(height: 8),
-                        _SettingsCard(
-                          children: [
-                            _SwitchRow(
-                              icon: Icons.high_quality_rounded,
-                              title: isAr
-                                  ? 'صوت نقي بدون ضغط (FLAC)'
-                                  : 'Lossless Audio (FLAC)',
-                              subtitle: isAr
-                                  ? 'جودة استوديو 48 كيلوهرتز. يستهلك ضعف باقة الإنترنت ومساحة التخزين.'
-                                  : 'Studio 48 kHz quality. Uses ~2x more internet data and storage.',
-                              value: storage.losslessAudio,
-                              onChanged: storage.setLosslessAudio,
-                            ),
-                            if (downloads.supportsOfflineStorage) ...[
-                              const Divider(height: 1, indent: 56),
+                        if (downloads.supportsOfflineStorage) ...[
+                          _SectionLabel(
+                            isAr ? 'التخزين والتحميل' : 'DOWNLOADS & STORAGE',
+                          ),
+                          const SizedBox(height: 8),
+                          _SettingsCard(
+                            children: [
                               _SwitchRow(
                                 icon: Icons.wifi_rounded,
                                 title: isAr
@@ -253,8 +239,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
                                 ),
                               ),
                             ],
-                          ],
-                        ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

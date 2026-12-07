@@ -6,11 +6,13 @@ Works on Windows, macOS, Linux, AND inside a Kaggle notebook cell.
 What it does automatically:
 1. Preserves your existing reciter order, names, and `recommended` flags in catalog.json.
 2. Syncs live `available_surahs` (1..114) and `surah_count` from Restored-Audios/.
-3. Auto-enables `stream_base_url` (.../m4a or .../opus) per surah via `stream_available_surahs`
-   whenever >= 1 matching .m4a/.opus file exists (missing surahs fall back to FLAC with zero 404s!).
+3. Scans all 3 audio tiers per reciter:
+   - Tier 1 (Default stream & download): `<Reciter>/m4a/<001>.m4a` -> `stream_base_url`, `stream_available_surahs`
+   - Tier 2 (Fallback 1): `<Reciter>/flac_refined/<001>.flac` -> `refined_base_url`, `refined_available_surahs`
+   - Tier 3 (Fallback 2): `<Reciter>/<001>.flac` -> `master_base_url`
 4. Auto-discovers brand-new reciter folders (ignoring EXCLUDED_FOLDERS), reads ATTRIBUTION.txt for
    BOTH MP3Quran and Quran.com sources, and resolves `original_base_url`, `timing_base_url`, and Arabic name.
-5. Auto-bumps `version` (e.g. 1.5 -> 1.6) & `updated` date, and uploads in-memory ONLY if something changed.
+5. Auto-bumps `version` (e.g. 1.7 -> 1.8) & `updated` date, and uploads in-memory ONLY if something changed.
 
 Usage:
   python sync_catalog.py --dry-run          # preview changes without uploading
@@ -32,13 +34,14 @@ from huggingface_hub import HfApi
 DATASET_REPO = "TheGreatQuran/Quran-recite2text"
 HF_ROOT_FOLDER = "Restored-Audios"
 M4A_SUBFOLDER = "m4a"
+REFINED_SUBFOLDER = "flac_refined"
 OPUS_SUBFOLDER = "opus"
 EXCLUDED_FOLDERS = {
     "AbdulBaset_AbdulSamad_Murattal",
 }
 # ==================================================================
 
-UA = "Mozilla/5.0 (compatible; Listen2Quran-CatalogSync/2.0)"
+UA = "Mozilla/5.0 (compatible; Listen2Quran-CatalogSync/2.1)"
 
 
 def load_hf_token() -> str:
@@ -162,7 +165,7 @@ def main():
     # 2. Scan Restored-Audios/ tree live (with retries)
     print(f"[2/4] Scanning {HF_ROOT_FOLDER}/ on Hugging Face...")
     entries = scan_hf_tree(api, retries=3)
-    flacs, m4as, opuses = {}, {}, {}
+    flacs, refined_flacs, m4as, opuses = {}, {}, {}, {}
     prefix = HF_ROOT_FOLDER.strip("/") + "/"
     for e in entries:
         p = getattr(e, "path", "")
@@ -177,6 +180,10 @@ def main():
             stem = Path(parts[1]).stem
             if stem.isdigit() and 1 <= int(stem) <= 114:
                 flacs.setdefault(folder_name, set()).add(int(stem))
+        elif len(parts) == 3 and parts[1] == REFINED_SUBFOLDER and parts[2].lower().endswith(".flac") and sz >= 10_000:
+            stem = Path(parts[2]).stem
+            if stem.isdigit() and 1 <= int(stem) <= 114:
+                refined_flacs.setdefault(folder_name, set()).add(int(stem))
         elif len(parts) == 3 and parts[1] == M4A_SUBFOLDER and parts[2].lower().endswith(".m4a") and sz >= 5_000:
             stem = Path(parts[2]).stem
             if stem.isdigit() and 1 <= int(stem) <= 114:
@@ -186,11 +193,12 @@ def main():
             if stem.isdigit() and 1 <= int(stem) <= 114:
                 opuses.setdefault(folder_name, set()).add(int(stem))
 
-    if not flacs:
+    all_folders = set(flacs.keys()) | set(refined_flacs.keys()) | set(m4as.keys())
+    if not all_folders:
         raise RuntimeError("Safety abort: HF scan returned 0 reciter folders — refusing to wipe catalog.json!")
 
     # 3. Sync existing reciters (preserving exact order & metadata)
-    print(f"[3/4] Syncing {len(flacs)} active reciter folder(s)...")
+    print(f"[3/4] Syncing {len(all_folders)} active reciter folder(s)...")
     seen_folders = set()
     used_slugs = set()
     updated_reciters = []
@@ -201,18 +209,21 @@ def main():
         if folder_name in EXCLUDED_FOLDERS:
             changes.append(f"Removed excluded reciter: {rec['slug']}")
             continue
-        if folder_name not in flacs:
+        if folder_name not in all_folders:
             changes.append(f"Removed empty/deleted reciter: {rec['slug']}")
             continue
 
         seen_folders.add(folder_name)
         used_slugs.add(rec["slug"])
-        f_set = flacs[folder_name]
+        f_set = flacs.get(folder_name, set())
+        r_set = refined_flacs.get(folder_name, set())
         m_set = m4as.get(folder_name, set())
         o_set = opuses.get(folder_name, set())
-        avail = sorted(f_set)
-        m4a_avail = sorted(f_set & m_set)
-        opus_avail = sorted(f_set & o_set)
+        avail_set = f_set | r_set | m_set
+        avail = sorted(avail_set)
+        m4a_avail = sorted(avail_set & m_set)
+        opus_avail = sorted(avail_set & o_set)
+        refined_avail = sorted(avail_set & r_set)
         master_base = rec["master_base_url"].rstrip("/")
 
         if rec.get("available_surahs") != avail:
@@ -233,6 +244,9 @@ def main():
             new_stream_base = None
             new_stream_fmt = "flac"
             new_stream_avail = []
+
+        new_refined_base = f"{master_base}/{REFINED_SUBFOLDER}" if refined_avail else None
+
         if (
             rec.get("stream_base_url") != new_stream_base
             or rec.get("stream_format") != new_stream_fmt
@@ -241,21 +255,34 @@ def main():
             changes.append(
                 f"{rec['slug']}: stream {rec.get('stream_format')}({len(rec.get('stream_available_surahs') or [])}) -> {new_stream_fmt}({len(new_stream_avail)}/{len(avail)})"
             )
+        if (
+            rec.get("refined_base_url") != new_refined_base
+            or rec.get("refined_available_surahs") != refined_avail
+        ):
+            changes.append(
+                f"{rec['slug']}: refined_flac {len(rec.get('refined_available_surahs') or [])} -> {len(refined_avail)}/{len(avail)}"
+            )
+
         rec["stream_base_url"] = new_stream_base
         rec["stream_format"] = new_stream_fmt
         rec["stream_available_surahs"] = new_stream_avail
+        rec["refined_base_url"] = new_refined_base
+        rec["refined_available_surahs"] = refined_avail
         updated_reciters.append(rec)
 
     # 4. Auto-add any brand-new reciter folders discovered on HF
-    for folder_name in sorted(flacs.keys()):
+    for folder_name in sorted(all_folders):
         if folder_name in seen_folders:
             continue
-        f_set = flacs[folder_name]
+        f_set = flacs.get(folder_name, set())
+        r_set = refined_flacs.get(folder_name, set())
         m_set = m4as.get(folder_name, set())
         o_set = opuses.get(folder_name, set())
-        avail = sorted(f_set)
-        m4a_avail = sorted(f_set & m_set)
-        opus_avail = sorted(f_set & o_set)
+        avail_set = f_set | r_set | m_set
+        avail = sorted(avail_set)
+        m4a_avail = sorted(avail_set & m_set)
+        opus_avail = sorted(avail_set & o_set)
+        refined_avail = sorted(avail_set & r_set)
         hf_folder = f"{HF_ROOT_FOLDER}/{folder_name}"
         master_base = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/{hf_folder}"
 
@@ -294,7 +321,7 @@ def main():
             "id": slug,
             "published": True,
             "recommended": False,
-            "version": cat.get("version", "1.5"),
+            "version": cat.get("version", "1.7"),
             "name_en": name_en,
             "name_ar": name_ar or name_en,
             "country_en": "",
@@ -311,6 +338,8 @@ def main():
             "master_format": "flac",
             "stream_format": "m4a" if m4a_avail else ("opus" if opus_avail else "flac"),
             "stream_available_surahs": m4a_avail if m4a_avail else (opus_avail if opus_avail else []),
+            "refined_base_url": f"{master_base}/{REFINED_SUBFOLDER}" if refined_avail else None,
+            "refined_available_surahs": refined_avail,
             "hf_folder": hf_folder,
             "master_base_url": master_base,
             "stream_base_url": (
@@ -337,7 +366,7 @@ def main():
         }
         updated_reciters.append(new_rec)
         changes.append(
-            f"ADDED new reciter: {slug} ({len(avail)} surahs, stream={new_rec['stream_format']}, timing={'YES' if timing_url else 'NO'})"
+            f"ADDED new reciter: {slug} ({len(avail)} surahs, stream={new_rec['stream_format']}, refined={len(refined_avail)}, timing={'YES' if timing_url else 'NO'})"
         )
 
     cat["reciters"] = updated_reciters
@@ -348,7 +377,7 @@ def main():
         return
 
     today = datetime.date.today().isoformat()
-    next_ver = bump_minor_version(cat.get("version", "1.5"))
+    next_ver = bump_minor_version(cat.get("version", "1.7"))
     cat["version"] = next_ver
     cat["updated"] = today
     cat["updated_at"] = today

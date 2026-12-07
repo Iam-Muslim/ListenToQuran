@@ -2,9 +2,16 @@ const HF_CATALOG_URL = "https://huggingface.co/datasets/TheGreatQuran/Quran-reci
 export const API_ORIGIN = "https://listen2quraan.pages.dev";
 export const SOURCE_DATASET = "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text";
 
-export function resolveApiOrigin() {
+export function resolveApiOrigin(context) {
+  try {
+    if (context?.request?.url) {
+      const origin = new URL(context.request.url).origin;
+      if (origin && origin.startsWith("https://")) return origin;
+    }
+  } catch (_) {}
   return API_ORIGIN;
 }
+
 export const API_CORS = {
   "Content-Type": "application/json; charset=utf-8",
   "Access-Control-Allow-Origin": "*",
@@ -12,6 +19,7 @@ export const API_CORS = {
   "Access-Control-Allow-Headers": "Content-Type, Accept, Range",
   "Cache-Control": "public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
 };
+
 export function corsPreflight() {
   return new Response(null, { status: 204, headers: API_CORS });
 }
@@ -87,6 +95,38 @@ export function hasStreamForSurah(rec, num) {
   return true;
 }
 
+export function hasRefinedForSurah(rec, num) {
+  const refinedBase = (rec?.refined_base_url || "").trim();
+  if (!refinedBase) return false;
+  if (Array.isArray(rec?.refined_available_surahs)) {
+    return rec.refined_available_surahs.includes(num);
+  }
+  return false;
+}
+
+/**
+ * Unified 3-tier audio resolution for BOTH streaming and downloading:
+ *   1. Fast-start M4A (`m4a/001.m4a`) whenever available
+ *   2. Refined FLAC (`flac_refined/001.flac`) if M4A is missing
+ *   3. Raw FLAC (`001.flac`) if both M4A and refined FLAC are missing
+ */
+export function resolveBestAudioTarget(rec, num) {
+  const pad = String(num).padStart(3, "0");
+  const streamBase = (rec?.stream_base_url || "").trim().replace(/\/$/, "");
+  const refinedBase = (rec?.refined_base_url || "").trim().replace(/\/$/, "");
+  const masterBase = (rec?.master_base_url || rec?.base_url || "").trim().replace(/\/$/, "");
+
+  if (hasStreamForSurah(rec, num) && streamBase) {
+    const fmt = (rec.stream_format || "m4a").replace(/^\./, "");
+    return { url: `${streamBase}/${pad}.${fmt}`, format: fmt, tier: "m4a" };
+  }
+  if (hasRefinedForSurah(rec, num) && refinedBase) {
+    return { url: `${refinedBase}/${pad}.flac`, format: "flac", tier: "flac_refined" };
+  }
+  const masterFmt = (rec?.master_format || "flac").replace(/^\./, "");
+  return { url: `${masterBase}/${pad}.${masterFmt}`, format: masterFmt, tier: "flac" };
+}
+
 export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
   const avail = Array.isArray(rec.available_surahs) && rec.available_surahs.length
     ? rec.available_surahs
@@ -95,8 +135,10 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
   const rewayahEn = rec.rewayah || rec.rewaya_en || "Hafs";
   const rewayahAr = rec.rewayah_ar || rec.rewaya_ar || "حفص عن عاصم";
   const styleVal = rec.style || rec.style_en || "Murattal";
-  const masterBase = (rec.master_base_url || rec.base_url || "").replace(/\/$/, "");
   const streamBase = (rec.stream_base_url || "").replace(/\/$/, "");
+  const hfTree = (rec.hf_tree_url || "").replace(/\/$/, "");
+  const m4aTreeUrl = streamBase && hfTree ? `${hfTree}/m4a` : hfTree;
+
   return {
     id: rec.id,
     slug,
@@ -113,10 +155,8 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     recommended: !!rec.recommended,
     is_default: !!rec.is_default,
     server: `${origin}/audio/${slug}/`,
-    base_url: masterBase,
-    master_base_url: masterBase,
     stream_base_url: streamBase,
-    hf_tree_url: rec.hf_tree_url || "",
+    hf_tree_url: m4aTreeUrl,
     timing_base_url: rec.timing_base_url || null,
     has_timing: Boolean(rec.timing_base_url),
     timing_provider: !rec.timing_base_url
@@ -130,8 +170,7 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     stream_available_surahs: Array.isArray(rec.stream_available_surahs)
       ? rec.stream_available_surahs
       : (streamBase ? avail : []),
-    stream_format: streamBase ? (rec.stream_format || "m4a") : (rec.master_format || "flac"),
-    master_format: rec.master_format || "flac",
+    stream_format: streamBase ? (rec.stream_format || "m4a") : "m4a",
     sample_rate_hz: rec.sample_rate_hz || 48000,
     channels: rec.channels || 1,
     original_source_name: rec.original_source_name || null,
@@ -145,12 +184,11 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
 export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
   const pad = String(num).padStart(3, "0");
   const slug = rec.slug || rec.id;
-  const masterBase = (rec.master_base_url || rec.base_url || "").replace(/\/$/, "");
   const streamBase = (rec.stream_base_url || "").replace(/\/$/, "");
   const hasStream = hasStreamForSurah(rec, num);
-  const streamFmt = hasStream ? (rec.stream_format || "m4a") : (rec.master_format || "flac");
-  const masterUrl = `${masterBase}/${pad}.${rec.master_format || "flac"}`;
-  const streamUrl = hasStream ? `${streamBase}/${pad}.${streamFmt}` : masterUrl;
+  const streamFmt = (rec.stream_format || "m4a").replace(/^\./, "");
+  const audioEndpoint = `${origin}/audio/${slug}/${pad}`;
+  const streamUrl = hasStream && streamBase ? `${streamBase}/${pad}.${streamFmt}` : audioEndpoint;
   const meta = getSurahMeta(num);
   return {
     reciter_id: rec.id,
@@ -159,14 +197,12 @@ export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
     reciter_name_ar: rec.name_ar,
     surah_number: num,
     surah: meta,
-    audio_url: `${origin}/audio/${slug}/${pad}`,
-    download_url: `${origin}/audio/${slug}/${pad}.flac`,
+    audio_url: audioEndpoint,
+    download_url: `${audioEndpoint}?download=1`,
     stream_url: streamUrl,
-    master_url: masterUrl,
     has_timing: Boolean(rec.timing_base_url),
     timing_url: rec.timing_base_url ? `${origin}/api/v1/timing/${slug}/${num}` : null,
     stream_format: streamFmt,
-    master_format: rec.master_format || "flac",
     sample_rate_hz: rec.sample_rate_hz || 48000,
     channels: rec.channels || 1,
   };
@@ -191,7 +227,7 @@ export async function loadLiveCatalog(context) {
     }
   } catch (_) {}
 
-  return { catalog: { version: "1.4", updated: "2026-12-06", reciters: [] }, source: "empty" };
+  return { catalog: { version: "1.7", updated: "2026-12-07", reciters: [] }, source: "empty" };
 }
 
 export async function withEdgeCache(context, sMaxAge, producer, allowedParams = []) {
