@@ -382,7 +382,6 @@ class DownloadSystem extends ChangeNotifier {
     _notify();
   }
 
-  Future<int> getOfflineBytes() => _store.getOfflineBytes();
 
   Future<void> _prefetchTimingSafe(PlaybackTrack track) async {
     if (_prefetchTiming == null || track.timingBaseUrl.trim().isEmpty) return;

@@ -33,42 +33,10 @@ Future<void> showAppSettings(BuildContext context) async {
   }
 }
 
-class SettingsSheet extends StatefulWidget {
+class SettingsSheet extends StatelessWidget {
   final bool isDialog;
 
   const SettingsSheet({super.key, this.isDialog = false});
-
-  @override
-  State<SettingsSheet> createState() => _SettingsSheetState();
-}
-
-class _SettingsSheetState extends State<SettingsSheet> {
-  int _offlineBytes = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshStorage());
-  }
-
-  Future<void> _refreshStorage() async {
-    if (!mounted) return;
-    final downloads = ServicesScope.of(context).downloads;
-    final o = await downloads.getOfflineBytes();
-    if (mounted) {
-      setState(() {
-        _offlineBytes = o;
-      });
-    }
-  }
-
-  String _fmtSize(int bytes, {required bool isAr}) {
-    final mb = bytes / (1024 * 1024);
-    if (mb >= 1024) {
-      return '${(mb / 1024).toStringAsFixed(2)} ${isAr ? 'غ.ب' : 'GB'}';
-    }
-    return '${mb.toStringAsFixed(1)} ${isAr ? 'م.ب' : 'MB'}';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +57,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!widget.isDialog) ...[
+                if (!isDialog) ...[
                   const SizedBox(height: 10),
                   Container(
                     width: 38,
@@ -188,7 +156,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                         const SizedBox(height: 22),
                         if (downloads.supportsOfflineStorage) ...[
                           _SectionLabel(
-                            isAr ? 'التخزين والتحميل' : 'DOWNLOADS & STORAGE',
+                            isAr ? 'التحميل' : 'DOWNLOADS',
                           ),
                           const SizedBox(height: 8),
                           _SettingsCard(
@@ -203,40 +171,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
                                     : 'Pause downloads on cellular data',
                                 value: storage.wifiOnlyDownloads,
                                 onChanged: storage.setWifiOnlyDownloads,
-                              ),
-                              const Divider(height: 1, indent: 56),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        const _LeadingIcon(icon: Icons.storage_rounded),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                isAr ? 'التخزين' : 'Storage',
-                                                style:
-                                                    Theme.of(context).textTheme.titleSmall,
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                '${isAr ? 'المحفوظ' : 'Offline'}: ${_fmtSize(_offlineBytes, isAr: isAr)}',
-                                                style:
-                                                    Theme.of(context).textTheme.bodySmall,
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-
-                                  ],
-                                ),
                               ),
                             ],
                           ),

@@ -79,7 +79,6 @@ abstract class FileStore {
   Future<void> deleteAllForKey(String saveKey);
   Future<Set<String>> listCompletedKeys();
 
-  Future<int> getOfflineBytes();
   /// Dedicated disk storage for per-surah word timing JSON (isolated from SharedPreferences & stream cache).
   Future<String?> readTimingJson(String cacheKey);
   Future<void> writeTimingJson(String cacheKey, String rawJson);

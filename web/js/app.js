@@ -327,6 +327,37 @@ function getAvailableSurahs(rec) {
 function getReciterById(id) {
   return (state.catalog?.reciters || []).find((r) => r.id === id || r.slug === id) || null;
 }
+// Exact 16 golden-angle (137.5°) jewel-tone palettes matching the Flutter app (zero adjacent repeats)
+const RECITER_PALETTES = [
+  ["#1A795C", "#0B2C22"], // 0: Emerald
+  ["#781A79", "#2C0B2C"], // 1: Royal Orchid
+  ["#5E791A", "#232C0B"], // 2: Olive Gold
+  ["#1A4279", "#0B192C"], // 3: Ocean Sapphire
+  ["#791A27", "#2C0B10"], // 4: Deep Ruby
+  ["#1A7929", "#0B2C10"], // 5: Forest Green
+  ["#451A79", "#1A0B2C"], // 6: Imperial Violet
+  ["#79601A", "#2C230B"], // 7: Warm Amber
+  ["#1A7679", "#0B2B2C"], // 8: Deep Cyan Teal
+  ["#791A5A", "#2C0B21"], // 9: Magenta Berry
+  ["#3E791A", "#182C0B"], // 10: Moss Jade
+  ["#1A2379", "#0B0E2C"], // 11: Midnight Cobalt
+  ["#792D1A", "#2C120B"], // 12: Warm Terracotta
+  ["#1A7949", "#0B2C1B"], // 13: Mint Pine
+  ["#641A79", "#250B2C"], // 14: Amethyst Purple
+  ["#71791A", "#292C0B"], // 15: Antique Ochre
+];
+function getReciterPalette(rec) {
+  const all = state.catalog?.reciters || [];
+  const idx = all.findIndex((r) => r.id === rec?.id || (rec?.slug && r.slug === rec.slug));
+  if (idx >= 0) return RECITER_PALETTES[idx % RECITER_PALETTES.length];
+  const slug = String(rec?.slug || rec?.id || "");
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < slug.length; i++) {
+    hash ^= slug.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) & 0x7fffffff;
+  }
+  return RECITER_PALETTES[hash % RECITER_PALETTES.length];
+}
 function hasStreamForSurah(rec, num) {
   if (!rec || !rec.stream_base_url) return false;
   if (Array.isArray(rec.stream_available_surahs)) {
@@ -525,8 +556,9 @@ function renderReciters() {
     card.className = "reciter-card";
     card.setAttribute("role", "button");
     card.setAttribute("tabindex", "0");
+    const [pTop, pBot] = getReciterPalette(rec);
     card.innerHTML = `
-      <div class="nameplate" data-tone="${rec.theme || "emerald"}">
+      <div class="nameplate" style="background: radial-gradient(circle at 38% 28%, ${pTop} 0%, ${pBot} 100%);">
         ${rec.recommended ? `<span class="nameplate-badge">${t("recommended")}</span>` : ""}
         <div class="nameplate-ar" lang="ar" dir="rtl">${rec.name_ar}</div>
         <div class="nameplate-rule"></div>
@@ -640,7 +672,9 @@ function renderPlayerUI() {
     $("playerDl").setAttribute("aria-label", t("downloadSurah"));
     const art = $("playerArt");
     if (art) {
-      art.className = `player-art theme-${rec.theme || "emerald"}`;
+      const [pTop, pBot] = getReciterPalette(rec);
+      art.className = "player-art";
+      art.style.background = `linear-gradient(145deg, ${pTop}, ${pBot})`;
       const words = (rec.name_ar || "قرآن").trim().split(/\s+/);
       art.textContent = words[words.length - 1] || "قرآن";
     }

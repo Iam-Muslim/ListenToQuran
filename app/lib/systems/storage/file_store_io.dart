@@ -137,21 +137,6 @@ class _IoFileStore implements FileStore {
     }
   }
 
-  Future<int> _dirBytes(Directory dir) async {
-    try {
-      int total = 0;
-      await for (final e in dir.list(recursive: true)) {
-        if (e is File) total += await e.length();
-      }
-      return total;
-    } catch (_) {
-      return 0;
-    }
-  }
-
-  @override
-  Future<int> getOfflineBytes() async => _dirBytes(await _ensureOfflineDir());
-
   @override
   Future<String?> readTimingJson(String cacheKey) async {
     try {

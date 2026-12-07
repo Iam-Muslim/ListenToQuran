@@ -31,9 +31,6 @@ class _WebFileStore implements FileStore {
   Future<Set<String>> listCompletedKeys() async => const {};
 
   @override
-  Future<int> getOfflineBytes() async => 0;
-
-  @override
   Future<String?> readTimingJson(String cacheKey) async => null;
 
   @override
