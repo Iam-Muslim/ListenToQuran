@@ -34,7 +34,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" media="print" onload="this.media='all'" />
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" /></noscript>
   <style>:root { --hero-bg: url("/assets/hero-banner.webp?v=71"); --feature-bg: url("/assets/feature-banner.webp?v=71"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=101" />
+  <link rel="stylesheet" href="/css/style.css?v=105" />
 </head>
 <body>
 
@@ -226,6 +226,7 @@
             </div>
 
             <div class="ab-head-meta">
+              <span id="abDbPill" class="ab-db-pill" dir="ltr" aria-live="off"></span>
               <span id="abOrigSource" class="ab-orig-source"></span>
               <span id="abTime" class="ab-time-readout">0:00 / 0:00</span>
             </div>
@@ -248,7 +249,12 @@
           </div>
 
           <div class="ab-dock">
-            <div class="ab-dock-side is-start" aria-hidden="true"></div>
+            <div class="ab-dock-side is-start">
+              <div id="abVisToggle" class="ab-vis-toggle" role="tablist" aria-label="Visualizer mode">
+                <button type="button" class="ab-vis-btn is-active" data-vis="wave" role="tab" aria-selected="true" data-i18n="visWave">Wave</button>
+                <button type="button" class="ab-vis-btn" data-vis="spectrum" role="tab" aria-selected="false" data-i18n="visSpectrum">Spectrum</button>
+              </div>
+            </div>
 
             <div class="ab-dock-center">
               <button id="abBackBtn" type="button" class="ab-skip-btn" aria-label="Back 10 seconds" title="Back 10 seconds">
@@ -439,6 +445,9 @@
 
   <!-- Floating Bottom Audio Player -->
   <div class="player" role="region" aria-label="Audio Player">
+    <div id="ayahStrip" class="ayah-strip is-hidden" aria-live="off" aria-label="Synced Quran Ayah">
+      <div id="ayahStripStage" class="ayah-strip-stage"></div>
+    </div>
     <div class="seek-rail">
       <input id="seekBar" class="seek-bar" type="range" min="0" max="1000" value="0" aria-label="Seek" />
     </div>
@@ -458,6 +467,7 @@
         <span id="timeReadout" class="time-readout">0:00 / 0:00</span>
       </div>
       <div class="player-right">
+        <button id="timingToggleBtn" type="button" class="ctrl-btn timing-toggle-btn is-hidden" aria-label="Toggle synced ayah" title="Toggle synced ayah" aria-pressed="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></button>
         <button id="shareBtn" type="button" class="ctrl-btn" aria-label="Copy link"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
         <a id="playerDl" class="ctrl-btn" target="_blank" rel="noopener" aria-label="Download Denoised"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></a>
         <button id="playerCloseBtn" type="button" class="ctrl-btn" aria-label="Close player" title="Close player"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
@@ -476,6 +486,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=102"></script>
+  <script defer src="/js/app.js?v=107"></script>
 </body>
 </html>

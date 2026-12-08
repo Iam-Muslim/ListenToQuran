@@ -127,7 +127,14 @@ export function resolveBestAudioTarget(rec, num) {
   return { url: `${masterBase}/${pad}.${masterFmt}`, format: masterFmt, tier: "flac" };
 }
 
+export function normalizeDisplayNameEn(name) {
+  const s = String(name || "").trim();
+  if (!s || s !== s.toLowerCase()) return s;
+  return s.replace(/\b([a-z])/g, (m) => m.toUpperCase());
+}
+
 export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
+  const nameEn = normalizeDisplayNameEn(rec.name_en);
   const avail = Array.isArray(rec.available_surahs) && rec.available_surahs.length
     ? rec.available_surahs
     : Array.from({ length: 114 }, (_, i) => i + 1);
@@ -144,8 +151,8 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
   return {
     id: rec.id,
     slug,
-    name: lang === "ar" ? rec.name_ar : rec.name_en,
-    name_en: rec.name_en,
+    name: lang === "ar" ? rec.name_ar : nameEn,
+    name_en: nameEn,
     name_ar: rec.name_ar,
     country: lang === "ar" ? (rec.country_ar || rec.country_en || "") : (rec.country_en || rec.country_ar || ""),
     country_en: rec.country_en || "",
@@ -199,7 +206,7 @@ export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
   return {
     reciter_id: rec.id,
     reciter_slug: slug,
-    reciter_name_en: rec.name_en,
+    reciter_name_en: normalizeDisplayNameEn(rec.name_en),
     reciter_name_ar: rec.name_ar,
     surah_number: num,
     surah: meta,

@@ -1,4 +1,4 @@
-import { findReciter, getSurahMeta, loadLiveCatalog } from "./api/v1/_catalog.js";
+import { API_ORIGIN, findReciter, getSurahMeta, loadLiveCatalog, normalizeDisplayNameEn, resolveBestAudioTarget } from "./api/v1/_catalog.js";
 
 const SITE_ORIGIN = "https://listen2quran.app";
 const SKIP_PREFIXES = ["/api/v1/", "/audio/", "/css/", "/js/", "/assets/"];
@@ -7,13 +7,36 @@ function shouldSkipPath(pathname) {
   if (!pathname || pathname === "/") return true;
   const lower = pathname.toLowerCase();
   if (SKIP_PREFIXES.some((p) => lower.startsWith(p))) return true;
-  // Skip any static file with an extension (e.g. .js, .css, .png, .xml, .txt, .html, .webmanifest)
   const lastSeg = lower.slice(lower.lastIndexOf("/") + 1);
   if (lastSeg.includes(".")) return true;
   return false;
 }
 
-function buildPageMeta(pathname, catalog) {
+function prefersArabic(request) {
+  const header = (request.headers.get("accept-language") || "").toLowerCase();
+  if (!header) return false;
+  let arQ = -1;
+  let enQ = -1;
+  for (const part of header.split(",")) {
+    const [tagRaw, ...params] = part.trim().split(";");
+    const tag = (tagRaw || "").trim();
+    if (!tag) continue;
+    let q = 1;
+    for (const p of params) {
+      const m = p.trim().match(/^q=([0-9.]+)$/);
+      if (m) q = Number(m[1]);
+    }
+    if ((tag === "ar" || tag.startsWith("ar-")) && q > arQ) arQ = q;
+    if ((tag === "en" || tag.startsWith("en-")) && q > enQ) enQ = q;
+  }
+  return arQ > 0 && arQ >= enQ;
+}
+
+function escapeJsonLd(obj) {
+  return JSON.stringify(obj).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+}
+
+function buildPageMeta(pathname, catalog, isAr) {
   const clean = pathname.replace(/\/+$/, "") || "/";
   const segments = clean.slice(1).split("/").map((s) => {
     try { return decodeURIComponent(s); } catch (_) { return s; }
@@ -26,39 +49,71 @@ function buildPageMeta(pathname, catalog) {
     const surah = (Number.isInteger(surahNum) && surahNum >= 1 && surahNum <= 114) ? getSurahMeta(surahNum) : null;
     if (rec && surah) {
       const slug = rec.slug || rec.id;
+      const nameEn = normalizeDisplayNameEn(rec.name_en);
       const url = `${SITE_ORIGIN}/compare/${encodeURIComponent(slug)}/${surah.number}`;
-      return {
-        title: `Before & After: ${rec.name_en} — Surah ${surah.name_en} (${surah.number}) · Listen2Quran`,
-        ogTitle: `Before & After: ${rec.name_en} — Surah ${surah.name_en} (${surah.name_ar})`,
-        description: `Compare the original recording vs. 48 kHz SAWT V6.2 Pro denoised recitation of Surah ${surah.name_en} by ${rec.name_en} (${rec.name_ar}) at the exact same second.`,
-        url,
-        noindex: false,
-      };
+      return isAr
+        ? {
+            title: `قبل وبعد: ${rec.name_ar} — سورة ${surah.name_ar} (${surah.number}) · استمع للقرآن العظيم`,
+            ogTitle: `قبل وبعد: ${rec.name_ar} — سورة ${surah.name_ar}`,
+            description: `استمع للفرق بين التسجيل الأصلي والصوت المنقى بدقة 48 kHz بتقنية SAWT V6.2 Pro لسورة ${surah.name_ar} بصوت ${rec.name_ar} في نفس الثانية.`,
+            url,
+            noindex: false,
+            jsonLd: null,
+          }
+        : {
+            title: `Before & After: ${nameEn} — Surah ${surah.name_en} (${surah.number}) · Listen2Quran`,
+            ogTitle: `Before & After: ${nameEn} — Surah ${surah.name_en} (${surah.name_ar})`,
+            description: `Compare the original recording vs. 48 kHz SAWT V6.2 Pro denoised recitation of Surah ${surah.name_en} by ${nameEn} (${rec.name_ar}) at the exact same second.`,
+            url,
+            noindex: false,
+            jsonLd: null,
+          };
     }
-    return {
-      title: "Before & After Audio Comparison · Listen2Quran",
-      ogTitle: "Before & After — Hear the 48 kHz Restoration Difference · Listen2Quran",
-      description: "Switch between original Quran recordings and 48 kHz SAWT V6.2 Pro noise-free restored audio at the exact same second.",
-      url: `${SITE_ORIGIN}/compare`,
-      noindex: false,
-    };
+    return isAr
+      ? {
+          title: "مقارنة الصوت قبل وبعد التنقية · استمع للقرآن العظيم",
+          ogTitle: "قبل وبعد — اسمع فرق التنقية 48 kHz · استمع للقرآن العظيم",
+          description: "بدّل بين التسجيل الأصلي والصوت المنقى بدقة 48 kHz بدون ضوضاء في نفس الثانية.",
+          url: `${SITE_ORIGIN}/compare`,
+          noindex: false,
+          jsonLd: null,
+        }
+      : {
+          title: "Before & After Audio Comparison · Listen2Quran",
+          ogTitle: "Before & After — Hear the 48 kHz Restoration Difference · Listen2Quran",
+          description: "Switch between original Quran recordings and 48 kHz SAWT V6.2 Pro noise-free restored audio at the exact same second.",
+          url: `${SITE_ORIGIN}/compare`,
+          noindex: false,
+          jsonLd: null,
+        };
   }
 
   if (first === "api") {
     const ep = segments[1] ? segments[1].toLowerCase() : "";
     const url = ep ? `${SITE_ORIGIN}/api/${encodeURIComponent(ep)}` : `${SITE_ORIGIN}/api`;
-    return {
-      title: "Developer API — Free Keyless Quran Audio & Timing Sync · Listen2Quran",
-      ogTitle: "Listen2Quran Developer API — Free 48 kHz Audio & Timing Sync",
-      description: "Free, keyless REST API for 48 kHz noise-free Quran recitations (FLAC/M4A with HTTP 206 seeking) and letter/word timing sync.",
-      url,
-      noindex: false,
-    };
+    return isAr
+      ? {
+          title: "واجهة المطورين API — صوت قرآن 48 kHz وتوقيت الحروف والكلمات مجاناً · استمع للقرآن العظيم",
+          ogTitle: "واجهة المطورين Listen2Quran API — صوت 48 kHz ومزامنة التوقيت",
+          description: "واجهة برمجية مجانية بدون مفتاح لتلاوات القرآن المنقاة 48 kHz ومزامنة توقيت الحروف والكلمات.",
+          url,
+          noindex: false,
+          jsonLd: null,
+        }
+      : {
+          title: "Developer API — Free Keyless Quran Audio & Timing Sync · Listen2Quran",
+          ogTitle: "Listen2Quran Developer API — Free 48 kHz Audio & Timing Sync",
+          description: "Free, keyless REST API for 48 kHz noise-free Quran recitations (FLAC/M4A with HTTP 206 seeking) and letter/word timing sync.",
+          url,
+          noindex: false,
+          jsonLd: null,
+        };
   }
 
   const rec = findReciter(catalog, segments[0]);
   if (rec) {
     const slug = rec.slug || rec.id;
+    const nameEn = normalizeDisplayNameEn(rec.name_en);
     const avail = Array.isArray(rec.available_surahs) && rec.available_surahs.length
       ? rec.available_surahs
       : Array.from({ length: 114 }, (_, i) => i + 1);
@@ -66,24 +121,71 @@ function buildPageMeta(pathname, catalog) {
     const validSurah = (Number.isInteger(surahNum) && avail.includes(surahNum)) ? getSurahMeta(surahNum) : null;
 
     if (validSurah) {
+      const pad = String(validSurah.number).padStart(3, "0");
       const url = `${SITE_ORIGIN}/${encodeURIComponent(slug)}/${validSurah.number}`;
-      return {
-        title: `Surah ${validSurah.name_en} (${validSurah.number}) — ${rec.name_en} · Listen2Quran`,
-        ogTitle: `Surah ${validSurah.name_en} (${validSurah.name_ar}) — ${rec.name_en}`,
-        description: `Listen to pure 48 kHz noise-free recitation of Surah ${validSurah.name_en} (${validSurah.name_ar}) by ${rec.name_en} (${rec.name_ar}) — zero hiss, zero hum.`,
+      const audioContentUrl = `${API_ORIGIN}/audio/${encodeURIComponent(slug)}/${pad}`;
+      const bestTarget = resolveBestAudioTarget(rec, validSurah.number);
+      const fmtMap = { m4a: "audio/mp4", flac: "audio/flac", mp3: "audio/mpeg", opus: "audio/ogg" };
+      const encodingFormat = fmtMap[String(bestTarget?.format || "m4a").toLowerCase()] || "audio/mp4";
+      const jsonLd = {
+        "@context": "https://schema.org",
+        "@type": "AudioObject",
+        name: `Surah ${validSurah.name_en} (${validSurah.number}) — ${nameEn}`,
+        alternateName: `سورة ${validSurah.name_ar} — ${rec.name_ar}`,
+        description: `Pure 48 kHz noise-free restored Quran recitation of Surah ${validSurah.name_en} (${validSurah.ayahs} ayahs) by ${nameEn}.`,
         url,
-        noindex: false,
+        contentUrl: audioContentUrl,
+        encodingFormat,
+        inLanguage: "ar",
+        isAccessibleForFree: true,
+        byArtist: {
+          "@type": "Person",
+          name: nameEn,
+          alternateName: rec.name_ar,
+        },
+        publisher: {
+          "@type": "Organization",
+          name: "Listen2Quran",
+          url: SITE_ORIGIN,
+        },
       };
+      return isAr
+        ? {
+            title: `سورة ${validSurah.name_ar} (${validSurah.number}) — ${rec.name_ar} · استمع للقرآن العظيم`,
+            ogTitle: `سورة ${validSurah.name_ar} — ${rec.name_ar}`,
+            description: `استمع لتلاوة سورة ${validSurah.name_ar} (${validSurah.ayahs} آية) بصوت ${rec.name_ar} بدقة 48 kHz نقية بدون ضوضاء أو مؤثرات.`,
+            url,
+            noindex: false,
+            jsonLd,
+          }
+        : {
+            title: `Surah ${validSurah.name_en} (${validSurah.number}) — ${nameEn} · Listen2Quran`,
+            ogTitle: `Surah ${validSurah.name_en} (${validSurah.name_ar}) — ${nameEn}`,
+            description: `Listen to pure 48 kHz noise-free recitation of Surah ${validSurah.name_en} (${validSurah.name_ar}) by ${nameEn} (${rec.name_ar}) — zero hiss, zero hum.`,
+            url,
+            noindex: false,
+            jsonLd,
+          };
     }
 
     const url = `${SITE_ORIGIN}/${encodeURIComponent(slug)}`;
-    return {
-      title: `${rec.name_en} (${rec.name_ar}) — ${avail.length} Restored Surahs · Listen2Quran`,
-      ogTitle: `${rec.name_en} (${rec.name_ar}) · Listen2Quran`,
-      description: `Listen to ${avail.length} pure 48 kHz noise-free Quran recitations by ${rec.name_en} (${rec.name_ar}) — instant streaming and download.`,
-      url,
-      noindex: false,
-    };
+    return isAr
+      ? {
+          title: `${rec.name_ar} — ${avail.length} سورة منقاة 48 kHz · استمع للقرآن العظيم`,
+          ogTitle: `${rec.name_ar} · استمع للقرآن العظيم`,
+          description: `استمع وحمّل ${avail.length} سورة من القرآن الكريم بصوت ${rec.name_ar} بدقة 48 kHz نقية بدون ضوضاء.`,
+          url,
+          noindex: false,
+          jsonLd: null,
+        }
+      : {
+          title: `${nameEn} (${rec.name_ar}) — ${avail.length} Restored Surahs · Listen2Quran`,
+          ogTitle: `${nameEn} (${rec.name_ar}) · Listen2Quran`,
+          description: `Listen to ${avail.length} pure 48 kHz noise-free Quran recitations by ${nameEn} (${rec.name_ar}) — instant streaming and download.`,
+          url,
+          noindex: false,
+          jsonLd: null,
+        };
   }
 
   return {
@@ -92,6 +194,7 @@ function buildPageMeta(pathname, catalog) {
     description: null,
     url: `${SITE_ORIGIN}/`,
     noindex: true,
+    jsonLd: null,
   };
 }
 
@@ -119,7 +222,8 @@ export async function onRequest(context) {
   } catch (_) {}
   if (!catalog) return response;
 
-  const meta = buildPageMeta(url.pathname, catalog);
+  const isAr = prefersArabic(request);
+  const meta = buildPageMeta(url.pathname, catalog, isAr);
   let rewriter = new HTMLRewriter();
 
   if (meta.title) {
@@ -148,11 +252,26 @@ export async function onRequest(context) {
       element(el) { el.setAttribute("href", meta.url); },
     });
   }
-  if (meta.noindex) {
+  if (meta.noindex || meta.jsonLd) {
     rewriter = rewriter.on("head", {
-      element(el) { el.append('<meta name="robots" content="noindex, follow" />', { html: true }); },
+      element(el) {
+        if (meta.noindex) {
+          el.append('<meta name="robots" content="noindex, follow" />', { html: true });
+        }
+        if (meta.jsonLd) {
+          el.append(`<script type="application/ld+json">${escapeJsonLd(meta.jsonLd)}</script>`, { html: true });
+        }
+      },
     });
   }
 
-  return rewriter.transform(response);
+  const transformed = rewriter.transform(response);
+  const outHeaders = new Headers(transformed.headers);
+  outHeaders.append("Vary", "Accept-Language");
+  outHeaders.set("Cache-Control", "no-cache, must-revalidate");
+  return new Response(transformed.body, {
+    status: transformed.status,
+    statusText: transformed.statusText,
+    headers: outHeaders,
+  });
 }

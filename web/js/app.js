@@ -286,9 +286,9 @@ class QuranAudioEngine {
       const srcOrig = ctx.createMediaElementSource(this.abOriginal);
       const anaRest = ctx.createAnalyser();
       const anaOrig = ctx.createAnalyser();
-      anaRest.fftSize = 256;
+      anaRest.fftSize = 1024;
       anaRest.smoothingTimeConstant = 0.78;
-      anaOrig.fftSize = 256;
+      anaOrig.fftSize = 1024;
       anaOrig.smoothingTimeConstant = 0.78;
 
       const gainRest = ctx.createGain();
@@ -759,6 +759,8 @@ const I18N = {
     audioError: "Could not load audio.",
     compareKicker: "A/B Studio Monitor · Zero-Gap Crossfade",
     holdOriginal: "Hold for Original",
+    visWave: "Wave",
+    visSpectrum: "Spectrum",
     abKbdHint: "Space play · A / B switch · L loop 10s · ← → seek",
     mutedToast: "Muted",
     unmutedToast: "Unmuted",
@@ -812,6 +814,8 @@ const I18N = {
     audioError: "تعذّر تشغيل الصوت حالياً، حاول مرة أخرى.",
     compareKicker: "مقارنة استوديو فورية · تبديل بلا أي انقطاع",
     holdOriginal: "اضغط مطولاً للأصلي",
+    visWave: "الموجة",
+    visSpectrum: "الطيف",
     abKbdHint: "Space تشغيل · A / B تبديل · L تكرار 10ث · ← → تقديم",
     mutedToast: "تم كتم الصوت",
     unmutedToast: "تم تشغيل الصوت",
@@ -840,6 +844,8 @@ const state = {
   compareReciterId: null,
   compareSurah: 76,
   abLoading: false,
+  abVisMode: "wave",
+  ayahStripOpen: safeGet("l2q_ayah_strip", "1") !== "0",
   apiEndpoint: "catalog",
   apiConsoleTab: "response",
   apiRespMode: "body",
@@ -863,6 +869,11 @@ function showToast(msg) {
 function getAvailableSurahs(rec) {
   if (rec && Array.isArray(rec.available_surahs) && rec.available_surahs.length) return rec.available_surahs;
   return Array.from({ length: 114 }, (_, i) => i + 1);
+}
+function normalizeDisplayNameEn(name) {
+  const s = String(name || "").trim();
+  if (!s || s !== s.toLowerCase()) return s;
+  return s.replace(/\b([a-z])/g, (m) => m.toUpperCase());
 }
 let reciterLookupCatalog = null;
 let reciterLookupMap = new Map();
@@ -1094,6 +1105,7 @@ function applyRouteFromLocation({ fromPopState = false, isInitial = false } = {}
       } else {
         renderPlayerUI();
         syncSurahPlayingCards();
+        quranTimeline.syncTrack(rec, route.surah);
       }
       setTimeout(() => {
         document.querySelector(".surah-card.is-playing")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1411,15 +1423,13 @@ function getReciterPageSize() {
 
 function buildReciterCard(rec, idx, isAr) {
   const avail = getAvailableSurahs(rec);
-  const card = document.createElement("article");
+  const card = document.createElement("a");
   const isRecPlaying = state.playerActive && state.playingReciter?.id === rec.id && !player.audio.paused;
   card.className = "reciter-card" + (isRecPlaying ? " is-now-playing" : "");
-  card.setAttribute("role", "button");
-  card.setAttribute("tabindex", "0");
+  card.href = buildRoutePath("reciter", { reciter: rec, includeSurah: false });
   card.dataset.recId = rec.id;
   const [pTop, pBot] = getReciterPalette(rec);
-  const ctry = isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country);
-  const metaText = [ctry, `${avail.length} ${t("surahsCount")}`].filter(Boolean).join(" · ");
+  const metaText = `${avail.length} ${t("surahsCount")}`;
   card.innerHTML = `
     <div class="nameplate" style="background: linear-gradient(155deg, ${pTop} 0%, ${pBot} 100%);">
       <div class="nameplate-ar" lang="ar" dir="rtl">${rec.name_ar}</div>
@@ -1429,6 +1439,7 @@ function buildReciterCard(rec, idx, isAr) {
     <div class="reciter-meta">${metaText}</div>
   `;
   card.querySelector(".quick-play-btn").addEventListener("click", (e) => {
+    e.preventDefault();
     e.stopPropagation();
     if (state.playerActive && state.playingReciter?.id === rec.id && state.currentSurah) {
       player.togglePlay().then(renderPlayerUI).catch(() => showToast(t("audioError")));
@@ -1438,14 +1449,10 @@ function buildReciterCard(rec, idx, isAr) {
     playSurah(rec, targetNum);
   });
   card.addEventListener("click", (e) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) {
-      window.open(buildRoutePath("reciter", { reciter: rec, includeSurah: false }), "_blank", "noopener");
-      return;
-    }
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
     openReciter(rec.id);
-  });
-  card.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openReciter(rec.id); }
   });
   return card;
 }
@@ -1461,7 +1468,7 @@ function renderReciters(opts) {
     const avail = getAvailableSurahs(r);
     if (f === "recommended" && !r.recommended) return false;
     if (!q) return true;
-    return normalizeAr(`${r.name_en} ${r.name_ar} ${r.country_en} ${r.country_ar}`).includes(q);
+    return normalizeAr(`${r.name_en} ${r.name_ar}`).includes(q);
   });
   if ($("reciterCountPill")) $("reciterCountPill").textContent = String(list.length);
   const moreWrap = $("reciterMoreWrap");
@@ -1505,8 +1512,6 @@ function renderReciterHeader() {
   if (!rec) return;
   const isAr = state.lang === "ar";
   const avail = getAvailableSurahs(rec);
-  const words = rec.name_ar.trim().split(/\s+/);
-  $("recCrest").textContent = words[words.length - 1] || rec.name_ar;
   $("recName").textContent = isAr ? rec.name_ar : rec.name_en;
   const _ctry = isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country);
   const _rew = isAr ? (rec.rewayah_ar || rec.rewayah || "حفص عن عاصم") : (rec.rewayah || "Hafs");
@@ -1524,6 +1529,22 @@ function renderReciterHeader() {
   const crest = $("recCrest");
   if (crest) {
     crest.style.background = `linear-gradient(155deg, ${pTop} 0%, ${pBot} 100%)`;
+    crest.setAttribute("lang", "ar");
+    crest.setAttribute("dir", "rtl");
+    const words = (rec.name_ar || "قرآن").trim().split(/\s+/);
+    if (words.length >= 2) {
+      const first = words[0];
+      const last = words[words.length - 1];
+      const maxLen = Math.max(first.length, last.length);
+      crest.style.setProperty("--crest-fs", maxLen >= 9 ? "0.78rem" : maxLen >= 7 ? "0.86rem" : "0.98rem");
+      crest.style.setProperty("--crest-fs-sm", maxLen >= 9 ? "0.58rem" : maxLen >= 7 ? "0.65rem" : "0.74rem");
+      crest.innerHTML = `<span>${first}</span><span>${last}</span>`;
+    } else {
+      const single = words[0] || "قرآن";
+      crest.style.setProperty("--crest-fs", single.length >= 8 ? "0.86rem" : "1.05rem");
+      crest.style.setProperty("--crest-fs-sm", single.length >= 8 ? "0.64rem" : "0.78rem");
+      crest.textContent = single;
+    }
   }
 }
 
@@ -1627,10 +1648,6 @@ function renderSurahs(force = false) {
         bm.innerHTML = nowSaved ? SVG_BM_FILL : SVG_BM;
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.shiftKey) {
-        window.open(buildRoutePath("reciter", { reciter: state.viewedReciter, surah: num, includeSurah: true }), "_blank", "noopener");
-        return;
-      }
       playSurah(state.viewedReciter, num);
     });
     container.addEventListener("keydown", (e) => {
@@ -1725,6 +1742,7 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   }
   renderPlayerUI();
   syncSurahPlayingCards();
+  quranTimeline.syncTrack(rec, num);
   const streamUrl = getStreamUrl(rec, num);
   const fallbackUrl = getFallbackAudioUrl(rec, num, false);
   try {
@@ -2109,8 +2127,107 @@ function startABVisualizer() {
     if (pillLeftEl) pillLeftEl.textContent = isRtl ? inLabel : outLabel;
     if (pillRightEl) pillRightEl.textContent = isRtl ? outLabel : inLabel;
 
-    // 100% Real-Time Live AnalyserNode waveform (1x audio streaming ONLY, zero extra fetch!)
+    // 100% Real-Time Live AnalyserNode data (1x audio streaming ONLY, zero extra fetch!)
     const meter = isPlayingAB ? player.getABMeterData() : null;
+    const dbPillEl = $("abDbPill");
+
+    if (state.abVisMode === "spectrum") {
+      if (centerTimeEl) centerTimeEl.style.display = "none";
+      if (dbPillEl) {
+        dbPillEl.classList.add("is-show");
+        if (meter) {
+          const origDb = Math.round(meter.orig.db);
+          const restDb = Math.round(meter.rest.db);
+          const deltaDb = Math.round(restDb - origDb);
+          const sign = deltaDb <= 0 ? "" : "+";
+          const narrow = window.innerWidth <= 520;
+          dbPillEl.textContent = player.abUrls.original
+            ? (narrow ? `${origDb}→${restDb} dB (${sign}${deltaDb})` : `Orig ${origDb} dB · Denoised ${restDb} dB (${sign}${deltaDb} dB)`)
+            : (narrow ? `${restDb} dB` : `Denoised ${restDb} dB`);
+        } else {
+          dbPillEl.textContent = "Spectrum · dBFS";
+        }
+      }
+
+      const padL = 14 * dpr;
+      const padR = 14 * dpr;
+      const padT = 18 * dpr;
+      const padB = 26 * dpr;
+      const plotW = Math.max(1, w - padL - padR);
+      const plotH = Math.max(1, h - padT - padB);
+      const baseY = padT + plotH;
+
+      ctx.fillStyle = isDark ? "rgba(255,255,255,0.06)" : "rgba(20,25,24,0.06)";
+      for (let gRow = 0; gRow <= 3; gRow++) {
+        const gy = Math.round(padT + (plotH * gRow) / 3);
+        ctx.fillRect(padL, gy, plotW, Math.max(1, Math.round(dpr * 0.8)));
+      }
+
+      const BARS = 64;
+      const fRest = meter?.freqRest || null;
+      const fOrig = meter?.freqOrig || null;
+      const binCount = fRest ? fRest.length : 512;
+      const sampleRate = player._abCtx?.sampleRate || 48000;
+      const nyquist = sampleRate / 2;
+      const binHz = nyquist / binCount;
+      const fMin = 40;
+      const fMax = Math.min(16000, nyquist);
+      const logSpan = Math.log(fMax / fMin);
+      const stepW = plotW / BARS;
+      const barW = Math.max(2 * dpr, stepW * 0.68);
+      const rad = barW * 0.35;
+
+      for (let i = 0; i < BARS; i++) {
+        const freq0 = fMin * Math.exp((i / BARS) * logSpan);
+        const freq1 = fMin * Math.exp(((i + 1) / BARS) * logSpan);
+        const b0 = Math.max(1, Math.min(binCount - 1, Math.floor(freq0 / binHz)));
+        const b1 = Math.max(b0, Math.min(binCount - 1, Math.ceil(freq1 / binHz)));
+        let vOrig = 0;
+        let vRest = 0;
+        const nBins = (b1 - b0) + 1;
+        for (let b = b0; b <= b1; b++) {
+          if (fOrig) vOrig += fOrig[b];
+          if (fRest) vRest += fRest[b];
+        }
+        vOrig = vOrig / (nBins * 255);
+        vRest = vRest / (nBins * 255);
+
+        const x = padL + i * stepW + (stepW - barW) * 0.5;
+        if (fOrig && vOrig > 0.004) {
+          const oh = Math.max(2 * dpr, vOrig * plotH);
+          ctx.fillStyle = `rgba(${cOrig[0]}, ${cOrig[1]}, ${cOrig[2]}, ${isOrig ? 0.88 : 0.42})`;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x, baseY - oh, barW, oh, [rad, rad, 0, 0]);
+          else ctx.rect(x, baseY - oh, barW, oh);
+          ctx.fill();
+        }
+        if (fRest && vRest > 0.004) {
+          const rh = Math.max(2 * dpr, vRest * plotH);
+          ctx.fillStyle = `rgba(${cRest[0]}, ${cRest[1]}, ${cRest[2]}, ${isOrig ? 0.32 : 0.92})`;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(x, baseY - rh, barW, rh, [rad, rad, 0, 0]);
+          else ctx.rect(x, baseY - rh, barW, rh);
+          ctx.fill();
+        }
+      }
+
+      ctx.font = `${Math.round(10 * dpr)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.fillStyle = isDark ? "rgba(255,255,255,0.45)" : "rgba(20,25,24,0.48)";
+      ctx.textAlign = "center";
+      const freqMarks = [[60, "60 Hz"], [250, "250 Hz"], [1000, "1 kHz"], [4000, "4 kHz"], [12000, "12 kHz"]];
+      for (const [hz, lbl] of freqMarks) {
+        if (hz < fMin || hz > fMax) continue;
+        const pos = Math.log(hz / fMin) / logSpan;
+        ctx.fillText(lbl, padL + plotW * pos, h - 8 * dpr);
+      }
+
+      if (isPlayingAB || isDragging || settling) drawABOverview();
+      abVisRaf = requestAnimationFrame(draw);
+      return;
+    }
+
+    if (centerTimeEl) centerTimeEl.style.display = "";
+    if (dbPillEl) dbPillEl.classList.remove("is-show");
     let liveAmp = 0;
     if (meter) {
       abRestAccum = Math.max(abRestAccum, meter.rest.pct / 100);
@@ -2882,6 +2999,568 @@ function initCustomSelects() {
   document.addEventListener("click", () => closeAllDropdowns());
 }
 
+
+// ── Exact 1-to-1 Port of Flutter TimingSystem + QuranTimelineBar ─────────
+const QuranTiming = (() => {
+  const memCache = new Map();
+  const inFlight = new Map();
+  const textCache = new Map();
+  const ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+
+  function toArabicDigits(n) {
+    return String(n).replace(/[0-9]/g, (d) => ARABIC_DIGITS[d.charCodeAt(0) - 48]);
+  }
+  function normalizeForUthmanicFont(input) {
+    if (!input) return "";
+    return String(input).replace(/ࣰ/g, "ً").replace(/ࣱ/g, "ٌ").replace(/ࣲ/g, "ٍ");
+  }
+  function packWordOccKey(ayah, wordPos, occ) { return `${ayah}:${wordPos}:${occ}`; }
+  function packWordKey(ayah, wordPos) { return `${ayah}:${wordPos}`; }
+
+  function parseMp3QuranAyahs(rawAyahs) {
+    const textMap = new Map();
+    if (!Array.isArray(rawAyahs)) return textMap;
+    for (const rawAyah of rawAyahs) {
+      if (!Array.isArray(rawAyah) || rawAyah.length < 2 || !Array.isArray(rawAyah[1])) continue;
+      const ayahNum = Number(rawAyah[0]) | 0;
+      if (ayahNum <= 0) continue;
+      const wordsForAyah = new Map();
+      for (const rawWord of rawAyah[1]) {
+        if (Array.isArray(rawWord) && rawWord.length >= 2 && rawWord[0] != null && rawWord[1] != null) {
+          const pos = Number(rawWord[0]) | 0;
+          const txt = normalizeForUthmanicFont(rawWord[1]);
+          if (pos > 0 && txt) wordsForAyah.set(pos, txt);
+        }
+      }
+      if (wordsForAyah.size > 0) textMap.set(ayahNum, wordsForAyah);
+    }
+    return textMap;
+  }
+
+  function buildCanonicalSurahData(surahNumber, textMap, flat, ayahBounds, flatLetters = []) {
+    flat.sort((a, b) => (a.startMs - b.startMs) || (a.endMs - b.endMs));
+    const firstTiming = new Map();
+    for (const tw of flat) {
+      let byPos = firstTiming.get(tw.ayah);
+      if (!byPos) { byPos = new Map(); firstTiming.set(tw.ayah, byPos); }
+      if (!byPos.has(tw.position)) byPos.set(tw.position, tw);
+    }
+    const ayahNumbers = Array.from(textMap.keys()).sort((a, b) => a - b);
+    const ayahs = [];
+    for (const ayahNum of ayahNumbers) {
+      const rawWords = textMap.get(ayahNum);
+      const positions = Array.from(rawWords.keys()).sort((a, b) => a - b);
+      const bounds = ayahBounds.get(ayahNum);
+      const ayahStart = bounds ? bounds[0] : 0;
+      const ayahEnd = bounds ? bounds[1] : ayahStart;
+      const canonicalWords = [];
+      let lastKnownStart = ayahStart;
+      for (const pos of positions) {
+        const timed = firstTiming.get(ayahNum)?.get(pos);
+        const startMs = timed ? timed.startMs : lastKnownStart;
+        const endMs = timed ? timed.endMs : startMs;
+        if (timed) lastKnownStart = timed.startMs;
+        canonicalWords.push({ ayah: ayahNum, position: pos, text: rawWords.get(pos), startMs, endMs, occurrence: 1 });
+      }
+      ayahs.push({ ayahNumber: ayahNum, startMs: ayahStart, endMs: ayahEnd, words: canonicalWords });
+    }
+    const maxLetterPerOcc = new Map();
+    const maxLetterPerWord = new Map();
+    for (const l of flatLetters) {
+      const kOcc = packWordOccKey(l.ayah, l.wordPosition, l.occurrence);
+      if (l.letterIndex > (maxLetterPerOcc.get(kOcc) || 0)) maxLetterPerOcc.set(kOcc, l.letterIndex);
+      const kWord = packWordKey(l.ayah, l.wordPosition);
+      if (l.letterIndex > (maxLetterPerWord.get(kWord) || 0)) maxLetterPerWord.set(kWord, l.letterIndex);
+    }
+    return { surahNumber, ayahs, flatWords: flat, flatLetters, maxLetterPerOcc, maxLetterPerWord };
+  }
+
+  function parseMp3QuranV4(surahNumber, wordJson, letterJson, textMap) {
+    const data = wordJson?.data;
+    if (!data || typeof data !== "object") return null;
+    if (textMap.size === 0 && data.text?.ayahs) textMap = parseMp3QuranAyahs(data.text.ayahs);
+    if (textMap.size === 0) return null;
+    const flatLetters = [];
+    const rawLetters = letterJson?.data?.letters;
+    if (Array.isArray(rawLetters)) {
+      for (const item of rawLetters) {
+        if (Array.isArray(item) && item.length >= 5) {
+          const occ = (item.length >= 6 && typeof item[5] === "number") ? (item[5] | 0) : 1;
+          flatLetters.push({ ayah: item[0] | 0, wordPosition: item[1] | 0, letterIndex: item[2] | 0, startMs: item[3] | 0, endMs: item[4] | 0, occurrence: occ });
+        }
+      }
+      flatLetters.sort((a, b) => (a.startMs - b.startMs) || (a.endMs - b.endMs) || (a.letterIndex - b.letterIndex));
+    }
+    const flat = [];
+    const ayahBounds = new Map();
+    const rawWords = data.words;
+    if (Array.isArray(rawWords)) {
+      for (const item of rawWords) {
+        if (!Array.isArray(item) || item.length < 4) continue;
+        const ayah = item[0] | 0, pos = item[1] | 0, startMs = item[2] | 0, endMs = item[3] | 0;
+        const wordText = textMap.get(ayah)?.get(pos);
+        if (!wordText) continue;
+        const occ = (item.length >= 5 && typeof item[4] === "number") ? (item[4] | 0) : 1;
+        flat.push({ ayah, position: pos, text: wordText, startMs, endMs, occurrence: occ });
+        const prev = ayahBounds.get(ayah);
+        if (!prev) ayahBounds.set(ayah, [startMs, endMs]);
+        else ayahBounds.set(ayah, [Math.min(startMs, prev[0]), Math.max(endMs, prev[1])]);
+      }
+    }
+    return buildCanonicalSurahData(surahNumber, textMap, flat, ayahBounds, flatLetters);
+  }
+
+  function parseQuranComV4(surahNumber, timingJson, textMap) {
+    if (!timingJson || textMap.size === 0) return null;
+    const root = timingJson.data || timingJson;
+    const timestamps = root?.timestamps || root?.verse_timings || root?.audio_file?.timestamps || root?.audio_file?.verse_timings;
+    if (!Array.isArray(timestamps)) return null;
+    const flat = [];
+    const ayahBounds = new Map();
+    for (const ts of timestamps) {
+      if (!ts || typeof ts !== "object") continue;
+      const parts = String(ts.verse_key || "").split(":");
+      const ayahNum = parts.length === 2 ? (parseInt(parts[1], 10) || 0) : 0;
+      if (ayahNum <= 0) continue;
+      if (typeof ts.timestamp_from === "number" && typeof ts.timestamp_to === "number") {
+        ayahBounds.set(ayahNum, [ts.timestamp_from | 0, ts.timestamp_to | 0]);
+      }
+      if (!Array.isArray(ts.segments)) continue;
+      for (const seg of ts.segments) {
+        if (!Array.isArray(seg) || seg.length < 3) continue;
+        const pos = seg[0] | 0, startMs = seg[1] | 0, endMs = seg[2] | 0;
+        const wordText = textMap.get(ayahNum)?.get(pos);
+        if (!wordText) continue;
+        flat.push({ ayah: ayahNum, position: pos, text: wordText, startMs, endMs, occurrence: 1 });
+        if (!ayahBounds.has(ayahNum)) ayahBounds.set(ayahNum, [startMs, endMs]);
+      }
+    }
+    return buildCanonicalSurahData(surahNumber, textMap, flat, ayahBounds);
+  }
+
+  function findActiveWord(flatWords, positionMs) {
+    if (!flatWords || !flatWords.length) return null;
+    let lo = 0, hi = flatWords.length - 1, candidate = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (flatWords[mid].startMs <= positionMs) { candidate = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    if (candidate < 0) return null;
+    const w = flatWords[candidate];
+    if (positionMs < w.endMs) return w;
+    for (let j = candidate - 1; j >= 0 && j >= candidate - 4; j--) {
+      const prev = flatWords[j];
+      if (prev.startMs <= positionMs && positionMs < prev.endMs) return prev;
+    }
+    return positionMs <= w.endMs + 400 ? w : null;
+  }
+
+  function findActiveAyah(ayahs, positionMs) {
+    if (!ayahs || !ayahs.length) return null;
+    let lo = 0, hi = ayahs.length - 1, candidate = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (ayahs[mid].startMs <= positionMs) { candidate = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return candidate >= 0 ? ayahs[candidate].ayahNumber : null;
+  }
+
+  function findActiveLetter(flatLetters, positionMs) {
+    if (!flatLetters || !flatLetters.length) return null;
+    let lo = 0, hi = flatLetters.length - 1, candidate = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (flatLetters[mid].startMs <= positionMs) { candidate = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    if (candidate < 0) return null;
+    const l = flatLetters[candidate];
+    return positionMs <= l.endMs + 180 ? l : null;
+  }
+
+  function computeLetterProgress(data, w, posMs) {
+    if (!data || !data.flatLetters.length || !w) return null;
+    const total = data.maxLetterPerOcc.get(packWordOccKey(w.ayah, w.position, w.occurrence))
+      || data.maxLetterPerWord.get(packWordKey(w.ayah, w.position))
+      || 0;
+    if (total <= 0) return null;
+    const l = findActiveLetter(data.flatLetters, posMs);
+    if (l && l.ayah === w.ayah && l.wordPosition === w.position && l.occurrence === w.occurrence) {
+      const span = l.endMs - l.startMs;
+      const withinLetter = span > 15 ? Math.max(0, Math.min(1, (posMs - l.startMs) / span)) : 1.0;
+      return Math.max(0, Math.min(1, ((l.letterIndex - 1) + withinLetter) / total));
+    }
+    return null;
+  }
+
+  async function fetchJsonSafe(url) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (_) { return null; }
+  }
+
+  async function fetchSurahTextMap(surahNum) {
+    if (textCache.has(surahNum)) return textCache.get(surahNum);
+    const apiBase = isHostedEdgeOrigin() ? "" : CANONICAL_API_BASE;
+    const json = await fetchJsonSafe(`${apiBase}/api/v1/text/${surahNum}`);
+    const map = parseMp3QuranAyahs(json?.data?.ayahs);
+    if (map.size > 0) {
+      if (textCache.size >= 8) textCache.delete(textCache.keys().next().value);
+      textCache.set(surahNum, map);
+    }
+    return map;
+  }
+
+  function fetchSurahTiming(rec, surahNum) {
+    if (!rec || !rec.timing_base_url || !surahNum) return Promise.resolve(null);
+    const slug = getReciterSlug(rec);
+    const key = `${slug}:${surahNum}`;
+    if (memCache.has(key)) return Promise.resolve(memCache.get(key));
+    if (inFlight.has(key)) return inFlight.get(key);
+    const apiBase = isHostedEdgeOrigin() ? "" : CANONICAL_API_BASE;
+    const isQuranCom = String(rec.timing_base_url).toLowerCase().includes("quran.com");
+    const promise = (async () => {
+      const [wordJson, letterJson, textMap] = await Promise.all([
+        fetchJsonSafe(`${apiBase}/api/v1/timing/${encodeURIComponent(slug)}/${surahNum}?level=word`),
+        isQuranCom ? Promise.resolve(null) : fetchJsonSafe(`${apiBase}/api/v1/timing/${encodeURIComponent(slug)}/${surahNum}?level=letter`),
+        fetchSurahTextMap(surahNum),
+      ]);
+      if (!wordJson || textMap.size === 0) return null;
+      const provider = wordJson.provider || (isQuranCom ? "quran_com_v4" : "mp3quran_v4");
+      const parsed = provider === "quran_com_v4"
+        ? parseQuranComV4(surahNum, wordJson, textMap)
+        : parseMp3QuranV4(surahNum, wordJson, letterJson, textMap);
+      if (parsed && parsed.ayahs.length > 0) {
+        if (memCache.size >= 4) memCache.delete(memCache.keys().next().value);
+        memCache.set(key, parsed);
+        return parsed;
+      }
+      return null;
+    })().finally(() => inFlight.delete(key));
+    inFlight.set(key, promise);
+    return promise;
+  }
+
+  return {
+    toArabicDigits, normalizeForUthmanicFont, parseMp3QuranAyahs,
+    parseMp3QuranV4, parseQuranComV4, findActiveWord, findActiveAyah,
+    findActiveLetter, computeLetterProgress, fetchSurahTiming,
+  };
+})();
+
+const quranTimeline = (() => {
+  const MAX_CACHED_AYAHS = 12;
+  let measureCtx = null;
+  let data = null;
+  let trackKey = "";
+  let loadToken = 0;
+  let measuredWidth = 0;
+  let measuredFontSize = 0;
+  let ayahByNumber = new Map();
+  let ayahChunkCache = new Map();
+  let displayedAyah = 1;
+  let displayedChunkIdx = 0;
+  let lastAyah = null;
+  let lastWordPos = null;
+  let lastWordOcc = null;
+  let activeWordPos = null;
+  let targetProgress = null;
+  let smoothProgress = 0;
+  let lastFrameTs = 0;
+  let rafId = 0;
+  let activeLineEl = null;
+  let wordEls = new Map();
+
+  function getFontSize() {
+    if (window.innerWidth <= 420) return 20;
+    if (window.innerWidth <= 640) return 22;
+    return 27;
+  }
+  function getWordGap(fs) { return fs >= 35 ? 12 : (fs <= 20 ? 7 : (fs <= 22 ? 8 : 10)); }
+  function getBadgeReserve(fs) { return fs >= 35 ? 36 : (fs <= 20 ? 26 : 30); }
+  function measureWordWidth(text, fs) {
+    if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+    measureCtx.font = `400 ${fs}px "UthmanicHafs", "Amiri", serif`;
+    return measureCtx.measureText(text).width * 1.08 + 2.0;
+  }
+
+  function chunksForAyah(ayahNumber) {
+    const cached = ayahChunkCache.get(ayahNumber);
+    if (cached) return cached;
+    const ayah = ayahByNumber.get(ayahNumber);
+    if (!data || !ayah || !ayah.words.length) return [];
+    const fs = measuredFontSize || getFontSize();
+    const wordGap = getWordGap(fs);
+    const badgeReserve = getBadgeReserve(fs);
+    const maxLineW = measuredWidth || 640;
+    const hasLetters = data.flatLetters.length > 0;
+    const prepared = [];
+    for (const w of ayah.words) {
+      const wPx = measureWordWidth(w.text, fs);
+      const maxL = hasLetters ? (data.maxLetterPerWord.get(`${w.ayah}:${w.position}`) || 0) : 0;
+      prepared.push({ word: w, pixelWidth: wPx, maxApiLetters: maxL });
+    }
+    const chunks = [];
+    let idx = 0, part = 0;
+    while (idx < prepared.length) {
+      const lineWords = [];
+      let usedW = 0;
+      while (idx < prepared.length) {
+        const wWidth = prepared[idx].pixelWidth;
+        const gap = lineWords.length === 0 ? 0 : wordGap;
+        const reserve = (idx === prepared.length - 1) ? badgeReserve : 0;
+        if (lineWords.length > 0 && (usedW + gap + wWidth + reserve) > maxLineW) break;
+        lineWords.push(prepared[idx]);
+        usedW += gap + wWidth;
+        idx++;
+      }
+      chunks.push({ ayahNumber: ayah.ayahNumber, chunkIndex: part++, isLastChunk: idx >= prepared.length, words: lineWords });
+    }
+    if (ayahChunkCache.size >= MAX_CACHED_AYAHS) ayahChunkCache.delete(ayahChunkCache.keys().next().value);
+    ayahChunkCache.set(ayahNumber, chunks);
+    return chunks;
+  }
+
+  function chunkIndexForWord(chunks, wordPosition) {
+    for (let i = 0; i < chunks.length; i++) {
+      const ws = chunks[i].words;
+      if (ws.length && wordPosition >= ws[0].word.position && wordPosition <= ws[ws.length - 1].word.position) return i;
+    }
+    return 0;
+  }
+
+  function applyWordHighlight(el, pw, isActive, isPast, progress) {
+    el.classList.toggle("is-active", isActive);
+    el.classList.toggle("is-past", !isActive && isPast);
+    if (isActive && pw.maxApiLetters > 0 && progress !== null && progress > 0 && progress < 0.999) {
+      const p = Math.max(0, Math.min(1, progress));
+      const edge = Math.min(1, p + 0.18);
+      el.classList.add("is-sweeping");
+      el.style.backgroundImage = `linear-gradient(to left, #FFFFFF 0%, #FFFFFF ${(p * 100).toFixed(2)}%, rgba(242, 239, 233, 0.42) ${(edge * 100).toFixed(2)}%, rgba(242, 239, 233, 0.42) 100%)`;
+    } else {
+      el.classList.remove("is-sweeping");
+      el.style.backgroundImage = "";
+    }
+  }
+
+  function renderChunk(chunk, animate = true) {
+    const stage = $("ayahStripStage");
+    if (!stage || !chunk) return;
+    if (activeLineEl) {
+      const oldEl = activeLineEl;
+      if (animate) {
+        oldEl.classList.remove("is-entering");
+        oldEl.classList.add("is-exiting");
+        setTimeout(() => oldEl.remove(), 90);
+      } else {
+        oldEl.remove();
+      }
+    }
+    const line = document.createElement("div");
+    line.className = "ayah-line" + (animate ? " is-entering" : "");
+    line.dataset.chunkKey = `${chunk.ayahNumber}_${chunk.chunkIndex}`;
+    wordEls = new Map();
+    for (const pw of chunk.words) {
+      const span = document.createElement("span");
+      span.className = "qtb-word";
+      span.textContent = pw.word.text;
+      const isActive = activeWordPos === pw.word.position;
+      const isPast = activeWordPos !== null && pw.word.position < activeWordPos;
+      applyWordHighlight(span, pw, isActive, isPast, isActive ? targetProgress : null);
+      span.addEventListener("click", () => {
+        lastAyah = pw.word.ayah;
+        lastWordPos = pw.word.position;
+        lastWordOcc = pw.word.occurrence;
+        activeWordPos = pw.word.position;
+        targetProgress = null;
+        smoothProgress = 0;
+        player.seek(pw.word.startMs / 1000);
+        updateWordClasses();
+      });
+      wordEls.set(pw.word.position, { el: span, pw });
+      line.appendChild(span);
+    }
+    if (chunk.isLastChunk) {
+      const badge = document.createElement("span");
+      badge.className = "qtb-badge";
+      badge.textContent = QuranTiming.toArabicDigits(chunk.ayahNumber);
+      line.appendChild(badge);
+    }
+    stage.appendChild(line);
+    activeLineEl = line;
+    const availW = stage.clientWidth;
+    const naturalW = line.offsetWidth || line.scrollWidth;
+    if (availW > 0 && naturalW > availW) {
+      line.style.setProperty("--qtb-scale", Math.max(0.65, (availW - 4) / naturalW).toFixed(3));
+    }
+  }
+
+  function updateWordClasses() {
+    for (const [pos, entry] of wordEls.entries()) {
+      const isActive = activeWordPos === pos;
+      const isPast = activeWordPos !== null && pos < activeWordPos;
+      applyWordHighlight(entry.el, entry.pw, isActive, isPast, isActive ? smoothProgress : null);
+    }
+  }
+
+  function updateVisibility() {
+    const strip = $("ayahStrip");
+    const btn = $("timingToggleBtn");
+    const rec = state.playingReciter;
+    const hasTiming = Boolean(state.playerActive && rec && rec.timing_base_url && state.currentSurah);
+    if (btn) {
+      btn.classList.toggle("is-hidden", !hasTiming);
+      btn.classList.toggle("is-active", hasTiming && state.ayahStripOpen);
+      btn.setAttribute("aria-pressed", state.ayahStripOpen ? "true" : "false");
+    }
+    if (!strip) return;
+    if (!hasTiming) {
+      strip.classList.add("is-hidden");
+      document.body.classList.remove("has-ayah-strip");
+      stopLoop();
+      return;
+    }
+    const [pTop, pBot] = getReciterPalette(rec);
+    strip.style.background = `linear-gradient(155deg, ${pTop} 0%, ${pBot} 100%)`;
+    strip.classList.remove("is-hidden");
+    strip.classList.toggle("is-collapsed", !state.ayahStripOpen);
+    document.body.classList.toggle("has-ayah-strip", state.ayahStripOpen);
+    if (state.ayahStripOpen && data) {
+      if (!player.audio.paused) startLoop();
+      else tick(performance.now());
+    } else {
+      stopLoop();
+    }
+  }
+
+  function prepareLayout() {
+    if (!data) return;
+    const stage = $("ayahStripStage");
+    const strip = $("ayahStrip");
+    const rawW = stage?.clientWidth || ((strip?.clientWidth || window.innerWidth) - 24);
+    const w = Math.max(180, Math.min(900, rawW - 12));
+    const fs = getFontSize();
+    if (Math.abs(measuredWidth - w) < 4 && measuredFontSize === fs && ayahChunkCache.size > 0) return;
+    measuredWidth = w;
+    measuredFontSize = fs;
+    ayahChunkCache.clear();
+  }
+
+  function tick(ts) {
+    rafId = 0;
+    if (!data || !state.ayahStripOpen || !state.playerActive || document.hidden) return;
+    prepareLayout();
+    const posMs = Math.round((player.audio.currentTime || 0) * 1000);
+    const w = QuranTiming.findActiveWord(data.flatWords, posMs);
+    const nextAyah = w ? w.ayah : QuranTiming.findActiveAyah(data.ayahs, posMs);
+    const nextPos = w ? w.position : null;
+    const nextOcc = w ? w.occurrence : null;
+
+    const sameWord = nextPos !== null && nextPos === lastWordPos && nextAyah === lastAyah && nextOcc === lastWordOcc;
+    let nextProgress = w ? QuranTiming.computeLetterProgress(data, w, posMs) : null;
+    if (sameWord && nextProgress === null && targetProgress !== null) nextProgress = targetProgress;
+
+    const targetAyah = (nextAyah !== null && ayahByNumber.has(nextAyah)) ? nextAyah : displayedAyah;
+    const chunks = chunksForAyah(targetAyah);
+    const targetChunk = (w && chunks.length)
+      ? chunkIndexForWord(chunks, w.position)
+      : (targetAyah !== displayedAyah ? 0 : displayedChunkIdx);
+
+    if (targetAyah !== displayedAyah || targetChunk !== displayedChunkIdx || !activeLineEl) {
+      const hadLine = Boolean(activeLineEl);
+      lastAyah = nextAyah; lastWordPos = nextPos; lastWordOcc = nextOcc;
+      activeWordPos = nextPos; targetProgress = nextProgress; smoothProgress = nextProgress ?? 0;
+      displayedAyah = targetAyah; displayedChunkIdx = targetChunk;
+      renderChunk(chunks[Math.max(0, Math.min(chunks.length - 1, targetChunk))], hadLine);
+    } else if (!sameWord) {
+      lastAyah = nextAyah; lastWordPos = nextPos; lastWordOcc = nextOcc;
+      activeWordPos = nextPos; targetProgress = nextProgress; smoothProgress = nextProgress ?? 0;
+      updateWordClasses();
+    } else if (nextProgress !== null) {
+      const dt = lastFrameTs ? Math.min(100, ts - lastFrameTs) : 16;
+      targetProgress = nextProgress;
+      smoothProgress = smoothProgress + (targetProgress - smoothProgress) * Math.min(1, dt / 45);
+      const entry = wordEls.get(activeWordPos);
+      if (entry) applyWordHighlight(entry.el, entry.pw, true, false, smoothProgress);
+    }
+    lastFrameTs = ts;
+    if (!player.audio.paused) rafId = requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    if (rafId || !data || !state.ayahStripOpen) return;
+    lastFrameTs = 0;
+    rafId = requestAnimationFrame(tick);
+  }
+  function stopLoop() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  }
+  function clear() {
+    stopLoop();
+    data = null; trackKey = ""; ayahByNumber = new Map(); ayahChunkCache.clear();
+    activeLineEl = null; wordEls = new Map();
+    const stage = $("ayahStripStage");
+    if (stage) stage.innerHTML = "";
+    updateVisibility();
+  }
+  async function syncTrack(rec, surahNum) {
+    updateVisibility();
+    if (!rec || !rec.timing_base_url || !surahNum) { clear(); return; }
+    const nextKey = `${getReciterSlug(rec)}:${surahNum}`;
+    if (nextKey === trackKey && data) {
+      if (!player.audio.paused && state.ayahStripOpen) startLoop();
+      return;
+    }
+    trackKey = nextKey;
+    const token = ++loadToken;
+    stopLoop();
+    data = null; ayahByNumber = new Map(); ayahChunkCache.clear();
+    activeLineEl = null; wordEls = new Map();
+    displayedAyah = 1; displayedChunkIdx = 0;
+    lastAyah = null; lastWordPos = null; lastWordOcc = null;
+    activeWordPos = null; targetProgress = null; smoothProgress = 0;
+
+    const stage = $("ayahStripStage");
+    if (stage) stage.innerHTML = '<div class="qtb-spinner" aria-hidden="true"></div>';
+
+    const loaded = await QuranTiming.fetchSurahTiming(rec, surahNum);
+    if (token !== loadToken) return;
+    if (!loaded || !loaded.ayahs.length) {
+      if (stage) stage.innerHTML = "";
+      $("ayahStrip")?.classList.add("is-hidden");
+      $("timingToggleBtn")?.classList.add("is-hidden");
+      return;
+    }
+    data = loaded;
+    ayahByNumber = new Map(loaded.ayahs.map((a) => [a.ayahNumber, a]));
+    displayedAyah = loaded.ayahs[0].ayahNumber;
+    if (stage) stage.innerHTML = "";
+    updateVisibility();
+    tick(performance.now());
+  }
+  function onResize() {
+    if (!data || !state.ayahStripOpen) return;
+    ayahChunkCache.clear();
+    measuredWidth = 0;
+    if (activeLineEl) {
+      activeLineEl.remove();
+      activeLineEl = null;
+    }
+    tick(performance.now());
+  }
+  if (typeof document !== "undefined" && document.fonts) {
+    document.fonts.ready.then(() => { if (data && state.ayahStripOpen) onResize(); }).catch(() => {});
+    if (typeof document.fonts.addEventListener === "function") {
+      document.fonts.addEventListener("loadingdone", () => { if (data && state.ayahStripOpen) onResize(); });
+    }
+  }
+  return { syncTrack, clear, updateVisibility, startLoop, stopLoop, onResize, tick };
+})();
+
 function bindEvents() {
   $("brandBtn").addEventListener("click", () => showView("home"));
   document.querySelectorAll("[data-nav]").forEach((btn) => {
@@ -2952,6 +3631,7 @@ function bindEvents() {
         drawABOverview(true);
         startABVisualizer();
       }
+      quranTimeline.onResize();
     });
   });
   $("backHomeBtn").addEventListener("click", () => showView("home"));
@@ -3071,6 +3751,7 @@ function bindEvents() {
     state.playingReciter = null;
     renderPlayerUI();
     syncSurahPlayingCards();
+    quranTimeline.clear();
     if (state.view === "reciter" && state.viewedReciter) {
       syncUrl(buildRoutePath("reciter", { reciter: state.viewedReciter, includeSurah: false }), { replace: true });
     }
@@ -3157,9 +3838,10 @@ function bindEvents() {
   player.audio.addEventListener("progress", syncSeekFill);
   player.audio.addEventListener("loadedmetadata", syncSeekFill);
   player.audio.addEventListener("waiting", () => setBuffering(true));
-  player.audio.addEventListener("playing", () => { setBuffering(false); if (state.view === "reciter") renderSurahs(); });
+  player.audio.addEventListener("playing", () => { setBuffering(false); if (state.view === "reciter") renderSurahs(); quranTimeline.startLoop(); });
   player.audio.addEventListener("canplay", () => setBuffering(false));
-  player.audio.addEventListener("pause", () => { setBuffering(false); if (state.view === "reciter") renderSurahs(); });
+  player.audio.addEventListener("pause", () => { setBuffering(false); if (state.view === "reciter") renderSurahs(); quranTimeline.stopLoop(); });
+  player.audio.addEventListener("seeked", () => quranTimeline.tick(performance.now()));
   player.audio.addEventListener("error", () => setBuffering(false));
   player.audio.addEventListener("ended", () => { if (!state.loop) stepSurah(1, { replaceHistory: true }); });
   if ("mediaSession" in navigator) {
@@ -3192,6 +3874,7 @@ function bindEvents() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopABVisualizer();
+      quranTimeline.stopLoop();
     } else {
       if (player.abActive && player._abCtx && player._abCtx.state !== "running") {
         player._abCtx.resume().catch(() => {});
@@ -3199,6 +3882,9 @@ function bindEvents() {
       if (state.view === "compare") {
         drawABOverview(true);
         startABVisualizer();
+      }
+      if (state.playerActive && state.ayahStripOpen && !player.audio.paused) {
+        quranTimeline.startLoop();
       }
     }
   });
@@ -3227,6 +3913,24 @@ function bindEvents() {
       drawABOverview(true);
       startABVisualizer();
     }
+  });
+  $("timingToggleBtn")?.addEventListener("click", () => {
+    state.ayahStripOpen = !state.ayahStripOpen;
+    safeSet("l2q_ayah_strip", state.ayahStripOpen ? "1" : "0");
+    quranTimeline.updateVisibility();
+  });
+  $("abVisToggle")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-vis]");
+    if (!btn) return;
+    const mode = btn.dataset.vis === "spectrum" ? "spectrum" : "wave";
+    if (state.abVisMode === mode) return;
+    state.abVisMode = mode;
+    document.querySelectorAll("#abVisToggle .ab-vis-btn").forEach((b) => {
+      const on = b.dataset.vis === mode;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    startABVisualizer();
   });
   $("abRestBtn").addEventListener("click", () => {
     player.switchABMode("restored");
@@ -3572,6 +4276,11 @@ async function fetchLiveCatalog() {
 }
 
 function hydrateFromCatalog(catalog) {
+  if (catalog && Array.isArray(catalog.reciters)) {
+    for (const r of catalog.reciters) {
+      if (r && r.name_en) r.name_en = normalizeDisplayNameEn(r.name_en);
+    }
+  }
   state.catalog = catalog;
   const defRec = getReciterById(catalog.default_reciter_id) || catalog.reciters[0];
   if (!state.compareReciterId || !getReciterById(state.compareReciterId)) {
