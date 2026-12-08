@@ -26,10 +26,10 @@ html {
 :root {
   --font-display: "Newsreader", Georgia, "Times New Roman", serif;
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-editorial: "Source Sans 3", "Inter", -apple-system, sans-serif;
+  --font-editorial: var(--font-ui);
   --font-ar-ui: "IBM Plex Sans Arabic", "Inter", sans-serif;
   --font-ar-quran: "Amiri", "Traditional Arabic", serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
 
   /* Light Mode: Warm Stone & Deep Forest Ink */
   --bg: #f6f4ef;
@@ -147,14 +147,15 @@ body.is-scrolled .topbar {
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
 }
 .topbar-inner {
-  min-height: 64px;
-  display: flex;
+  min-height: 62px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 14px;
 }
 
 .brand {
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -188,14 +189,15 @@ body.is-scrolled .topbar {
 
 /* Sliding Pill Navigation */
 .nav {
+  justify-self: center;
   position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
   border-radius: 999px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
+  background: transparent;
+  border: 1px solid transparent;
 }
 .nav-indicator {
   position: absolute;
@@ -231,7 +233,7 @@ body.is-scrolled .topbar {
 .nav-btn:hover { color: var(--ink); }
 .nav-btn.is-active { color: var(--ink); font-weight: 600; }
 
-.topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.topbar-actions { justify-self: end; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .icon-btn {
   height: 36px;
   min-width: 36px;
@@ -373,7 +375,7 @@ body.is-scrolled .topbar {
   border: 1px solid var(--border-strong);
   background: var(--bg-elev);
   color: var(--ink-muted);
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-size: 0.76rem;
   font-weight: 600;
   letter-spacing: 0.005em;
@@ -1937,15 +1939,16 @@ body.is-scrolled .topbar {
 .l2q-dd-empty { padding: 14px; text-align: center; font-size: 0.83rem; color: var(--ink-muted); }
 
 /* ── Footer ─────────────────────────────────────────────────────────────── */
-.footer { border-top: 1px solid var(--border); padding: 24px 0 calc(36px + env(safe-area-inset-bottom, 0px)); font-size: 0.81rem; color: var(--ink-muted); transition: padding-bottom 0.25s ease; }
+.footer { border-top: 1px solid var(--border); background: var(--bg-elev); padding: 22px 0 calc(28px + env(safe-area-inset-bottom, 0px)); font-size: 0.81rem; color: var(--ink-muted); transition: padding-bottom 0.25s ease; }
 body.has-player:not(.is-compare-view) .footer { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
-.footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.footer-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); }
-.footer-brand .brand-logo-img { width: 26px; height: 26px; }
-.footer-links { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.footer-links button, .footer-links a { border: 0; background: none; padding: 0; font-size: 0.81rem; color: var(--ink-muted); cursor: pointer; }
+.footer-inner { display: flex; flex-direction: column; gap: 14px; }
+.footer-row { display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; }
+.footer-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.92rem; color: var(--ink); }
+.footer-brand .brand-logo-img { width: 24px; height: 24px; }
+.footer-links { display: flex; align-items: center; gap: 6px 18px; flex-wrap: wrap; }
+.footer-links button, .footer-links a { border: 0; background: none; padding: 4px 0; min-height: 32px; display: inline-flex; align-items: center; font-size: 0.82rem; font-weight: 500; color: var(--ink-muted); cursor: pointer; transition: color 0.15s ease; }
 .footer-links button:hover, .footer-links a:hover { color: var(--ink); text-decoration: none; }
-.footer-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 0.77rem; }
+.footer-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.76rem; }
 
 /* ── Floating Audio Player Dock ─────────────────────────────────────────── */
 .player {
@@ -2087,9 +2090,39 @@ body.has-player:not(.is-compare-view) .player {
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 760px) {
   .wrap { padding: 0 14px; }
-  .topbar-inner { min-height: 58px; gap: 8px; }
+  .topbar-inner {
+    min-height: 0;
+    grid-template-columns: 1fr auto;
+    row-gap: 8px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .brand-logo-img { width: 28px; height: 28px; }
   .brand-title { font-size: 0.94rem; }
-  .nav-btn { padding: 6px 11px; font-size: 0.79rem; }
+  .icon-btn { height: 34px; min-width: 34px; padding: 0 10px; font-size: 0.78rem; }
+  .nav {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-self: stretch;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 3px;
+  }
+  .nav-indicator { border-radius: 9px; }
+  .nav-btn {
+    padding: 7px 4px;
+    font-size: 0.78rem;
+    text-align: center;
+    border-radius: 9px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .footer-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .footer-links { gap: 4px 16px; }
+  .footer-meta { flex-direction: column; align-items: flex-start; gap: 4px; }
   .hero-banner { grid-template-columns: 1fr; min-height: 0; }
   .hero-media { order: -1; min-height: 150px; border-inline-start: 0; border-bottom: 1px solid var(--border); }
   .hero-content { padding: 18px 18px 16px; }
