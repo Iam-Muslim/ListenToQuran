@@ -6,17 +6,22 @@ Base URL: https://listen2quraan.pages.dev
 Website: https://listen2quran.app
 Dataset: https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text
 
-## Instant App Bootstrap (Recommended for Mobile & Web Apps)
-- GET /api/v1/catalog — Single edge-cached bootstrap payload (~15 KB gzipped) returning all 23 reciters (with available_surahs, stream_available_surahs, stream_base_url, master_base_url, timing_base_url), url_templates, and all 114 surah names for 0 ms local navigation. Check `version` via /api/v1/health to refresh.
+## Instructions for AI Agents
+- Always use `https://listen2quraan.pages.dev` as the permanent API base URL in production apps (do not hardcode `listen2quran.app` or Hugging Face dataset URLs).
+- Bootstrap once at app startup via `GET /api/v1/catalog` (~15 KB gzipped) and cache locally; poll `GET /api/v1/health` to detect `version` updates.
+- Always check `reciter.available_surahs` before requesting a surah (not every reciter has all 114 surahs).
+- Always check `reciter.has_timing` before calling `/api/v1/timing/{slug}/{surah}` — reciters without timing return HTTP 404 `{ "error": "timing_unavailable", "has_timing": false }`.
+- Stream fast-start `.m4a` by default via `/audio/{slug}/{surah}` (supports HTTP 206 byte-range seeking); append `.flac` only when the user explicitly requests lossless 48 kHz master audio.
 
-## Audio REST API (Granular Lookups & Embeds)
-- GET /api/v1/reciters — List all reciters with slug, available_surahs, stream_format, master_format, has_timing, and timing_provider (?lang=en|ar, ?recommended=true).
-- GET /api/v1/reciters/{reciter_slug} — Full reciter profile and audio_files manifest.
+## Core Flow (Start Here)
+- GET /api/v1/catalog — Single edge-cached bootstrap payload (~15 KB gzipped) returning all reciters (with `available_surahs`, `stream_available_surahs`, `stream_base_url`, `master_base_url`, `has_timing`, `timing_provider`), `url_templates`, and all 114 surah names for 0 ms local navigation.
+- GET|HEAD /audio/{reciter_slug}/{surah} — Edge-cached HTTP 302 redirect straight to CDN with HTTP 206 byte-range seeking (streams fast-start `.m4a` by default per surah, falling back to `.flac` only if a surah has no M4A yet; append `.flac` for lossless master or `?download=1` for download).
+- GET /api/v1/timing/{reciter_slug}/{surah}?level=letter|word|ayah — Unified letter-by-letter, word-by-word, or ayah-by-ayah timestamps (`mp3quran_v4` & `quran_com_v4`). Returns 404 `{ "has_timing": false }` if unavailable.
+- GET /api/v1/text/{surah} — Official Hafs Uthmani Quran text aligned 1-to-1 with `/api/v1/timing/` indices.
+
+## Granular Reference Endpoints
+- GET /api/v1/reciters — List all reciters (`?lang=en|ar`, `?recommended=true`, `?rewayah=hafs`).
+- GET /api/v1/reciters/{reciter_slug} — Full reciter profile and `audio_files` manifest.
 - GET /api/v1/suwar — All 114 surahs with Arabic/English names and ayah counts.
-- GET /api/v1/surah/{reciter_slug}/{surah} — Returns audio_url, stream_url (fast-start M4A), master_url (48 kHz FLAC), and timing_url.
-- GET /audio/{reciter_slug}/{surah} — Edge-cached HTTP 302 redirect straight to CDN with HTTP 206 byte-range seeking (streams fast-start .m4a by default per surah, falling back to .flac only if a surah has no M4A yet; add .flac for lossless master).
-- GET /api/v1/health — Live catalog version, updated date, total reciters, and total surahs.
-
-## Timing & Sync API
-- GET /api/v1/timing/{reciter_slug}/{surah}?level=letter|word|ayah — Unified letter-by-letter, word-by-word, or ayah-by-ayah timestamps (MP3Quran v4 & Quran.com v4). Returns 404 { "has_timing": false } if timing is not yet available for a reciter.
-- GET /api/v1/text/{surah} — Official Hafs Uthmani Quran text aligned 1-to-1 with /api/v1/timing/ indices.
+- GET /api/v1/surah/{reciter_slug}/{surah} — Returns `audio_url`, `stream_url`, `download_url`, and `timing_url`.
+- GET /api/v1/health — Live catalog `version`, `updated` date, `total_reciters`, and `total_surahs`.

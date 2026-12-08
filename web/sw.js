@@ -1,6 +1,6 @@
-const SHELL_CACHE = "listen2quran-shell-v71";
+const SHELL_CACHE = "listen2quran-shell-v72";
 const SHELL_ASSETS = [
-  "/", "/index.html", "/css/style.css?v=71", "/js/app.js?v=71",
+  "/", "/index.html", "/css/style.css?v=72", "/js/app.js?v=72",
   "/assets/logo.png?v=71", "/assets/favicon.png?v=71", "/assets/hero-banner.webp?v=71", "/assets/feature-banner.webp?v=71"
 ];
 

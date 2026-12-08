@@ -33,7 +33,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" media="print" onload="this.media='all'" />
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" /></noscript>
   <style>:root { --hero-bg: url("/assets/hero-banner.webp?v=71"); --feature-bg: url("/assets/feature-banner.webp?v=71"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=71" />
+  <link rel="stylesheet" href="/css/style.css?v=72" />
 </head>
 <body>
 
@@ -280,185 +280,134 @@
 
     <!-- API -->
     <section id="view-api" class="view">
-      <div class="page-panel api-panel">
-        <div class="api-header">
-          <div class="api-header-copy">
+      <div class="api-shell">
+        <div class="api-head">
+          <div class="api-head-left">
             <h2 data-i18n="apiTitle">Developer API</h2>
-            <p data-i18n="apiDesc">Free, keyless Fast-Start M4A Audio and Letter/Word Timing Sync API — works dynamically for every reciter.</p>
+            <p class="api-head-sub" data-i18n="apiDesc">Free, keyless Quran audio (48 kHz) and timing sync API for all reciters.</p>
+            <div class="api-meta-line">
+              <button id="copyBaseBtn" type="button" class="api-base-inline" dir="ltr" title="Copy base URL">
+                <span class="api-base-dot" aria-hidden="true"></span>
+                <span id="apiBaseUrl">https://listen2quraan.pages.dev</span>
+              </button>
+              <span class="api-meta-sep" aria-hidden="true">·</span>
+              <span>No key</span>
+              <span class="api-meta-sep" aria-hidden="true">·</span>
+              <span>CORS *</span>
+              <span class="api-meta-sep" aria-hidden="true">·</span>
+              <span>HTTP 206</span>
+            </div>
           </div>
-          <div class="api-pills">
-            <span class="api-pill is-accent">Free</span>
-            <span class="api-pill">No API Key</span>
-            <span class="api-pill">CORS *</span>
-            <span class="api-pill">HTTP 206</span>
-          </div>
-        </div>
 
-        <div class="api-base-card">
-          <div class="api-base-row">
-            <span class="api-base-tag">BASE URL</span>
-            <code id="apiBaseUrl" class="api-base-url">https://listen2quraan.pages.dev</code>
-            <button id="copyBaseBtn" type="button" class="btn btn-sm" data-i18n="copy">Copy</button>
-          </div>
-          <div class="api-dataset-strip">
-            <div><strong>Permanent Host:</strong> Use <code>https://listen2quraan.pages.dev</code> in production apps so your integration never breaks.</div>
-            <div style="margin-top:6px;"><strong>Audio Archive:</strong> <a href="https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text" target="_blank" rel="noopener">TheGreatQuran/Quran-recite2text</a> — Raw 48 kHz masters live on Hugging Face; always call <code>/api/v1/</code> &amp; <code>/audio/</code> so future folder changes never break your app.</div>
-          </div>
-        </div>
-
-        <div class="api-branch-bar" role="tablist" aria-label="API Branch">
-          <button type="button" class="api-branch-btn is-active" data-api-branch="audio" data-i18n="apiBranchAudio" role="tab" aria-selected="true">Audio API</button>
-          <button type="button" class="api-branch-btn" data-api-branch="timing" data-i18n="apiBranchTiming" role="tab" aria-selected="false">Timing &amp; Sync API</button>
-        </div>
-
-        <div id="apiAudioEndpoints" class="api-block">
-          <div class="api-block-head">
-            <h3>Audio Endpoints</h3>
-            <span class="api-block-meta">7 routes · Edge-Cached JSON &amp; HTTP 302</span>
-          </div>
-          <div class="ep-table">
-            <div class="ep-row">
-              <span class="ep-method">GET</span>
-              <div class="ep-main">
-                <code class="ep-path">/api/v1/catalog</code>
-                <div class="ep-desc"><strong>Recommended for apps:</strong> Single edge-cached bootstrap (~15 KB gzipped) returning all reciters, <code>url_templates</code>, and all 114 <code>suwar</code> for instant 0 ms local navigation. Check <code>version</code> via <code>/api/v1/health</code>.</div>
-              </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/catalog" data-i18n="copy">Copy</button>
+          <div class="ai-split-wrap" id="aiSplitWrap">
+            <div class="ai-split">
+              <button id="copyAiPromptBtn" type="button" class="ai-split-main">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span data-i18n="apiCopyPrompt">Copy prompt</span>
+              </button>
+              <button id="aiMenuToggle" type="button" class="ai-split-caret" aria-haspopup="true" aria-expanded="false" aria-label="Prompt options">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
             </div>
-            <div class="ep-row">
-              <span class="ep-method">GET</span>
-              <div class="ep-main">
-                <code class="ep-path">/api/v1/reciters</code>
-                <div class="ep-desc">List all reciters with <code>slug</code>, <code>server</code>, <code>surah_list</code>, and <code>available_surahs</code>. Optional: <code>?lang=ar</code>, <code>?recommended=true</code>, <code>?rewayah=hafs</code>.</div>
-              </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/reciters" data-i18n="copy">Copy</button>
-            </div>
-            <div class="ep-row">
-              <span class="ep-method">GET</span>
-              <div class="ep-main">
-                <code class="ep-path">/api/v1/reciters/<em>{reciter_slug}</em></code>
-                <div class="ep-desc">Get a reciter's full profile and <code>audio_files</code> manifest using any <code>slug</code> or <code>id</code>.</div>
-              </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/reciters/{reciter_slug}" data-i18n="copy">Copy</button>
-            </div>
-            <div class="ep-row">
-              <span class="ep-method">GET</span>
-              <div class="ep-main">
-                <code class="ep-path">/api/v1/suwar</code>
-                <div class="ep-desc">Get all 114 surahs with Arabic/English names and ayah counts.</div>
-              </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/suwar" data-i18n="copy">Copy</button>
-            </div>
-            <div class="ep-row">
-              <span class="ep-method">GET</span>
-              <div class="ep-main">
-                <code class="ep-path">/api/v1/surah/<em>{reciter_slug}</em>/<em>{surah}</em></code>
-                <div class="ep-desc">Resolve <code>audio_url</code>, <code>stream_url</code>, and <code>download_url</code> (fast-start <code>.m4a</code>) for any surah (<code>1</code>–<code>114</code>).</div>
-              </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/surah/{reciter_slug}/{surah}" data-i18n="copy">Copy</button>
-            </div>
-            <div class="ep-row">
-              <span class="ep-method is-audio">AUDIO</span>
-              <div class="ep-main">
-                <code class="ep-path">/audio/<em>{reciter_slug}</em>/<em>{surah}</em></code>
-                <div class="ep-desc">Edge-cached HTTP 302 redirect straight to CDN (<code>GET</code> &amp; <code>HEAD</code>) with HTTP 206 byte-range seeking. Streams and downloads fast-start <code>.m4a</code> by default with automatic fallback if missing.</div>
-              </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/audio/{reciter_slug}/{surah}" data-i18n="copy">Copy</button>
-            </div>
-            <div class="ep-row">
-              <span class="ep-method">GET</span>
-              <div class="ep-main">
-                <code class="ep-path">/api/v1/health</code>
-                <div class="ep-desc">Service status, live catalog timestamp, total reciters, and total available surahs.</div>
-              </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/health" data-i18n="copy">Copy</button>
+            <div id="aiMenu" class="ai-menu" role="menu">
+              <button type="button" class="ai-menu-item" data-ai-action="copy-full">
+                <div><strong>Full API prompt</strong><span class="ai-menu-sub">Audio + timing endpoints</span></div>
+              </button>
+              <button type="button" class="ai-menu-item" data-ai-action="copy-audio">
+                <div><strong>Audio prompt only</strong><span class="ai-menu-sub">Catalog, streams, downloads</span></div>
+              </button>
+              <button type="button" class="ai-menu-item" data-ai-action="copy-timing">
+                <div><strong>Timing prompt only</strong><span class="ai-menu-sub">Letter/word timestamps + text</span></div>
+              </button>
+              <div class="ai-menu-div"></div>
+              <button type="button" class="ai-menu-item" data-ai-action="copy-llms">
+                <div><strong>Copy /llms.txt link</strong><span class="ai-menu-sub">For docs tools &amp; coding editors</span></div>
+              </button>
+              <button type="button" class="ai-menu-item" data-ai-action="preview">
+                <div><strong>View prompt</strong><span class="ai-menu-sub">Read before copying</span></div>
+              </button>
             </div>
           </div>
         </div>
 
-        <div id="apiTimingEndpoints" class="api-block" style="display:none;">
-          <div class="api-block-head">
-            <h3>Timing &amp; Quran Text Endpoints</h3>
-            <span class="api-block-meta">2 routes · MP3Quran v4 Letters &amp; Quran.com v4 Words</span>
+        <div id="apiMobileRail" class="api-mobile-rail" role="tablist" aria-label="API Endpoints"></div>
+        <div class="api-workbench">
+          <div class="api-dir-panel">
+            <div class="api-dir-sec"><span data-i18n="apiSecCore">Core</span><span>4</span></div>
+            <div id="apiCoreEpList"></div>
+            <div class="api-dir-sec"><span data-i18n="apiSecMore">More</span><span>5</span></div>
+            <div id="apiRefEpList"></div>
           </div>
-          <div class="ep-table">
-            <div class="ep-row">
-              <span class="ep-method is-timing">TIMING</span>
-              <div class="ep-main">
-                <code class="ep-path">/api/v1/timing/<em>{reciter_slug}</em>/<em>{surah}</em>?level=<em>letter|word|ayah</em></code>
-                <div class="ep-desc">Returns <code>letter</code> (default), <code>word</code>, or <code>ayah</code> timestamps (<code>mp3quran_v4</code>) or word segments (<code>quran_com_v4</code>). Returns <code>404 { has_timing: false }</code> if a reciter has no timing yet.</div>
+
+          <div class="api-inspector">
+            <div class="api-insp-top">
+              <div class="api-insp-title-line">
+                <h3 id="apiInspTitle" class="api-insp-title"></h3>
+                <button id="apiSendBtn" type="button" class="btn btn-primary btn-sm api-send-btn" title="Send request (Ctrl/Cmd + Enter)">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                  <span>Send</span>
+                </button>
               </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/timing/{reciter_slug}/{surah}" data-i18n="copy">Copy</button>
-            </div>
-            <div class="ep-row">
-              <span class="ep-method is-timing">TEXT</span>
-              <div class="ep-main">
-                <code class="ep-path">/api/v1/text/<em>{surah}</em></code>
-                <div class="ep-desc">Official Hafs Uthmani Quran text: <code>data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]</code> — matches <code>/api/v1/timing/</code> indices 1-to-1.</div>
+              <p id="apiInspDesc" class="api-insp-desc"></p>
+              <div class="api-req-bar">
+                <span id="apiInspMethod" class="api-ep-badge">GET</span>
+                <code id="apiInspUrl" class="api-req-url"></code>
+                <button id="apiCopyUrlBtn" type="button" class="btn btn-sm api-mini-btn" data-i18n="copy">Copy</button>
               </div>
-              <button type="button" class="btn btn-sm ep-copy" data-ep="/api/v1/text/{surah}" data-i18n="copy">Copy</button>
             </div>
-          </div>
-          <div class="timing-schema-grid">
-            <div class="timing-schema-box">
-              <h4>MP3Quran v4 Letter Tuple (<code>provider: "mp3quran_v4"</code>)</h4>
-              <code>data.letters[] = [ayah, word_idx, letter_idx, start_ms, end_ms, aligned, conf]</code>
-              <p>1-indexed ayah, word, and letter positions mapped directly onto <code>/api/v1/text/{surah}</code> for smooth letter-by-letter highlighting.</p>
+
+            <div id="apiParamTable" class="api-param-table"></div>
+            <div id="apiSchemaBar" class="api-schema-bar"></div>
+
+            <div id="apiAudioBox" class="api-audio-box">
+              <div class="api-audio-box-head">
+                <span>48 kHz stream · HTTP 302 with byte-range seeking</span>
+                <a id="apiAudioOpen" href="#" target="_blank" rel="noopener">Open file</a>
+              </div>
+              <audio id="apiLiveAudio" controls preload="none"></audio>
             </div>
-            <div class="timing-schema-box">
-              <h4>Quran.com v4 Word Segments (<code>provider: "quran_com_v4"</code>)</h4>
-              <code>data.timestamps[].segments[] = [word_idx, start_ms, end_ms]</code>
-              <p>1-indexed word positions per ayah. Check <code>reciter.has_timing</code> in <code>/api/v1/reciters</code> before requesting — reciters without timing return clean <code>404</code>.</p>
+
+            <div class="api-console">
+              <div class="api-console-bar">
+                <div class="api-console-tabs" role="tablist" aria-label="Inspector output">
+                  <button type="button" class="api-c-tab is-active" data-ctab="response">Response</button>
+                  <button type="button" class="api-c-tab" data-ctab="curl">cURL</button>
+                  <button type="button" class="api-c-tab" data-ctab="js">JS</button>
+                  <button type="button" class="api-c-tab" data-ctab="dart">Flutter</button>
+                  <button type="button" class="api-c-tab" data-ctab="python">Python</button>
+                </div>
+                <div class="api-console-right">
+                  <div id="apiRespModeToggle" class="api-sub-toggle">
+                    <button type="button" class="is-active" data-rmode="body">Body</button>
+                    <button type="button" data-rmode="headers">Headers</button>
+                  </div>
+                  <span id="apiStatPill" class="api-stat-pill">Example</span>
+                  <button id="apiCopyConsoleBtn" type="button" class="api-c-copy" data-i18n="copy">Copy</button>
+                </div>
+              </div>
+              <pre id="apiConsolePre" class="api-console-pre"></pre>
             </div>
           </div>
         </div>
+        <div class="api-foot"><strong>Errors:</strong> <code>400</code> invalid surah/level · <code>404</code> not found or <code>timing_unavailable</code>. <strong>Source:</strong> <a href="https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text" target="_blank" rel="noopener">Hugging Face archive</a> — always route via <code>/api/v1/</code> &amp; <code>/audio/</code>.</div>
+      </div>
 
-        <div class="api-block ai-prompt-card">
-          <div class="api-block-head">
-            <div class="ai-prompt-title">
-              <span class="ai-prompt-tag">AI Ready</span>
-              <h3>Prompt for Cursor, Copilot, Claude &amp; Gemini</h3>
+      <div id="apiPromptModal" class="api-modal-backdrop" role="dialog" aria-modal="true" aria-label="Prompt Preview">
+        <div class="api-modal-card">
+          <div class="api-modal-head">
+            <div class="api-seg-mini" id="apiModalScopeSeg">
+              <button type="button" class="is-active" data-mscope="full">Full</button>
+              <button type="button" data-mscope="audio">Audio</button>
+              <button type="button" data-mscope="timing">Timing</button>
             </div>
-            <div class="api-head-actions">
-              <button id="copyAiPromptBtn" type="button" class="btn btn-primary btn-sm">Copy AI Prompt</button>
+            <div class="api-modal-actions">
+              <button id="apiModalCopyBtn" type="button" class="btn btn-primary btn-sm">Copy</button>
+              <button id="apiModalCloseBtn" type="button" class="btn btn-sm">Close</button>
             </div>
           </div>
-          <p class="ai-prompt-sub">Paste this into any AI coding assistant to integrate Listen2Quran in one step with zero hardcoded audio URLs.</p>
-          <pre id="apiAiPrompt" class="code-block ai-prompt-pre"></pre>
-        </div>
-
-        <div class="api-block">
-          <div class="api-block-head">
-            <h3>Quickstart (Works for Any Reciter)</h3>
-            <div class="api-head-actions">
-              <div class="code-tabs" role="tablist" aria-label="Code language">
-                <button type="button" class="code-tab is-active" data-code-lang="js">JavaScript</button>
-                <button type="button" class="code-tab" data-code-lang="dart">Flutter</button>
-                <button type="button" class="code-tab" data-code-lang="python">Python</button>
-                <button type="button" class="code-tab" data-code-lang="curl">cURL</button>
-              </div>
-              <button id="copyBtn" type="button" class="btn btn-sm" data-i18n="copy">Copy</button>
-            </div>
+          <div class="api-modal-body">
+            <pre id="apiModalPre" class="api-modal-pre"></pre>
           </div>
-          <pre id="apiCode" class="code-block"></pre>
-        </div>
-
-        <div class="api-block">
-          <div class="api-block-head api-try-head">
-            <h3>Live Response Preview</h3>
-            <div class="api-try-controls">
-              <select id="apiEndpointSel" class="select-input" aria-label="API Endpoint">
-                <option value="reciters">GET /api/v1/reciters</option>
-                <option value="reciter">GET /api/v1/reciters/{reciter_slug}</option>
-                <option value="surah" selected>GET /api/v1/surah/{reciter_slug}/{surah}</option>
-                <option value="suwar">GET /api/v1/suwar</option>
-                <option value="health">GET /api/v1/health</option>
-              </select>
-              <select id="apiReciterSel" class="select-input" aria-label="Preview Reciter"></select>
-              <button id="copyJsonBtn" type="button" class="btn btn-sm" data-i18n="copy">Copy</button>
-            </div>
-          </div>
-          <pre id="apiJson" class="code-block"></pre>
         </div>
       </div>
     </section>
@@ -522,6 +471,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=71"></script>
+  <script defer src="/js/app.js?v=72"></script>
 </body>
 </html>
