@@ -1236,7 +1236,7 @@ function renderPlayerUI() {
           title: surahTitle,
           artist: recName,
           album: "Listen2Quran · 48 kHz Restored",
-          artwork: [{ src: "/assets/logo.png?v=35", sizes: "192x192", type: "image/png" }],
+          artwork: [{ src: "/assets/logo.png?v=36", sizes: "192x192", type: "image/png" }],
         });
         navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
       } catch (_) {}
