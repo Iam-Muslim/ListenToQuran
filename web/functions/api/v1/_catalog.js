@@ -253,7 +253,7 @@ export async function loadLiveCatalog(context) {
       }
     } catch (_) {}
 
-    return { catalog: { version: "1.7", updated: "2026-12-07", reciters: [] }, source: "empty" };
+    return { catalog: { version: "", updated: "", reciters: [] }, source: "empty" };
   })();
 
   try {

@@ -90,6 +90,8 @@ for (let i = 0; i < XFADE_STEPS; i++) {
   XFADE_OUT_CURVE[i] = Math.cos(x * Math.PI * 0.5);
 }
 
+const AB_LOOKAHEAD_SEC = (20 * 55) / 1000;
+
 class QuranAudioEngine {
   constructor() {
     this.audio = new Audio();
@@ -98,11 +100,11 @@ class QuranAudioEngine {
     // Dual-deck synchronized A/B engine (equal-power Web Audio crossfade + dual analysers + level match)
     this.abRestored = new Audio();
     this.abRestored.crossOrigin = "anonymous";
-    this.abRestored.preload = "metadata";
+    this.abRestored.preload = "auto";
 
     this.abOriginal = new Audio();
     this.abOriginal.crossOrigin = "anonymous";
-    this.abOriginal.preload = "metadata";
+    this.abOriginal.preload = "auto";
 
     this.abMode = "restored";
     this.abPendingMode = null;
@@ -297,21 +299,30 @@ class QuranAudioEngine {
       trimOrig.gain.value = 1;
       masterGain.gain.value = 1;
 
-      // Pre-gain analysers allow live dual-overlay spectrum + vocal loudness matching
+      // Pre-delay analysers read audio exactly AB_LOOKAHEAD_SEC ahead of speakers so the
+      // incoming Original wave hits the center cursor at 0 ms exact sync with what you hear,
+      // while gainRest/gainOrig stay AFTER the delay for instant 28 ms A/B switching!
+      const delayRest = ctx.createDelay(4.0);
+      const delayOrig = ctx.createDelay(4.0);
+      delayRest.delayTime.value = AB_LOOKAHEAD_SEC;
+      delayOrig.delayTime.value = AB_LOOKAHEAD_SEC;
+
       srcRest.connect(anaRest);
-      anaRest.connect(gainRest);
+      anaRest.connect(delayRest);
+      delayRest.connect(gainRest);
       gainRest.connect(trimRest);
       trimRest.connect(masterGain);
 
       srcOrig.connect(anaOrig);
-      anaOrig.connect(gainOrig);
+      anaOrig.connect(delayOrig);
+      delayOrig.connect(gainOrig);
       gainOrig.connect(trimOrig);
       trimOrig.connect(masterGain);
 
       masterGain.connect(ctx.destination);
 
       this._abCtx = ctx;
-      this._abNodes = { anaRest, anaOrig, gainRest, gainOrig, trimRest, trimOrig, masterGain };
+      this._abNodes = { anaRest, anaOrig, delayRest, delayOrig, gainRest, gainOrig, trimRest, trimOrig, masterGain };
       this._abFreqRestBuf = new Uint8Array(anaRest.frequencyBinCount);
       this._abFreqOrigBuf = new Uint8Array(anaOrig.frequencyBinCount);
       this._abRestTimeBuf = new Uint8Array(anaRest.fftSize);
@@ -524,6 +535,9 @@ class QuranAudioEngine {
     } else {
       this.abActive = false;
       this._stopDriftSync();
+      if (this._abNodes && this._abCtx) {
+        this._abNodes.masterGain.gain.setTargetAtTime(0, this._abCtx.currentTime, 0.015);
+      }
       this.abRestored.pause();
       this.abOriginal.pause();
       this.onABStateChange?.();
@@ -597,6 +611,7 @@ class QuranAudioEngine {
     if (this.abUrls.original && this.abOriginal.readyState >= 1 && Number.isFinite(this.abOriginal.duration)) {
       try { this.abOriginal.currentTime = Math.min(this.abOriginal.duration - 0.05, clamped); } catch (_) {}
     }
+    if (typeof resetABWaveform === "function") resetABWaveform();
     this.onABTimeUpdate?.(clamped, this.abAudio.duration || 0);
   }
 
@@ -653,6 +668,9 @@ class QuranAudioEngine {
     this.abActive = false;
     this._clearPendingMode();
     this._stopDriftSync();
+    if (this._abNodes && this._abCtx) {
+      this._abNodes.masterGain.gain.setTargetAtTime(0, this._abCtx.currentTime, 0.012);
+    }
     this.abRestored.pause();
     this.abOriginal.pause();
     this.onABStateChange?.();
@@ -674,47 +692,11 @@ const SVG_PAUSE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="current
 const SVG_DL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 const SVG_BM = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
 const SVG_BM_FILL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
-const SVG_LAMP_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e6be6a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8l4 10H4L8 2z" fill="rgba(230,190,106,0.22)"/><path d="M12 12v6"/><path d="M8 22v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2H8z"/><path d="M9 15l-1 1.5"/><path d="M15 15l1 1.5"/></svg>';
-const SVG_LAMP_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8l4 10H4L8 2z"/><path d="M12 12v6"/><path d="M8 22v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2H8z"/></svg>';
+const SVG_LAMP_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e6be6a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" fill="rgba(230,190,106,0.28)"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>';
+const SVG_LAMP_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>';
 const SVG_SPINNER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
 
-const _ALL_114 = Array.from({ length: 114 }, (_, i) => i + 1);
-const _HF_BASE = "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/";
-const FALLBACK_CATALOG = {
-  api_version: "1.1", project: "Listen2Quran", domain: "https://listen2quran.app",
-  updated_at: "2026-12-07", updated: "2026-12-07", version: "1.7",
-  default_reciter_id: "yasser-al-dosari", default_surah: 76,
-  reciters: [
-    {
-      id: "yasser-al-dosari-murattal-hafs", slug: "yasser-al-dosari", published: true, recommended: true, is_default: true,
-      name_en: "Yasser Al-Dosari", name_ar: "ياسر الدوسري", country_en: "Saudi Arabia", country_ar: "السعودية",
-      rewaya_en: "Hafs 'an Asim", rewaya_ar: "حفص عن عاصم", rewayah: "Hafs 'an Asim", rewayah_ar: "حفص عن عاصم",
-      style_en: "Murattal", style_ar: "مرتل", style: "Murattal", tone: "emerald", theme: "emerald",
-      surah_count: 114, available_surahs: _ALL_114, sample_rate_hz: 48000, channels: 1,
-      master_format: "flac", stream_format: "m4a",
-      master_base_url: _HF_BASE + "Yasser_Ad_Dussary_Murattal",
-      stream_base_url: _HF_BASE + "Yasser_Ad_Dussary_Murattal/m4a",
-      base_url: _HF_BASE + "Yasser_Ad_Dussary_Murattal",
-      hf_tree_url: "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Yasser_Ad_Dussary_Murattal",
-      original_source_name: "Quran.com", original_base_url: "https://download.quranicaudio.com/quran/yasser_ad-dussary",
-      original_format: "mp3", original_pad: 3, timing_base_url: "https://api-staging.mp3quran.net/v4/recitations/89"
-    },
-    {
-      id: "islam-sobhi-murattal-hafs", slug: "islam-sobhi", published: true, recommended: true, is_default: false,
-      name_en: "Islam Sobhi", name_ar: "إسلام صبحي", country_en: "Egypt", country_ar: "مصر",
-      rewaya_en: "Hafs 'an Asim", rewaya_ar: "حفص عن عاصم", rewayah: "Hafs 'an Asim", rewayah_ar: "حفص عن عاصم",
-      style_en: "Murattal", style_ar: "مرتل", style: "Murattal", tone: "teal", theme: "teal",
-      surah_count: 100, available_surahs: _ALL_114, sample_rate_hz: 48000, channels: 1,
-      master_format: "flac", stream_format: "m4a",
-      master_base_url: _HF_BASE + "Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
-      stream_base_url: _HF_BASE + "Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a",
-      base_url: _HF_BASE + "Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
-      hf_tree_url: "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
-      original_source_name: "MP3Quran", original_base_url: "https://cdn.mp3quran.net/audio/islam-sobhi/r1",
-      original_format: "mp3", original_pad: 3, timing_base_url: "https://api-staging.mp3quran.net/v4/recitations/206"
-    }
-  ]
-};
+const UPSTREAM_CATALOG_URL = `${SOURCE_DATASET_URL}/resolve/main/catalog.json`;
 
 const I18N = {
   en: {
@@ -950,13 +932,11 @@ function getFallbackAudioUrl(rec, num, forDownload = false) {
   return getDirectStreamUrl(rec, num);
 }
 function getStreamUrl(rec, num) {
-  // On Cloudflare Pages, /audio/<slug>/<pad> returns an edge-cached 302 directly to the signed CDN URL
-  // (skipping the slow huggingface.co origin hop); locally or on fallback, use the direct URL.
+  const slug = rec.slug || rec.id;
   if (isHostedEdgeOrigin()) {
-    const slug = rec.slug || rec.id;
     return `/audio/${slug}/${padSurah(num)}`;
   }
-  return getDirectStreamUrl(rec, num);
+  return `${CANONICAL_API_BASE}/audio/${slug}/${padSurah(num)}`;
 }
 function withAttachmentParam(url) {
   if (!url) return "";
@@ -1022,23 +1002,28 @@ function applyLang() {
   });
   if ($("reciterSearch")) $("reciterSearch").placeholder = t("searchReciters");
   if ($("surahSearch")) $("surahSearch").placeholder = t("filterSurahs");
-  if ($("footerDate") && state.catalog?.updated) {
-    $("footerDate").textContent = `${t("footerUpdated")} ${state.catalog.updated}`;
+  const catalogUpdated = state.catalog?.updated || state.catalog?.updated_at;
+  if ($("footerDate")) {
+    $("footerDate").textContent = catalogUpdated ? `${t("footerUpdated")} ${catalogUpdated}` : "";
   }
   safeSet("l2q_lang", state.lang);
   renderReciters();
-  if (state.viewedReciter) renderReciterHeader();
-  renderSurahs();
+  if (state.viewedReciter) {
+    renderReciterHeader();
+    renderSurahs(true);
+  }
   renderPlayerUI();
-  renderCompareSelectors();
-  renderComparePresets();
   if (state.view === "compare") {
+    renderCompareSelectors();
+    renderComparePresets();
+    updateCompareStatusUI();
     drawABOverview(true);
     startABVisualizer();
   }
-  updateCompareStatusUI();
-  if (typeof renderApiReciterSelect === "function") renderApiReciterSelect();
-  if (state.view === "api") openApiView();
+  if (state.view === "api") {
+    if (typeof renderApiReciterSelect === "function") renderApiReciterSelect();
+    openApiView();
+  }
   renderResumeBar();
   updateHeroStats();
   requestAnimationFrame(updateNavIndicator);
@@ -1057,7 +1042,8 @@ function updateNavIndicator() {
   ind.style.opacity = "1";
 }
 function updateHeroStats() {
-  const recs = state.catalog?.reciters || [];
+  if (!state.catalog || !Array.isArray(state.catalog.reciters)) return;
+  const recs = state.catalog.reciters;
   const totalSurahs = recs.reduce((sum, r) => sum + getAvailableSurahs(r).length, 0);
   if ($("statReciters")) $("statReciters").textContent = String(recs.length);
   if ($("statSurahs")) $("statSurahs").textContent = totalSurahs.toLocaleString();
@@ -1065,10 +1051,6 @@ function updateHeroStats() {
 
 function showView(view, opts = {}) {
   const prevView = state.view;
-  if (prevView !== view && !opts._inVT && window.innerWidth > 760 && typeof document.startViewTransition === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    document.startViewTransition(() => showView(view, { ...opts, _inVT: true }));
-    return;
-  }
   state.view = view;
   document.body.classList.toggle("is-compare-view", view === "compare");
   document.body.classList.toggle("is-reciter-view", view === "reciter");
@@ -1083,11 +1065,7 @@ function showView(view, opts = {}) {
   if (prevView === "compare" && view !== "compare") {
     player.stopAB();
     stopABVisualizer();
-    if (abDecodeAbort) {
-      try { abDecodeAbort.abort(); } catch (_) {}
-      abDecodeAbort = null;
-      abDecodeBusy = false;
-    }
+
   }
   if (view === "compare") {
     if (!opts.preserveCompareSelection && state.playingReciter && state.currentSurah) {
@@ -1096,7 +1074,6 @@ function showView(view, opts = {}) {
     }
     openCompareView();
   }
-  if (prevView === "reciter" && view !== "reciter" && $("surahContainer")) $("surahContainer").innerHTML = "";
   if (view === "api") openApiView();
   if (!opts.fromPopState && prevView !== view) {
     try {
@@ -1267,13 +1244,43 @@ function renderReciterHeader() {
   }
 }
 
-function renderSurahs() {
+function syncSurahPlayingCards() {
+  const container = $("surahContainer");
+  const rec = state.viewedReciter;
+  if (!container || !rec) return;
+  const activeNum = state.playingReciter?.id === rec.id ? state.currentSurah : null;
+  const isPaused = player.audio.paused;
+  container.querySelectorAll(".surah-card.is-playing").forEach((el) => {
+    const n = Number(el.dataset.surah);
+    if (n !== activeNum) {
+      el.classList.remove("is-playing");
+      const badge = el.querySelector(".surah-num");
+      if (badge) badge.innerHTML = `<span class="num-txt">${n}</span><span class="play-glyph">${SVG_PLAY}</span>`;
+    }
+  });
+  if (activeNum) {
+    const cur = container.querySelector(`.surah-card[data-surah="${activeNum}"]`);
+    if (cur) {
+      cur.classList.add("is-playing");
+      const badge = cur.querySelector(".surah-num");
+      if (badge) badge.innerHTML = `<span class="num-txt">${activeNum}</span><span class="play-glyph">${isPaused ? SVG_PLAY : SVG_PAUSE}</span>`;
+    }
+  }
+}
+
+function renderSurahs(force = false) {
   const rec = state.viewedReciter;
   const container = $("surahContainer");
   if (!rec || !container) return;
   const isAr = state.lang === "ar";
   const availSet = new Set(getAvailableSurahs(rec));
   const q = normalizeAr($("surahSearch").value || "");
+  const renderKey = `${rec.id}|${state.lang}|${q}`;
+  if (!force && container.dataset.renderKey === renderKey && container.children.length > 0) {
+    syncSurahPlayingCards();
+    return;
+  }
+  container.dataset.renderKey = renderKey;
 
   const filtered = SURAHS.filter(([num, ar, en]) => {
     if (!availSet.has(num)) return false;
@@ -1423,14 +1430,14 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   state.compareSurah = num;
   if (state.view === "compare") openCompareView();
   renderPlayerUI();
-  renderSurahs();
+  syncSurahPlayingCards();
   const streamUrl = getStreamUrl(rec, num);
   const fallbackUrl = getFallbackAudioUrl(rec, num, false);
   try {
     await player.playTrack(streamUrl, startAt);
     state.pendingAutoplay = false;
     renderPlayerUI();
-    renderSurahs();
+    syncSurahPlayingCards();
   } catch (err) {
     if ((err && err.name === "AbortError") || state.currentSurah !== num || state.playingReciter !== rec) return;
     if (err && err.name === "NotAllowedError" && opts.autoplay) {
@@ -1471,53 +1478,915 @@ function stepSurah(delta) {
 // ── Compare Page (Fixed Audio + Live Status Pill + Zero Button Jumping) ──
 // Shared Compare state + lazy loader for /js/compare.js
 const AB_WINDOW_SEC = 12;
-let abDecodedRest = null;
-let abDecodedOrig = null;
-let abDecodeAbort = null;
-let abDecodeBusy = false;
-let _compareModulePromise = null;
-function renderCompareSelectors() {}
-function renderComparePresets() {}
-function updateCompareStatusUI() {}
-function updateCompareProgressUI() {}
-function resetABWaveform() {}
-function drawABOverview() {}
-function stopABVisualizer() {}
-function startABVisualizer() {}
-function ensureCompareModule() {
-  if (typeof renderCompare === "function") return Promise.resolve();
-  if (_compareModulePromise) return _compareModulePromise;
-  _compareModulePromise = new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "/js/compare.js?v=77";
-    s.onload = () => resolve();
-    s.onerror = () => { _compareModulePromise = null; reject(new Error("compare.js failed")); };
-    document.head.appendChild(s);
-  });
-  return _compareModulePromise;
+// Lazy-loaded Before & After A/B Waveform Studio module
+function renderCompareSelectors() {
+  if (!state.catalog) return;
+  const isAr = state.lang === "ar";
+  const recSel = $("compareReciterSel");
+  recSel.innerHTML = state.catalog.reciters.map((r) => `<option value="${r.id}">${isAr ? r.name_ar : r.name_en}</option>`).join("");
+  if (state.compareReciterId) recSel.value = state.compareReciterId;
+  syncCustomSelect(recSel);
+  populateCompareSurahs();
 }
-function openCompareView() {
-  ensureCompareModule().then(() => {
-    if (typeof renderCompare === "function") renderCompare();
+
+function populateCompareSurahs() {
+  const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
+  if (!rec) return;
+  const isAr = state.lang === "ar";
+  const avail = getAvailableSurahs(rec);
+  if (!avail.includes(state.compareSurah)) state.compareSurah = avail.includes(76) ? 76 : avail[0];
+  $("compareSurahSel").innerHTML = avail.map((num) => {
+    const s = SURAHS[num - 1];
+    return `<option value="${num}">${num}. ${isAr ? s[1] : s[2]}</option>`;
+  }).join("");
+  $("compareSurahSel").value = String(state.compareSurah);
+  syncCustomSelect($("compareSurahSel"));
+}
+
+function renderComparePresets() {
+  const wrap = $("abPresets");
+  if (!wrap || !state.catalog) return;
+  const isAr = state.lang === "ar";
+  const recommended = state.catalog.reciters.filter((r) => r.recommended && r.original_base_url);
+  const pool = recommended.length
+    ? recommended
+    : state.catalog.reciters.filter((r) => r.original_base_url).slice(0, 4);
+  const defaultSurah = state.catalog.default_surah || 76;
+  const items = pool.map((rec) => ({ rec, surah: defaultSurah }));
+
+  wrap.innerHTML = "";
+  items.forEach((p) => {
+    const avail = getAvailableSurahs(p.rec);
+    const num = avail.includes(p.surah) ? p.surah : avail[0];
+    const active = state.compareReciterId === p.rec.id;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ab-preset-chip" + (active ? " is-active" : "");
+    const [pTop] = getReciterPalette(p.rec);
+    const fullName = isAr ? p.rec.name_ar : p.rec.name_en;
+    const parts = fullName.trim().split(/\s+/);
+    const pillLabel = (!isAr && parts.length >= 3) ? `${parts[0]} ${parts[parts.length - 1]}` : fullName;
+    btn.title = fullName;
+    btn.innerHTML = `<span class="ab-preset-dot" style="background:${pTop}" aria-hidden="true"></span><span>${pillLabel}</span>`;
+    btn.addEventListener("click", () => {
+      const wasPlaying = player.abActive && !player.abAudio.paused;
+      state.compareReciterId = p.rec.id;
+      const nextAvail = getAvailableSurahs(p.rec);
+      state.compareSurah = nextAvail.includes(state.compareSurah) ? state.compareSurah : num;
+      renderCompare();
+      if (wasPlaying) player.toggleABPlay().catch(() => {});
+    });
+    wrap.appendChild(btn);
+  });
+}
+
+function updateCompareStatusUI() {
+  const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
+  const studioEl = $("abStudio");
+  const playBtn = $("abPlayBtn");
+  const playLabel = $("abPlayLabel");
+  const origSourceEl = $("abOrigSource");
+  if (!rec) return;
+
+  const hasOrig = Boolean(player.abUrls.original);
+  const isOrig = player.abMode === "original" && hasOrig;
+  const activeDeck = player.abAudio;
+  const isPlaying = player.abActive && !activeDeck.paused;
+  const isLoading = player.abActive && activeDeck.readyState < 3 && !player.abError[isOrig ? "original" : "restored"];
+
+  if (studioEl) {
+    studioEl.dataset.mode = isOrig ? "original" : "restored";
+    const isRtlUi = document.documentElement.dir === "rtl";
+    const activeLabel = isOrig ? t("original") : t("restored");
+    const incomingLabel = t("original");
+    if ($("abPillLeft")) $("abPillLeft").textContent = isRtlUi ? incomingLabel : activeLabel;
+    if ($("abPillRight")) $("abPillRight").textContent = isRtlUi ? activeLabel : incomingLabel;
+    studioEl.classList.toggle("is-playing", isPlaying);
+  }
+  $("abRestBtn")?.classList.toggle("is-active", !isOrig);
+  $("abRestBtn")?.classList.toggle("is-pending", player.abPendingMode === "restored");
+  $("abRestBtn")?.setAttribute("aria-selected", !isOrig ? "true" : "false");
+  $("abOrigBtn")?.classList.toggle("is-active", isOrig);
+  $("abOrigBtn")?.classList.toggle("is-pending", player.abPendingMode === "original");
+  $("abOrigBtn")?.setAttribute("aria-selected", isOrig ? "true" : "false");
+  if ($("abOrigBtn")) $("abOrigBtn").disabled = !hasOrig;
+  if ($("abPeekBtn")) $("abPeekBtn").disabled = !hasOrig;
+
+  if (origSourceEl) {
+    if (isOrig && rec.original_source_name) {
+      const rawHref = rec.original_source_page || getOriginalUrl(rec, state.compareSurah);
+      const href = rawHref === "https://quran.com/reciters/97" ? "https://quran.com/reciters/174" : rawHref;
+      const srcKey = `${href}|${rec.original_source_name}`;
+      if (origSourceEl.dataset.srcKey !== srcKey) {
+        origSourceEl.dataset.srcKey = srcKey;
+        origSourceEl.innerHTML = `<a href="${href}" target="_blank" rel="noopener">${rec.original_source_name}</a>`;
+      }
+    } else if (origSourceEl.dataset.srcKey) {
+      origSourceEl.dataset.srcKey = "";
+      origSourceEl.textContent = "";
+    }
+  }
+
+  if (playBtn) {
+    const nextState = isLoading ? "loading" : (isPlaying ? "playing" : "paused");
+    playBtn.classList.toggle("is-loading", isLoading);
+    if (playBtn.dataset.iconState !== nextState) {
+      playBtn.dataset.iconState = nextState;
+      const svgSlot = playBtn.querySelector("svg");
+      const nextSvg = isLoading ? SVG_SPINNER : (isPlaying ? SVG_PAUSE : SVG_PLAY);
+      if (svgSlot) svgSlot.outerHTML = nextSvg;
+    }
+    if (playLabel) playLabel.textContent = isLoading ? t("loadingSample") : (isPlaying ? t("pauseSample") : t("playSample"));
+  }
+
+  const seek = $("abSeek");
+  if (seek) {
+    seek.style.setProperty("--buf-pct", (player.getABBufferedRatio() * 100).toFixed(1) + "%");
+  }
+  if (state.view === "compare" && isPlaying && !abVisRaf) {
     startABVisualizer();
-  }).catch(() => {});
+  }
 }
-let _apiModulePromise = null;
-function ensureApiModule() {
-  if (typeof renderApi === "function") return Promise.resolve();
-  if (_apiModulePromise) return _apiModulePromise;
-  _apiModulePromise = new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "/js/api.js?v=77";
-    s.onload = () => resolve();
-    s.onerror = () => { _apiModulePromise = null; reject(new Error("api.js failed")); };
-    document.head.appendChild(s);
+
+let abLastTimeStr = "";
+function updateCompareProgressUI(cur, dur) {
+  const timeStr = `${formatTime(cur)} / ${formatTime(dur)}`;
+  if (timeStr !== abLastTimeStr) {
+    abLastTimeStr = timeStr;
+    const el = $("abTime");
+    if (el) el.textContent = timeStr;
+  }
+  const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
+  const seek = $("abSeek");
+  if (seek) {
+    seek.value = String(Math.round(pct * 10));
+    seek.style.setProperty("--seek-pct", pct.toFixed(2) + "%");
+  }
+  drawABOverview();
+  if (state.view === "compare" && player.abActive && !player.abAudio.paused && !abVisRaf) {
+    startABVisualizer();
+  }
+}
+
+let abVisRaf = 0;
+let abVisColorBlend = 0;
+let abLastOverviewKey = "";
+let abLastCenterSec = -1;
+
+// 100% Real-Time Live AnalyserNode Stream (1x streaming ONLY — ZERO extra downloads!)
+const AB_LIVE_INCOMING = 20;
+const AB_LIVE_OUTGOING = 56;
+const AB_LIVE_SLOTS = AB_LIVE_OUTGOING + AB_LIVE_INCOMING;
+const AB_LIVE_MS = 55;
+const abRestLive = new Float32Array(AB_LIVE_SLOTS);
+const abOrigLive = new Float32Array(AB_LIVE_SLOTS);
+let abLiveHasData = false;
+let abLiveLastTs = 0;
+let abLiveAmpSmooth = 0;
+let abRestAccum = 0;
+let abOrigAccum = 0;
+
+function resetABWaveform() {
+  abRestLive.fill(0);
+  abOrigLive.fill(0);
+  abLiveHasData = false;
+  abLiveLastTs = 0;
+  abLiveAmpSmooth = 0;
+  abRestAccum = 0;
+  abOrigAccum = 0;
+}
+
+function setABWaveBadge(text) {
+  const el = $("abWaveBadge");
+  if (!el) return;
+  if (text) {
+    el.textContent = text;
+    el.classList.add("is-show");
+  } else {
+    el.textContent = "";
+    el.classList.remove("is-show");
+  }
+}
+
+function drawABOverview(force = false) {
+  const canvas = $("abOverviewCanvas");
+  if (!canvas) return;
+  const cw = canvas.clientWidth;
+  const ch = canvas.clientHeight;
+  if (!cw || !ch) return;
+  const isDark = document.documentElement.dataset.theme === "dark";
+  const isRtl = document.documentElement.dir === "rtl";
+  const isOrig = player.abMode === "original" && Boolean(player.abUrls.original);
+  const deck = player.abAudio;
+  const dur = (Number.isFinite(deck.duration) && deck.duration > 0) ? deck.duration : 0;
+  const cur = deck.currentTime || 0;
+  const progress = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+  const qPx = Math.round(progress * Math.max(1, cw - 20));
+  const ovKey = `${cw}x${ch}|${isDark ? 1 : 0}|${isRtl ? 1 : 0}|${isOrig ? 1 : 0}|${qPx}`;
+  if (!force && ovKey === abLastOverviewKey) return;
+  abLastOverviewKey = ovKey;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(cw * dpr);
+  const h = Math.round(ch * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+
+  const activeCol = isOrig
+    ? (isDark ? [214, 172, 93] : [140, 101, 34])
+    : (isDark ? [77, 160, 138] : [15, 83, 73]);
+
+  ctx.clearRect(0, 0, w, h);
+
+  const midY = h * 0.5;
+  ctx.fillStyle = isDark ? "rgba(255,255,255,0.07)" : "rgba(20,25,24,0.07)";
+  ctx.fillRect(0, Math.round(midY), w, Math.max(1, Math.round(dpr)));
+
+  const padX = 10 * dpr;
+  const usableW = w - padX * 2;
+
+  // Clean horizontal progress line + vertical playhead cursor on all tracks
+  const fillW = usableW * progress;
+  ctx.fillStyle = `rgba(${activeCol[0]}, ${activeCol[1]}, ${activeCol[2]}, 0.85)`;
+  const rx = isRtl ? (w - padX - fillW) : padX;
+  ctx.fillRect(rx, midY - 1.5 * dpr, fillW, 3 * dpr);
+
+  const px = isRtl ? (w - padX - usableW * progress) : (padX + usableW * progress);
+  ctx.fillStyle = `rgb(${activeCol[0]}, ${activeCol[1]}, ${activeCol[2]})`;
+  ctx.fillRect(Math.round(px - 1 * dpr), 3 * dpr, Math.max(2, Math.round(2 * dpr)), h - 6 * dpr);
+}
+
+function stopABVisualizer() {
+  if (abVisRaf) {
+    cancelAnimationFrame(abVisRaf);
+    abVisRaf = 0;
+  }
+}
+
+function startABVisualizer() {
+  stopABVisualizer();
+  const canvas = $("abCanvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  let idleFrames = 0;
+  const stageEl = $("abStage");
+  const centerTimeEl = $("abCenterTime");
+  const draw = (ts) => {
+    abVisRaf = 0;
+    if (state.view !== "compare" || document.hidden) {
+      return;
+    }
+
+    const isPlayingAB = player.abActive && !player.abAudio.paused;
+    const targetBlend = (player.abMode === "original" && Boolean(player.abUrls.original)) ? 1 : 0;
+    const settling = Math.abs(targetBlend - abVisColorBlend) > 0.008;
+    const isDragging = stageEl?.classList.contains("is-dragging");
+
+    if (!isPlayingAB && !settling && !isDragging) {
+      if (idleFrames > 2) return; // Zero idle CPU/GPU: stop scheduling RAF until user interacts or plays
+      idleFrames++;
+    } else {
+      idleFrames = 0;
+    }
+
+    const cw = canvas.clientWidth;
+    const ch = canvas.clientHeight;
+    if (!cw || !ch) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(cw * dpr);
+    const h = Math.round(ch * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+
+    const isDark = document.documentElement.dataset.theme === "dark";
+    const isRtl = document.documentElement.dir === "rtl";
+    const isOrig = targetBlend === 1;
+    abVisColorBlend += (targetBlend - abVisColorBlend) * 0.2;
+
+    const cRest = isDark ? [77, 160, 138] : [15, 83, 73];
+    const cOrig = isDark ? [214, 172, 93] : [140, 101, 34];
+    const r = Math.round(cRest[0] + (cOrig[0] - cRest[0]) * abVisColorBlend);
+    const g = Math.round(cRest[1] + (cOrig[1] - cRest[1]) * abVisColorBlend);
+    const b = Math.round(cRest[2] + (cOrig[2] - cRest[2]) * abVisColorBlend);
+
+    ctx.clearRect(0, 0, w, h);
+
+    const centerX = w * 0.5;
+    const midY = h * 0.52;
+    const maxAmp = h * 0.39;
+
+    // 1. Subtle zero-axis baseline
+    ctx.fillStyle = isDark ? "rgba(255,255,255,0.08)" : "rgba(20,25,24,0.09)";
+    ctx.fillRect(0, Math.round(midY - 0.5 * dpr), w, Math.max(1, Math.round(dpr)));
+
+    const activeDeck = player.abAudio;
+    const rawTime = activeDeck.currentTime || 0;
+    const curTime = player._abNodes ? Math.max(0, rawTime - AB_LOOKAHEAD_SEC) : rawTime;
+    const curSec = Math.floor(curTime);
+    const pillClockEl = $("abPillClock");
+    const pillLeftEl = $("abPillLeft");
+    const pillRightEl = $("abPillRight");
+    if (pillClockEl && curSec !== abLastCenterSec) {
+      abLastCenterSec = curSec;
+      pillClockEl.textContent = formatTime(curTime);
+    } else if (!pillClockEl && centerTimeEl && curSec !== abLastCenterSec) {
+      abLastCenterSec = curSec;
+      centerTimeEl.textContent = formatTime(curTime);
+    }
+    const denoisedLabel = t("restored");
+    const origLabel = t("original");
+    if (pillLeftEl) pillLeftEl.textContent = isRtl ? origLabel : denoisedLabel;
+    if (pillRightEl) pillRightEl.textContent = isRtl ? denoisedLabel : origLabel;
+
+    // 100% Real-Time Live AnalyserNode waveform (1x audio streaming ONLY, zero extra fetch!)
+    const meter = isPlayingAB ? player.getABMeterData() : null;
+    let liveAmp = 0;
+    if (meter) {
+      abRestAccum = Math.max(abRestAccum, meter.rest.pct / 100);
+      abOrigAccum = Math.max(abOrigAccum, player.abUrls.original ? (meter.orig.pct / 100) : 0);
+      if (!abLiveLastTs || ts - abLiveLastTs >= AB_LIVE_MS) {
+        abLiveLastTs = ts;
+        const prevRest = abRestLive[AB_LIVE_SLOTS - 1];
+        const prevOrig = abOrigLive[AB_LIVE_SLOTS - 1];
+        abRestLive.copyWithin(0, 1);
+        abOrigLive.copyWithin(0, 1);
+        abRestLive[AB_LIVE_SLOTS - 1] = abRestAccum * 0.78 + prevRest * 0.22;
+        abOrigLive[AB_LIVE_SLOTS - 1] = abOrigAccum * 0.78 + prevOrig * 0.22;
+        abRestAccum = 0;
+        abOrigAccum = 0;
+        abLiveHasData = true;
+      }
+      liveAmp = isOrig ? abOrigLive[AB_LIVE_OUTGOING - 1] : abRestLive[AB_LIVE_OUTGOING - 1];
+    }
+
+    // Continuous 1-to-1 single-direction filter belt (1x streaming ONLY):
+    // Incoming Original fills from outer edge toward centerX; once it reaches centerX,
+    // the exact same bar starts from centerX moving in the SAME direction as Denoised.
+    // EN (LTR): Right (Original, gold) -> Center -> Left (Denoised, green)
+    // AR (RTL): Left (Original, gold)  -> Center -> Right (Denoised, green)
+    const halfW = centerX - 16 * dpr;
+    const step = halfW / AB_LIVE_OUTGOING;
+    const barW = Math.max(2.0 * dpr, step * 0.58);
+    const radius = barW * 0.5;
+    const origDir = isRtl ? -1 : 1;
+    const denoisedAlpha = isOrig ? 0.56 : 0.95;
+    const origAlpha = isOrig ? 0.95 : 0.62;
+    const scrollFrac = (isPlayingAB && abLiveLastTs) ? Math.min(1, (ts - abLiveLastTs) / AB_LIVE_MS) : 0;
+
+    for (let i = 0; i < AB_LIVE_SLOTS; i++) {
+      const signedSlots = (i - AB_LIVE_OUTGOING + 1) - scrollFrac;
+      const absDist = Math.abs(signedSlots) * step;
+      if (absDist > halfW) continue;
+      const isIncomingOrig = signedSlots > 0;
+      const val = abLiveHasData ? (isIncomingOrig ? abOrigLive[i] : abRestLive[i]) : 0;
+      if (val <= 0.005) continue;
+
+      const spanSlots = isIncomingOrig ? AB_LIVE_INCOMING : AB_LIVE_OUTGOING;
+      const edgeFade = Math.max(0, 1 - Math.pow(Math.abs(signedSlots) / spanSlots, 1.9));
+      const barH = Math.max(2.5 * dpr, val * maxAmp * 2);
+      const x = centerX + origDir * (signedSlots * step) - barW * 0.5;
+      const col = isIncomingOrig ? cOrig : cRest;
+      const alpha = (isIncomingOrig ? origAlpha : denoisedAlpha) * edgeFade;
+
+      ctx.fillStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha})`;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, midY - barH * 0.5, barW, barH, radius);
+      else ctx.rect(x, midY - barH * 0.5, barW, barH);
+      ctx.fill();
+    }
+
+    abLiveAmpSmooth += (liveAmp - abLiveAmpSmooth) * 0.28;
+
+    // 2. Crisp Center Vertical Filter Line at exact 50% X
+    const lineGrad = ctx.createLinearGradient(0, 26 * dpr, 0, h - 14 * dpr);
+    lineGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.55)`);
+    lineGrad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.72)`);
+    lineGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.12)`);
+    ctx.fillStyle = lineGrad;
+    ctx.fillRect(Math.round(centerX - 0.75 * dpr), Math.round(28 * dpr), Math.max(1.5, Math.round(1.5 * dpr)), Math.round(h - 42 * dpr));
+
+    // 3. Luminous Center Filter Dot at exact 50% X
+    const haloR = (11 + abLiveAmpSmooth * 15) * dpr;
+    const haloGrad = ctx.createRadialGradient(centerX, midY, 1 * dpr, centerX, midY, haloR);
+    const haloAlpha = isPlayingAB ? (0.28 + abLiveAmpSmooth * 0.3) : 0.16;
+    haloGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${haloAlpha})`);
+    haloGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    ctx.arc(centerX, midY, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Separation ring
+    ctx.fillStyle = isDark ? "#090e0d" : "#fbfaf7";
+    ctx.beginPath();
+    ctx.arc(centerX, midY, 6.2 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Core center dot
+    const dotR = (4.2 + abLiveAmpSmooth * 1.1) * dpr;
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    ctx.beginPath();
+    ctx.arc(centerX, midY, dotR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Specular highlight
+    ctx.fillStyle = "rgba(255,255,255,0.78)";
+    ctx.beginPath();
+    ctx.arc(centerX - 1.0 * dpr, midY - 1.0 * dpr, 1.3 * dpr, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isPlayingAB || isDragging || settling) drawABOverview();
+    abVisRaf = requestAnimationFrame(draw);
+  };
+
+  abVisRaf = requestAnimationFrame(draw);
+}
+
+function renderCompare() {
+  if (!state.catalog) return;
+  renderCompareSelectors();
+  const rec = getReciterById(state.compareReciterId) || state.catalog.reciters[0];
+  state.compareReciterId = rec.id;
+  const num = state.compareSurah || 76;
+  const restoredUrl = getStreamUrl(rec, num);
+  const fallbackRestoredUrl = getFallbackAudioUrl(rec, num, false);
+  const originalUrl = getOriginalUrl(rec, num);
+
+  const sameTrack =
+    player.abUrls.restored === restoredUrl &&
+    player.abUrls.original === originalUrl &&
+    !player.abError.restored;
+
+  $("abDlLink").href = getDownloadUrl(rec, num);
+  if (!sameTrack) {
+    player.loadAB(restoredUrl, originalUrl, fallbackRestoredUrl);
+    state.abLoading = false;
+    abLastTimeStr = "";
+    abLastCenterSec = -1;
+    abLastOverviewKey = "";
+    updateCompareProgressUI(0, 0);
+    resetABWaveform();
+  }
+  renderComparePresets();
+  updateCompareStatusUI();
+  drawABOverview(true);
+}
+
+// ── Developer API Page (2026 Pro Workbench — Live Explorer + Split AI Menu) ──
+
+function openCompareView() {
+  renderCompare();
+  startABVisualizer();
+}
+
+// Lazy-loaded Developer API Workbench module
+function getApiReciter(slugOrId) {
+  if (!state.catalog || !state.catalog.reciters?.length) return null;
+  return state.catalog.reciters.find((r) => (r.slug || r.id) === slugOrId || r.id === slugOrId) || state.catalog.reciters[0];
+}
+
+function getApiReciterTimingInfo(rec) {
+  const hasTiming = Boolean(rec && (rec.timing_base_url || rec.has_timing));
+  const provider = !hasTiming
+    ? null
+    : (rec.timing_provider || (String(rec.timing_base_url || "").includes("quran.com") ? "quran_com_v4" : "mp3quran_v4"));
+  return { hasTiming, provider };
+}
+
+function buildApiAiPrompt(scope) {
+  const base = CANONICAL_API_BASE;
+  const totalRecs = state.catalog?.reciters?.length || 0;
+  const ver = state.catalog?.version || "";
+  const top = `# Listen2Quran Open API
+Base URL: ${base}
+Auth & CORS: Free, keyless, Access-Control-Allow-Origin: *, HTTP 206 byte-range seeking.
+Docs index: ${base}/llms.txt
+
+## Integration Rules
+- Always use ${base} as the permanent API base URL in production apps.
+- Never hardcode Hugging Face URLs (${SOURCE_DATASET_URL}); always route through /api/v1/ and /audio/.
+- Bootstrap once via GET /api/v1/catalog (~15 KB gzipped) and cache locally; poll GET /api/v1/health to check \`version\` (currently ${ver}).
+- Always check \`reciter.available_surahs\` before requesting a surah.`;
+
+  const audio = `
+## Audio Endpoints (${totalRecs} reciters)
+- GET /api/v1/catalog (?lang=en|ar) — All reciters, url_templates, and all 114 suwar in 1 call.
+- GET /api/v1/reciters (?lang=en|ar&recommended=true&rewayah=hafs) — Reciter list with \`slug\`, \`available_surahs\`, \`stream_available_surahs\`, \`has_timing\`, \`timing_provider\`.
+- GET /api/v1/reciters/{slug} — Reciter profile + \`audio_files[]\`.
+- GET /api/v1/suwar — All 114 surahs (number, name_ar, name_en, ayahs).
+- GET /api/v1/surah/{slug}/{surah} — Returns \`audio_url\`, \`stream_url\` (fast-start M4A), \`download_url\`, \`timing_url\`.
+- GET|HEAD /audio/{slug}/{surah} — HTTP 302 redirect to fast-start .m4a (append .flac for lossless 48 kHz master, or ?download=1).
+- GET /api/v1/health — \`{ status, version, updated, total_reciters, total_surahs }\`.`;
+
+  const timing = `
+## Timing & Sync Endpoints
+- Always guard with \`reciter.has_timing\` before calling timing endpoints; unavailable reciters return HTTP 404 \`{ error: "timing_unavailable", has_timing: false }\`.
+- GET /api/v1/timing/{slug}/{surah}?level=letter|word|ayah
+  - \`mp3quran_v4\` -> \`data.letters[] = [ayah, word_idx, letter_idx, start_ms, end_ms, aligned, conf]\`
+  - \`quran_com_v4\` -> \`data.timestamps[].segments[] = [word_idx, start_ms, end_ms]\`
+- GET /api/v1/text/{surah} — Official Hafs Uthmani text (\`data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]\`) aligned 1-to-1 with timing indices.`;
+
+  if (scope === "audio") return `${top}\n${audio}`;
+  if (scope === "timing") return `${top}\n${timing}`;
+  return `${top}\n${audio}\n${timing}`;
+}
+
+function apiHighlightJson(obj) {
+  const str = JSON.stringify(obj, null, 2).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return str.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g, (m) => {
+    if (/^"/.test(m)) return /:$/.test(m) ? `<span class="api-jk">${m}</span>` : `<span class="api-js">${m}</span>`;
+    if (/true|false|null/.test(m)) return `<span class="api-jb">${m}</span>`;
+    return `<span class="api-jn">${m}</span>`;
   });
-  return _apiModulePromise;
 }
+
+function getApiEndpoints() {
+  const base = CANONICAL_API_BASE;
+  return [
+    {
+      id: "catalog", group: "core", method: "GET", badge: "",
+      pathHtml: "/api/v1/catalog",
+      title: "Catalog",
+      note: "All reciters, url_templates & 114 suwar in one ~15 KB call.",
+      desc: "Fetch once on app startup and cache locally for 0 ms navigation. Poll /api/v1/health to check catalog version updates.",
+      params: ["lang"],
+      buildUrl: (p) => `${base}/api/v1/catalog${p.lang === "ar" ? "?lang=ar" : ""}`,
+      sample: (p, rec) => {
+        const ti = getApiReciterTimingInfo(rec);
+        return {
+          version: state.catalog.version || "",
+          updated: state.catalog.updated,
+          base_url: base,
+          url_templates: { audio: `${base}/audio/{slug}/{surah_padded}`, timing: `${base}/api/v1/timing/{slug}/{surah}?level=letter`, text: `${base}/api/v1/text/{surah}` },
+          reciters: [{ slug: rec.slug || rec.id, name_en: rec.name_en, name_ar: rec.name_ar, surah_total: getAvailableSurahs(rec).length, stream_format: "m4a", has_timing: ti.hasTiming, timing_provider: ti.provider }],
+          suwar: SURAHS.slice(0, 2).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })),
+        };
+      },
+    },
+    {
+      id: "audio", group: "core", method: "AUDIO", badge: "is-audio",
+      pathHtml: "/audio/<em>{slug}</em>/<em>{surah}</em>",
+      title: "Audio Stream",
+      note: "Edge HTTP 302 redirect to fast-start M4A (or .flac) with HTTP 206 seeking.",
+      desc: "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Supports GET/HEAD, .flac lossless master, and ?download=1.",
+      params: ["reciter", "surah", "format"],
+      buildUrl: (p) => {
+        const pad = padSurah(p.surah);
+        return `${base}/audio/${p.reciter}/${pad}${p.format === "flac" ? ".flac" : ""}${p.format === "download" ? "?download=1" : ""}`;
+      },
+      sample: (p) => ({
+        status: "302 Found",
+        location: `${SOURCE_DATASET_URL}/resolve/main/.../${padSurah(p.surah)}.${p.format === "flac" ? "flac" : "m4a"}`,
+        headers: { "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*" },
+      }),
+    },
+    {
+      id: "timing", group: "core", method: "TIMING", badge: "is-timing",
+      pathHtml: "/api/v1/timing/<em>{slug}</em>/<em>{surah}</em>",
+      title: "Timing",
+      note: "Millisecond timestamps synced 1-to-1 with /api/v1/text/{surah}.",
+      desc: "Unified timing over MP3Quran v4 (letter/word/ayah) and Quran.com v4 (word). Guard with reciter.has_timing; returns 404 { has_timing: false } if unavailable.",
+      params: ["reciter", "surah", "level"],
+      schema: (rec) => {
+        const ti = getApiReciterTimingInfo(rec);
+        if (!ti.hasTiming) return `404 -> { "error": "timing_unavailable", "has_timing": false }`;
+        return ti.provider === "quran_com_v4"
+          ? `quran_com_v4 -> data.timestamps[].segments[] = [word_idx, start_ms, end_ms]`
+          : `mp3quran_v4 -> data.letters[] = [ayah, word_idx, letter_idx, start_ms, end_ms, aligned, conf]`;
+      },
+      buildUrl: (p) => `${base}/api/v1/timing/${p.reciter}/${p.surah}?level=${p.level}`,
+      sample: (p, rec) => {
+        const ti = getApiReciterTimingInfo(rec);
+        const slug = rec.slug || rec.id;
+        if (!ti.hasTiming) return { error: "timing_unavailable", has_timing: false, reciter: slug, surah: Number(p.surah) };
+        if (ti.provider === "quran_com_v4") {
+          return { reciter: slug, surah: Number(p.surah), has_timing: true, provider: "quran_com_v4", granularity: "word", data: { timestamps: [{ verse_key: `${p.surah}:1`, timestamp_from: 0, timestamp_to: 4820, segments: [[1, 120, 940], [2, 940, 2110]] }] } };
+        }
+        return { reciter: slug, surah: Number(p.surah), has_timing: true, provider: "mp3quran_v4", granularity: p.level, data: { surah: Number(p.surah), letters: [[1, 1, 1, 120, 340, 1, 0.98], [1, 1, 2, 340, 560, 1, 1]] } };
+      },
+    },
+    {
+      id: "text", group: "core", method: "TEXT", badge: "is-timing",
+      pathHtml: "/api/v1/text/<em>{surah}</em>",
+      title: "Surah Text",
+      note: "1-indexed ayah & word arrays matching /api/v1/timing/.",
+      desc: "Official Hafs Uthmani surah text aligned 1-to-1 with timing tuples. Edge-cached for 7 days.",
+      params: ["surah"],
+      schema: () => `data.ayahs[] = [ayah_num, [[word_idx, uthmani, clean, global_id], ...]]`,
+      buildUrl: (p) => `${base}/api/v1/text/${p.surah}`,
+      sample: (p) => ({
+        surah: Number(p.surah), provider: "mp3quran_v4",
+        data: { ayahs: [[1, [[1, "بِسْمِ", "بسم", 1], [2, "ٱللَّهِ", "الله", 2], [3, "ٱلرَّحْمَٰنِ", "الرحمن", 3], [4, "ٱلرَّحِيمِ", "الرحيم", 4]]]] },
+      }),
+    },
+    {
+      id: "reciters", group: "ref", method: "GET", badge: "",
+      pathHtml: "/api/v1/reciters",
+      title: "Reciters",
+      note: "Filter by ?lang=ar, ?recommended=true, or ?rewayah=hafs.",
+      desc: "Returns all published reciters with slugs, available_surahs, and timing flags.",
+      params: ["lang", "recommended"],
+      buildUrl: (p) => {
+        const qs = new URLSearchParams();
+        if (p.lang === "ar") qs.set("lang", "ar");
+        if (p.recommended) qs.set("recommended", "true");
+        const q = qs.toString();
+        return `${base}/api/v1/reciters${q ? "?" + q : ""}`;
+      },
+      sample: () => ({
+        version: state.catalog.version || "",
+        total_reciters: state.catalog.reciters.length,
+        reciters: state.catalog.reciters.slice(0, 3).map((r) => {
+          const ti = getApiReciterTimingInfo(r);
+          return { slug: r.slug || r.id, name_en: r.name_en, name_ar: r.name_ar, surah_total: getAvailableSurahs(r).length, has_timing: ti.hasTiming, timing_provider: ti.provider };
+        }),
+      }),
+    },
+    {
+      id: "reciter", group: "ref", method: "GET", badge: "",
+      pathHtml: "/api/v1/reciters/<em>{slug}</em>",
+      title: "Reciter Details",
+      note: "Full reciter metadata + audio_files[] manifest.",
+      desc: "Look up any reciter by slug or id to retrieve their complete per-surah URL list.",
+      params: ["reciter", "lang"],
+      buildUrl: (p) => `${base}/api/v1/reciters/${p.reciter}${p.lang === "ar" ? "?lang=ar" : ""}`,
+      sample: (p, rec) => {
+        const slug = rec.slug || rec.id;
+        const avail = getAvailableSurahs(rec);
+        return {
+          slug, name_en: rec.name_en, name_ar: rec.name_ar, server: `${base}/audio/${slug}/`, surah_total: avail.length,
+          audio_files: avail.slice(0, 2).map((n) => ({ surah_number: n, name_en: SURAHS[n - 1][2], audio_url: `${base}/audio/${slug}/${padSurah(n)}`, download_url: `${base}/audio/${slug}/${padSurah(n)}?download=1` })),
+        };
+      },
+    },
+    {
+      id: "suwar", group: "ref", method: "GET", badge: "",
+      pathHtml: "/api/v1/suwar",
+      title: "Suwar",
+      note: "Arabic/English names and ayah counts (24h edge cache).",
+      desc: "Static 114-surah reference list.",
+      params: [],
+      buildUrl: () => `${base}/api/v1/suwar`,
+      sample: () => ({ total: 114, suwar: SURAHS.slice(0, 3).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })) }),
+    },
+    {
+      id: "surah", group: "ref", method: "GET", badge: "",
+      pathHtml: "/api/v1/surah/<em>{slug}</em>/<em>{surah}</em>",
+      title: "Surah Info",
+      note: "Single surah stream_url, master_url, download_url & timing_url.",
+      desc: "Resolves all media and timing endpoints for one reciter + surah (1–114).",
+      params: ["reciter", "surah"],
+      buildUrl: (p) => `${base}/api/v1/surah/${p.reciter}/${p.surah}`,
+      sample: (p, rec) => {
+        const slug = rec.slug || rec.id;
+        const num = Number(p.surah);
+        const pad = padSurah(num);
+        const s = SURAHS[num - 1] || SURAHS[0];
+        const ti = getApiReciterTimingInfo(rec);
+        return { reciter_slug: slug, surah_number: num, surah: { number: num, name_ar: s[1], name_en: s[2], ayahs: s[3] }, audio_url: `${base}/audio/${slug}/${pad}`, download_url: `${base}/audio/${slug}/${pad}?download=1`, timing_url: ti.hasTiming ? `${base}/api/v1/timing/${slug}/${num}` : null, sample_rate_hz: 48000, channels: 1 };
+      },
+    },
+    {
+      id: "health", group: "ref", method: "GET", badge: "",
+      pathHtml: "/api/v1/health",
+      title: "Health",
+      note: "Lightweight version check for local cache invalidation.",
+      desc: "Compare version against your cached /api/v1/catalog to refresh only when the catalog updates.",
+      params: [],
+      buildUrl: () => `${base}/api/v1/health`,
+      sample: () => ({
+        status: "ok", base_url: base, version: state.catalog.version || "", updated: state.catalog.updated,
+        total_reciters: state.catalog.reciters.length,
+        total_surahs: state.catalog.reciters.reduce((sum, r) => sum + getAvailableSurahs(r).length, 0),
+      }),
+    },
+  ];
+}
+
+function buildApiCodeSnippet(ep, url, lang) {
+  if (ep.id === "audio") {
+    if (lang === "curl") return `curl -L -o surah.m4a "${url}"`;
+    if (lang === "js") return `const audio = new Audio("${url}");\naudio.play();`;
+    if (lang === "dart") return `// Flutter just_audio follows HTTP 302 & supports HTTP 206 seeking\nawait audioPlayer.setUrl("${url}");\nawait audioPlayer.play();`;
+    return `import requests\nr = requests.get("${url}", stream=True)\nr.raise_for_status()\nopen("surah.m4a", "wb").write(r.content)`;
+  }
+  if (lang === "curl") return `curl -s "${url}" | jq .`;
+  if (lang === "js") return `const res = await fetch("${url}");\nif (!res.ok) throw new Error(\`HTTP \${res.status}\`);\nconst data = await res.json();`;
+  if (lang === "dart") return `final res = await http.get(Uri.parse("${url}"));\nif (res.statusCode == 200) {\n  final data = jsonDecode(res.body);\n}`;
+  return `import requests\ndata = requests.get("${url}", timeout=15).json()`;
+}
+
+function renderApiReciterSelect() {
+  if (!state.catalog?.reciters?.length) return;
+  if (!state.apiParams.reciter) {
+    const first = state.catalog.reciters[0];
+    state.apiParams.reciter = first.slug || first.id;
+    try {
+      const qs = new URLSearchParams(location.search);
+      const ep = qs.get("ep");
+      if (ep) state.apiEndpoint = ep;
+      if (qs.get("view") === "api" || ep) {
+        setTimeout(() => { if (state.view !== "api") showView("api", { fromPopState: true }); }, 0);
+      }
+    } catch (_) {}
+  }
+}
+
+function renderApiParams(ep) {
+  const tbl = $("apiParamTable");
+  if (!tbl) return;
+  if (!ep.params.length) { tbl.innerHTML = ""; tbl.classList.add("is-empty"); return; }
+  tbl.classList.remove("is-empty");
+  const isAr = state.lang === "ar";
+  const rows = [];
+  if (ep.params.includes("reciter")) {
+    const opts = state.catalog.reciters.map((r) => {
+      const sl = r.slug || r.id;
+      const ti = getApiReciterTimingInfo(r);
+      return `<option value="${sl}" ${sl === state.apiParams.reciter ? "selected" : ""}>${isAr ? r.name_ar : r.name_en}${ti.hasTiming ? "" : " (no timing)"}</option>`;
+    }).join("");
+    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">slug</span><span class="api-param-type">path · string</span><span class="api-param-req">required</span></div><select id="apiPRec" class="api-param-select">${opts}</select></div>`);
+  }
+  if (ep.params.includes("surah")) {
+    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">surah</span><span class="api-param-type">path · 1–114</span><span class="api-param-req">required</span></div><input id="apiPSurah" class="api-param-input" type="number" min="1" max="114" value="${state.apiParams.surah}" /></div>`);
+  }
+  if (ep.params.includes("level")) {
+    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">level</span><span class="api-param-type">query · enum</span></div><div class="api-seg-mini">${["letter", "word", "ayah"].map((l) => `<button type="button" data-api-plevel="${l}" class="${state.apiParams.level === l ? "is-active" : ""}">${l}</button>`).join("")}</div></div>`);
+  }
+  if (ep.params.includes("format")) {
+    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">mode</span><span class="api-param-type">stream / master</span></div><div class="api-seg-mini">${[["m4a", ".m4a"], ["flac", ".flac"], ["download", "?download=1"]].map(([k, lbl]) => `<button type="button" data-api-pfmt="${k}" class="${state.apiParams.format === k ? "is-active" : ""}">${lbl}</button>`).join("")}</div></div>`);
+  }
+  if (ep.params.includes("lang")) {
+    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">lang</span><span class="api-param-type">query · en | ar</span></div><div class="api-seg-mini">${["en", "ar"].map((l) => `<button type="button" data-api-plang="${l}" class="${state.apiParams.lang === l ? "is-active" : ""}">${l}</button>`).join("")}</div></div>`);
+  }
+  if (ep.params.includes("recommended")) {
+    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">recommended</span><span class="api-param-type">query · boolean</span></div><input id="apiPRecOnly" type="checkbox" ${state.apiParams.recommended ? "checked" : ""} /></div>`);
+  }
+  tbl.innerHTML = rows.join("");
+
+  $("apiPRec")?.addEventListener("change", (e) => { state.apiParams.reciter = e.target.value; renderApi(true); });
+  $("apiPSurah")?.addEventListener("input", (e) => { state.apiParams.surah = Math.max(1, Math.min(114, parseInt(e.target.value || "1", 10) || 1)); renderApi(true); });
+  $("apiPRecOnly")?.addEventListener("change", (e) => { state.apiParams.recommended = e.target.checked; renderApi(true); });
+  tbl.querySelectorAll("[data-api-plevel]").forEach((b) => b.addEventListener("click", () => { state.apiParams.level = b.dataset.apiPlevel; renderApi(); }));
+  tbl.querySelectorAll("[data-api-pfmt]").forEach((b) => b.addEventListener("click", () => { state.apiParams.format = b.dataset.apiPfmt; renderApi(); }));
+  tbl.querySelectorAll("[data-api-plang]").forEach((b) => b.addEventListener("click", () => { state.apiParams.lang = b.dataset.apiPlang; renderApi(); }));
+}
+
+function renderApi(keepParams = false) {
+  if (!state.catalog?.reciters?.length) return;
+  renderApiReciterSelect();
+  if ($("apiBaseUrl")) $("apiBaseUrl").textContent = CANONICAL_API_BASE;
+
+  const endpoints = getApiEndpoints();
+  const ep = endpoints.find((e) => e.id === state.apiEndpoint) || endpoints[0];
+  state.apiEndpoint = ep.id;
+  const rec = getApiReciter(state.apiParams.reciter);
+  const url = ep.buildUrl(state.apiParams);
+
+  const coreEl = $("apiCoreEpList");
+  if (coreEl && !coreEl.childElementCount) {
+    const renderGrp = (grp) => endpoints.filter((e) => e.group === grp).map((item) => `
+      <button type="button" class="api-ep-row" data-api-ep="${item.id}">
+        <span class="api-ep-badge ${item.badge}">${item.method}</span>
+        <div class="api-ep-body">
+          <code class="api-ep-path">${item.pathHtml}</code>
+          <div class="api-ep-note">${item.note}</div>
+        </div>
+      </button>
+    `).join("");
+    coreEl.innerHTML = renderGrp("core");
+    if ($("apiRefEpList")) $("apiRefEpList").innerHTML = renderGrp("ref");
+    if ($("apiMobileRail")) {
+      const shortName = {
+        catalog: "/catalog", audio: "/audio", timing: "/timing", text: "/text",
+        reciters: "/reciters", reciter: "/reciters/{slug}", suwar: "/suwar", surah: "/surah", health: "/health"
+      };
+      $("apiMobileRail").innerHTML = endpoints.map((item) => `
+        <button type="button" class="api-rail-chip ${item.badge}" dir="ltr" data-api-ep="${item.id}" role="tab" aria-selected="false">
+          <span class="api-rail-dot" aria-hidden="true"></span>
+          <span>${shortName[item.id] || item.id}</span>
+        </button>
+      `).join("");
+    }
+  }
+  document.querySelectorAll("[data-api-ep]").forEach((btn) => {
+    const active = btn.dataset.apiEp === ep.id;
+    btn.classList.toggle("is-active", active);
+    if (btn.hasAttribute("aria-selected")) btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+
+  if ($("apiInspTitle")) $("apiInspTitle").textContent = ep.title;
+  if ($("apiInspDesc")) $("apiInspDesc").textContent = ep.desc;
+  if ($("apiInspMethod")) {
+    $("apiInspMethod").textContent = ep.method;
+    $("apiInspMethod").className = `api-ep-badge ${ep.badge}`;
+  }
+  if ($("apiInspUrl")) $("apiInspUrl").textContent = url;
+  if ($("apiSendBtn")) $("apiSendBtn").style.display = ep.id === "audio" ? "none" : "";
+
+  if (!keepParams) renderApiParams(ep);
+
+  const sb = $("apiSchemaBar");
+  if (sb) {
+    if (ep.schema) { sb.innerHTML = `<strong>Schema:</strong> <code>${ep.schema(rec)}</code>`; sb.classList.add("is-show"); }
+    else sb.classList.remove("is-show");
+  }
+
+  const ab = $("apiAudioBox");
+  const aud = $("apiLiveAudio");
+  if (ab && aud) {
+    if (ep.id === "audio") {
+      ab.classList.add("is-show");
+      if ($("apiAudioOpen")) $("apiAudioOpen").href = url;
+      if (aud.src !== url) aud.src = url;
+    } else {
+      ab.classList.remove("is-show");
+      try { aud.pause(); if (aud.getAttribute("src")) { aud.removeAttribute("src"); aud.load(); } } catch (_) {}
+    }
+  }
+
+  const pre = $("apiConsolePre");
+  const pill = $("apiStatPill");
+  if ($("apiRespModeToggle")) $("apiRespModeToggle").style.display = state.apiConsoleTab === "response" ? "inline-flex" : "none";
+  if (!pre || !pill) return;
+
+  if (state.apiConsoleTab === "response") {
+    const cached = state.apiLiveCache[url];
+    if (cached) {
+      pill.textContent = `${cached.status} · ${cached.ms} ms · ${cached.size}`;
+      pill.className = `api-stat-pill ${cached.ok ? "is-ok" : "is-err"}`;
+      const payload = state.apiRespMode === "headers" ? cached.headers : cached.data;
+      pre.innerHTML = apiHighlightJson(payload);
+      pre.dataset.raw = JSON.stringify(payload, null, 2);
+    } else {
+      const sample = ep.sample(state.apiParams, rec);
+      const sampleHeaders = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=600" };
+      const payload = state.apiRespMode === "headers" ? sampleHeaders : sample;
+      const is404 = sample && sample.error;
+      pill.textContent = is404 ? "404 Example" : "Example";
+      pill.className = `api-stat-pill ${is404 ? "is-err" : ""}`;
+      pre.innerHTML = apiHighlightJson(payload);
+      pre.dataset.raw = JSON.stringify(payload, null, 2);
+    }
+  } else {
+    const code = buildApiCodeSnippet(ep, url, state.apiConsoleTab);
+    pill.textContent = state.apiConsoleTab.toUpperCase();
+    pill.className = "api-stat-pill";
+    pre.textContent = code;
+    pre.dataset.raw = code;
+  }
+}
+
+async function runApiLiveRequest() {
+  const endpoints = getApiEndpoints();
+  const ep = endpoints.find((e) => e.id === state.apiEndpoint);
+  if (!ep || ep.id === "audio") return;
+  const url = ep.buildUrl(state.apiParams);
+  const btn = $("apiSendBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Sending…"; }
+  state.apiConsoleTab = "response";
+  document.querySelectorAll(".api-c-tab").forEach((t) => t.classList.toggle("is-active", t.dataset.ctab === "response"));
+
+  const t0 = performance.now();
+  try {
+    const res = await fetch(url);
+    const ms = Math.round(performance.now() - t0);
+    const rawText = await res.text();
+    const kb = (new Blob([rawText]).size / 1024).toFixed(1) + " KB";
+    let data = JSON.parse(rawText);
+    if (data?.data?.letters?.length > 10) data = { ...data, data: { ...data.data, letters: [...data.data.letters.slice(0, 6), `... (${data.data.letters.length} tuples)`] } };
+    else if (data?.suwar?.length > 8) data = { ...data, suwar: [...data.suwar.slice(0, 4), `... (114 suwar)`] };
+    else if (data?.reciters?.length > 5 && ep.id === "catalog") data = { ...data, reciters: [...data.reciters.slice(0, 3), `... (${data.reciters.length} reciters)`] };
+    const headers = {};
+    for (const [k, v] of res.headers.entries()) headers[k] = v;
+    state.apiLiveCache[url] = { ok: res.ok, status: `${res.status}${res.ok ? " OK" : ""}`, ms, size: kb, data, headers };
+    renderApi(true);
+    showToast(`HTTP ${res.status} · ${ms} ms · ${kb}`);
+  } catch (_) {
+    if ($("apiStatPill")) { $("apiStatPill").textContent = "Network Error"; $("apiStatPill").className = "api-stat-pill is-err"; }
+    showToast("Could not reach live API");
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Send</span>'; }
+  }
+}
+
+// ── Event Wiring & Pro Audio Micro-Interactions ──────────────────────────
+
+// ── Modern Custom Dropdown Engine (Replaces OS <select> popups) ──────────
+
 function openApiView() {
-  ensureApiModule().then(() => { if (typeof renderApi === "function") renderApi(); }).catch(() => {});
+  renderApi();
 }
+function ensureApiModule() { return Promise.resolve(); }
+function ensureCompareModule() { return Promise.resolve(); }
 const SVG_CHEV = '<svg class="l2q-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const SVG_CHECK = '<svg class="l2q-dd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const customSelects = new Map();
@@ -1895,7 +2764,7 @@ function bindEvents() {
     state.currentSurah = null;
     state.playingReciter = null;
     renderPlayerUI();
-    renderSurahs();
+    syncSurahPlayingCards();
   });
   $("loopBtn").addEventListener("click", () => {
     state.loop = !state.loop;
@@ -2126,10 +2995,7 @@ function bindEvents() {
     });
     let scrubDown = false;
     const seekFromOverview = (clientX) => {
-      const decoded = abDecodedRest || abDecodedOrig;
-      const dur = (Number.isFinite(player.abAudio.duration) && player.abAudio.duration > 0)
-        ? player.abAudio.duration
-        : (decoded?.duration || 0);
+      const dur = (Number.isFinite(player.abAudio.duration) && player.abAudio.duration > 0) ? player.abAudio.duration : 0;
       if (!dur) return;
       const r = ratioFromClientX(clientX);
       player.seekAB(r * dur);
@@ -2183,10 +3049,7 @@ function bindEvents() {
       if (!rect.width) return;
       const dir = document.documentElement.dir === "rtl" ? 1 : -1;
       const dt = (dx / rect.width) * AB_WINDOW_SEC * dir;
-      const decoded = abDecodedRest || abDecodedOrig;
-      const dur = (Number.isFinite(player.abAudio.duration) && player.abAudio.duration > 0)
-        ? player.abAudio.duration
-        : (decoded?.duration || 0);
+      const dur = (Number.isFinite(player.abAudio.duration) && player.abAudio.duration > 0) ? player.abAudio.duration : 0;
       if (dur > 0) {
         const nextT = Math.max(0, Math.min(dur - 0.1, startTime + dt));
         player.seekAB(nextT);
@@ -2210,10 +3073,7 @@ function bindEvents() {
       }
     });
     abStage.addEventListener("wheel", (e) => {
-      const decoded = abDecodedRest || abDecodedOrig;
-      const dur = (Number.isFinite(player.abAudio.duration) && player.abAudio.duration > 0)
-        ? player.abAudio.duration
-        : (decoded?.duration || 0);
+      const dur = (Number.isFinite(player.abAudio.duration) && player.abAudio.duration > 0) ? player.abAudio.duration : 0;
       if (!dur) return;
       e.preventDefault();
       const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -2398,76 +3258,56 @@ function readCachedCatalogSync() {
       }
     }
   } catch (_) {}
-  return FALLBACK_CATALOG;
+  return null;
 }
 
 async function fetchLiveCatalog() {
   const urls = isHostedEdgeOrigin()
-    ? ["/api/v1/catalog", "/api/v1/reciters.json"]
-    : [CANONICAL_API_BASE + "/api/v1/catalog", "/api/v1/reciters.json"];
+    ? ["/api/v1/catalog", CANONICAL_API_BASE + "/api/v1/catalog", UPSTREAM_CATALOG_URL]
+    : [CANONICAL_API_BASE + "/api/v1/catalog", UPSTREAM_CATALOG_URL];
   for (const catalogUrl of urls) {
     try {
       const res = await fetch(catalogUrl);
-    if (res.ok) {
-      const live = await res.json();
-      if (live && Array.isArray(live.reciters) && live.reciters.length) {
-        const merged = live.reciters.map((lr) => {
-          const fb = FALLBACK_CATALOG.reciters.find((f) => f.id === lr.id || f.slug === lr.slug) || {};
-          return { ...fb, ...lr };
-        });
-        const full = { ...FALLBACK_CATALOG, ...live, reciters: merged };
-        try { safeSet("l2q_catalog_cache", JSON.stringify(full)); } catch (_) {}
-        return full;
+      if (res.ok) {
+        const live = await res.json();
+        if (live && Array.isArray(live.reciters) && live.reciters.length) {
+          try { safeSet("l2q_catalog_cache", JSON.stringify(live)); } catch (_) {}
+          return live;
+        }
       }
-    }
     } catch (_) {}
   }
   return null;
 }
 
-async function init() {
-  // Strip any leftover #/ hash from older cached versions so the URL stays clean
-  if (location.hash === "#/" || location.hash === "#") {
-    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+function hydrateFromCatalog(catalog) {
+  state.catalog = catalog;
+  const defRec = getReciterById(catalog.default_reciter_id) || catalog.reciters[0];
+  if (!state.compareReciterId || !getReciterById(state.compareReciterId)) {
+    state.compareReciterId = defRec.id;
   }
-  applyTheme();
-  initCustomSelects();
-  bindEvents();
-
-  // Paint immediately in 0 ms from localStorage/fallback (never block Frame 1 on network).
-  state.catalog = readCachedCatalogSync();
-  const defRec = getReciterById(state.catalog.default_reciter_id) || state.catalog.reciters[0];
-  state.compareReciterId = defRec.id;
-  state.apiReciterId = defRec.id;
+  if (!state.apiReciterId || !getReciterById(state.apiReciterId)) {
+    state.apiReciterId = defRec.id;
+  }
+  if (catalog.default_surah && !state.compareSurah) {
+    state.compareSurah = catalog.default_surah;
+  }
   applyLang();
 
-  // Refresh quietly from edge-cached /api/v1/catalog in background and re-render only if changed.
-  fetchLiveCatalog().then((fresh) => {
-    if (!fresh) return;
-    const prevSig = `${state.catalog.version}|${state.catalog.updated}|${state.catalog.reciters.length}`;
-    const nextSig = `${fresh.version}|${fresh.updated}|${fresh.reciters.length}`;
-    state.catalog = fresh;
-    if (prevSig !== nextSig) {
-      if (state.viewedReciter) {
-        state.viewedReciter = getReciterById(state.viewedReciter.id) || state.viewedReciter;
-      }
-      applyLang();
-    }
-  });
-
-  // Support shareable clean links: ?reciter=husary&surah=76 or ?view=compare&reciter=...&surah=...
+  // Support shareable clean links: ?reciter={slug}&surah={n} or ?view=compare&reciter=...&surah=...
   const params = new URLSearchParams(location.search);
   const sharedViewParam = params.get("view");
   const sharedRecParam = params.get("reciter");
   const sharedSurahParam = Number(params.get("surah"));
   const sharedRec = sharedRecParam ? getReciterById(sharedRecParam) : null;
+  const defaultSurah = catalog.default_surah || 76;
 
   if (sharedViewParam === "compare") {
     const targetRec = sharedRec || defRec;
     const avail = getAvailableSurahs(targetRec);
     const chosenSurah = (Number.isInteger(sharedSurahParam) && avail.includes(sharedSurahParam))
       ? sharedSurahParam
-      : (avail.includes(76) ? 76 : avail[0]);
+      : (avail.includes(defaultSurah) ? defaultSurah : avail[0]);
     state.compareReciterId = targetRec.id;
     state.compareSurah = chosenSurah;
     state.playingReciter = targetRec;
@@ -2478,31 +3318,68 @@ async function init() {
     const avail = getAvailableSurahs(sharedRec);
     const chosenSurah = (Number.isInteger(sharedSurahParam) && avail.includes(sharedSurahParam))
       ? sharedSurahParam
-      : (avail.includes(76) ? 76 : avail[0]);
+      : (avail.includes(defaultSurah) ? defaultSurah : avail[0]);
     state.playerActive = true;
     state.playingReciter = sharedRec;
     state.currentSurah = chosenSurah;
     openReciter(sharedRec.id);
     renderPlayerUI();
-    renderSurahs();
+    syncSurahPlayingCards();
     setTimeout(() => {
       document.querySelector(".surah-card.is-playing")?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 120);
   } else {
-    // Preserve previous listening position for the "Resume from ..." banner before default Surah Taha starts
     try {
       const prevSaved = JSON.parse(safeGet("l2q_last") || "null");
       if (prevSaved && prevSaved.recId && prevSaved.num) {
         state.resumeCandidate = prevSaved;
       }
     } catch (_) {}
-    // Lightweight idle boot: zero eager audio fetch, zero forced autoplay; show Resume bar if saved
     renderResumeBar();
   }
+}
+
+async function init() {
+  // Kick off live catalog fetch immediately on millisecond 0 (reuses <link rel="preload">)
+  const liveCatalogPromise = fetchLiveCatalog();
+
+  if (location.hash === "#/" || location.hash === "#") {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+  }
+  applyTheme();
+  initCustomSelects();
+  bindEvents();
 
   if ("serviceWorker" in navigator && (location.hostname === "listen2quran.app" || location.hostname === "listen2quraan.pages.dev")) {
-    // Register SW quietly without forced location.reload()
     navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+
+  const cached = readCachedCatalogSync();
+  if (cached) {
+    // Returning visitor: 0 ms instant paint from cached catalog, quiet background refresh
+    hydrateFromCatalog(cached);
+    liveCatalogPromise.then((fresh) => {
+      if (!fresh) return;
+      const prevSig = `${state.catalog.version}|${state.catalog.updated || state.catalog.updated_at}|${state.catalog.reciters.length}`;
+      const nextSig = `${fresh.version}|${fresh.updated || fresh.updated_at}|${fresh.reciters.length}`;
+      state.catalog = fresh;
+      if (prevSig !== nextSig) {
+        if (state.viewedReciter) {
+          state.viewedReciter = getReciterById(state.viewedReciter.id) || state.viewedReciter;
+        }
+        applyLang();
+      }
+    });
+    return;
+  }
+
+  // First-time cold start: render shell UI immediately (0 ms) while live catalog finishes loading
+  applyLang();
+  const fresh = await liveCatalogPromise;
+  if (fresh) {
+    hydrateFromCatalog(fresh);
+  } else if ($("reciterGrid")) {
+    $("reciterGrid").innerHTML = `<div class="empty-state">${state.lang === "ar" ? "تعذر تحميل قائمة القراء. تحقق من الاتصال ثم أعد المحاولة." : "Unable to load catalog. Check your connection and reload."}</div>`;
   }
 }
 

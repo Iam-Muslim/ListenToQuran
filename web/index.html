@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Listen2Quran — Pure 48 kHz Restored Quran Recitations</title>
-  <meta name="description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — plus a free keyless Audio &amp; Letter/Word Timing Sync API across 23 reciters." />
+  <meta name="description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — plus a free keyless Audio &amp; Letter/Word Timing Sync API " />
   <meta property="og:title" content="Listen2Quran - Listen to the Great Quran" />
   <meta property="og:description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — free Audio &amp; Letter/Word Timing API." />
   <meta property="og:type" content="website" />
@@ -18,13 +18,14 @@
   <meta name="twitter:image" content="https://listen2quran.app/assets/og-preview.jpg?v=2" />
   <link rel="canonical" href="https://listen2quran.app/" />
   <meta id="themeColorMeta" name="theme-color" content="#f6f4ef" />
-  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs, with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=71" />
   <link rel="apple-touch-icon" href="/assets/logo.png?v=71" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preload" href="/api/v1/catalog" as="fetch" crossorigin />
   <link rel="preconnect" href="https://huggingface.co" crossorigin />
   <link rel="dns-prefetch" href="https://us.aws.cdn.hf.co" />
   <link rel="dns-prefetch" href="https://cas-bridge.xethub.hf.co" />
@@ -33,7 +34,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" media="print" onload="this.media='all'" />
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" /></noscript>
   <style>:root { --hero-bg: url("/assets/hero-banner.webp?v=71"); --feature-bg: url("/assets/feature-banner.webp?v=71"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=77" />
+  <link rel="stylesheet" href="/css/style.css?v=98" />
 </head>
 <body>
 
@@ -55,7 +56,7 @@
 
       <div class="topbar-actions">
         <button id="langBtn" type="button" class="icon-btn lang-btn">العربية</button>
-        <button id="themeBtn" type="button" class="icon-btn theme-btn" aria-label="Toggle theme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8l4 10H4L8 2z"/><path d="M12 12v6"/><path d="M8 22v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2H8z"/></svg></button>
+        <button id="themeBtn" type="button" class="icon-btn theme-btn" aria-label="Toggle theme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg></button>
       </div>
     </div>
   </header>
@@ -81,9 +82,9 @@
           </div>
 
           <div class="hero-stats" aria-label="Catalog highlights">
-            <span class="hero-stat"><strong id="statReciters" class="hero-stat-val">23</strong> <span class="hero-stat-lbl" data-i18n="statReciters">Reciters</span></span>
+            <span class="hero-stat"><strong id="statReciters" class="hero-stat-val">—</strong> <span class="hero-stat-lbl" data-i18n="statReciters">Reciters</span></span>
             <span class="hero-stat-dot" aria-hidden="true">·</span>
-            <span class="hero-stat"><strong id="statSurahs" class="hero-stat-val">2,552</strong> <span class="hero-stat-lbl" data-i18n="statSurahs">Restored Surahs</span></span>
+            <span class="hero-stat"><strong id="statSurahs" class="hero-stat-val">—</strong> <span class="hero-stat-lbl" data-i18n="statSurahs">Restored Surahs</span></span>
           </div>
         </div>
 
@@ -108,7 +109,7 @@
         <div class="section-left-group">
           <div class="section-title-group">
             <h2 data-i18n="navReciters">Reciters</h2>
-            <span id="reciterCountPill" class="count-pill">23</span>
+            <span id="reciterCountPill" class="count-pill">—</span>
           </div>
           <div class="search-wrap reciter-row-search">
             <span class="search-icon">
@@ -431,7 +432,7 @@
       </div>
       <div class="footer-meta">
         <span class="footer-sawt" data-i18n="footerSawt">Restored with SAWT V6.2 Pro · 48 kHz Audio Restoration</span>
-        <span id="footerDate">Last updated 2026-12-07</span>
+        <span id="footerDate"></span>
       </div>
     </div>
   </footer>
@@ -471,10 +472,10 @@
   <noscript>
     <section style="max-width:860px;margin:24px auto;padding:16px;font-family:sans-serif;">
       <h1>Listen2Quran - The Great Quran</h1>
-      <p>Pure 48 kHz Quran recitations with zero noise and zero effects (lossless FLAC and fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs.</p>
+      <p>Pure 48 kHz Quran recitations with zero noise and zero effects (lossless FLAC and fast-start FDK-AAC M4A) fetched dynamically from our open catalog.</p>
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=77"></script>
+  <script defer src="/js/app.js?v=98"></script>
 </body>
 </html>
