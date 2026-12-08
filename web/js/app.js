@@ -1,8 +1,8 @@
 function safeGet(k, fb = null) {
-  try { const v = safeGet(k); return v === null ? fb : v; } catch (_) { return fb; }
+  try { const v = localStorage.getItem(k); return v === null ? fb : v; } catch (_) { return fb; }
 }
 function safeSet(k, v) {
-  try { safeSet(k, v); } catch (_) {}
+  try { localStorage.setItem(k, v); } catch (_) {}
 }
 function copyTextToClipboard(text) {
   if (!text) return Promise.resolve(false);
@@ -1037,7 +1037,7 @@ function applyLang() {
     startABVisualizer();
   }
   updateCompareStatusUI();
-  renderApiReciterSelect();
+  if (typeof renderApiReciterSelect === "function") renderApiReciterSelect();
   if (state.view === "api") openApiView();
   renderResumeBar();
   updateHeroStats();
@@ -1489,7 +1489,7 @@ function ensureCompareModule() {
   if (_compareModulePromise) return _compareModulePromise;
   _compareModulePromise = new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = "/js/compare.js?v=76";
+    s.src = "/js/compare.js?v=77";
     s.onload = () => resolve();
     s.onerror = () => { _compareModulePromise = null; reject(new Error("compare.js failed")); };
     document.head.appendChild(s);
@@ -1508,7 +1508,7 @@ function ensureApiModule() {
   if (_apiModulePromise) return _apiModulePromise;
   _apiModulePromise = new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = "/js/api.js?v=76";
+    s.src = "/js/api.js?v=77";
     s.onload = () => resolve();
     s.onerror = () => { _apiModulePromise = null; reject(new Error("api.js failed")); };
     document.head.appendChild(s);
@@ -2257,7 +2257,7 @@ function bindEvents() {
       u.searchParams.set("ep", state.apiEndpoint);
       history.replaceState(history.state, "", u.pathname + u.search);
     } catch (_) {}
-    renderApi();
+    ensureApiModule().then(() => { if (typeof renderApi === "function") renderApi(); });
   });
   const closeAiMenu = () => {
     $("aiMenu")?.classList.remove("is-open");
@@ -2274,7 +2274,7 @@ function bindEvents() {
     copyTextToClipboard(pre?.dataset.raw || pre?.textContent || "").then((ok) => { if (ok) showToast(t("copied")); });
   });
   $("copyAiPromptBtn")?.addEventListener("click", () => {
-    copyTextToClipboard(buildApiAiPrompt("full")).then((ok) => { if (ok) showToast(t("copied")); });
+    ensureApiModule().then(() => { if (typeof buildApiAiPrompt === "function") copyTextToClipboard(buildApiAiPrompt("full")).then((ok) => { if (ok) showToast(t("copied")); }); });
   });
   $("aiMenuToggle")?.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -2288,12 +2288,13 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       const act = btn.dataset.aiAction;
       closeAiMenu();
-      if (act === "copy-full") copyTextToClipboard(buildApiAiPrompt("full")).then((ok) => { if (ok) showToast(t("copied")); });
-      if (act === "copy-audio") copyTextToClipboard(buildApiAiPrompt("audio")).then((ok) => { if (ok) showToast(t("copied")); });
-      if (act === "copy-timing") copyTextToClipboard(buildApiAiPrompt("timing")).then((ok) => { if (ok) showToast(t("copied")); });
+      if (act === "copy-full" || act === "copy-audio" || act === "copy-timing") {
+        const sc = act.replace("copy-", "");
+        ensureApiModule().then(() => { if (typeof buildApiAiPrompt === "function") copyTextToClipboard(buildApiAiPrompt(sc)).then((ok) => { if (ok) showToast(t("copied")); }); });
+      }
       if (act === "copy-llms") copyTextToClipboard(`${CANONICAL_API_BASE}/llms.txt`).then((ok) => { if (ok) showToast(t("copied")); });
       if (act === "preview") {
-        if ($("apiModalPre")) $("apiModalPre").textContent = buildApiAiPrompt(state.apiModalScope);
+        ensureApiModule().then(() => { if ($("apiModalPre") && typeof buildApiAiPrompt === "function") $("apiModalPre").textContent = buildApiAiPrompt(state.apiModalScope); });
         $("apiPromptModal")?.classList.add("is-open");
       }
     });
@@ -2301,14 +2302,14 @@ function bindEvents() {
   $("apiModalCloseBtn")?.addEventListener("click", () => $("apiPromptModal")?.classList.remove("is-open"));
   $("apiPromptModal")?.addEventListener("click", (e) => { if (e.target === $("apiPromptModal")) $("apiPromptModal").classList.remove("is-open"); });
   $("apiModalCopyBtn")?.addEventListener("click", () => {
-    copyTextToClipboard(buildApiAiPrompt(state.apiModalScope)).then((ok) => { if (ok) showToast(t("copied")); });
+    ensureApiModule().then(() => { if (typeof buildApiAiPrompt === "function") copyTextToClipboard(buildApiAiPrompt(state.apiModalScope)).then((ok) => { if (ok) showToast(t("copied")); }); });
   });
   document.querySelectorAll("[data-mscope]").forEach((b) => b.addEventListener("click", () => {
     state.apiModalScope = b.dataset.mscope;
     document.querySelectorAll("[data-mscope]").forEach((x) => x.classList.toggle("is-active", x === b));
-    if ($("apiModalPre")) $("apiModalPre").textContent = buildApiAiPrompt(state.apiModalScope);
+    ensureApiModule().then(() => { if ($("apiModalPre") && typeof buildApiAiPrompt === "function") $("apiModalPre").textContent = buildApiAiPrompt(state.apiModalScope); });
   }));
-  $("apiSendBtn")?.addEventListener("click", runApiLiveRequest);
+  $("apiSendBtn")?.addEventListener("click", () => ensureApiModule().then(() => { if (typeof runApiLiveRequest === "function") runApiLiveRequest(); }));
   document.querySelectorAll(".api-c-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       state.apiConsoleTab = tab.dataset.ctab || "response";
