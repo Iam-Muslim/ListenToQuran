@@ -3,53 +3,59 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Listen2Quran - Listen to the Great Quran</title>
+  <title>Listen2Quran — Pure 48 kHz Restored Quran Recitations</title>
   <meta name="description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — plus a free keyless Audio &amp; Letter/Word Timing Sync API across 23 reciters." />
   <meta property="og:title" content="Listen2Quran - Listen to the Great Quran" />
   <meta property="og:description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — free Audio &amp; Letter/Word Timing API." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://listen2quran.app/" />
-  <meta property="og:image" content="https://listen2quran.app/assets/og-preview.jpg?v=1" />
+  <meta property="og:image" content="https://listen2quran.app/assets/og-preview.jpg?v=2" />
   <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="The Great Quran — Pure 48 kHz Recitations · Zero Noise, Zero Effects" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="https://listen2quran.app/assets/og-preview.jpg?v=1" />
+  <meta name="twitter:image" content="https://listen2quran.app/assets/og-preview.jpg?v=2" />
   <link rel="canonical" href="https://listen2quran.app/" />
-  <meta name="theme-color" content="#0f5c52" />
+  <meta id="themeColorMeta" name="theme-color" content="#f6f4ef" />
   <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs, with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
-  <link rel="icon" type="image/png" href="/assets/favicon.png?v=36" />
-  <link rel="apple-touch-icon" href="/assets/logo.png?v=36" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=70" />
+  <link rel="apple-touch-icon" href="/assets/logo.png?v=70" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://huggingface.co" crossorigin />
-  <link rel="preconnect" href="https://us.aws.cdn.hf.co" crossorigin />
-  <link rel="preconnect" href="https://cas-bridge.xethub.hf.co" crossorigin />
-  <link rel="preconnect" href="https://cdn.mp3quran.net" crossorigin />
-  <link rel="preconnect" href="https://download.quranicaudio.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=36"); --feature-bg: url("/assets/feature-banner.jpg?v=36"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=36" />
+  <link rel="dns-prefetch" href="https://us.aws.cdn.hf.co" />
+  <link rel="dns-prefetch" href="https://cas-bridge.xethub.hf.co" />
+  <link rel="dns-prefetch" href="https://cdn.mp3quran.net" />
+  <link rel="dns-prefetch" href="https://download.quranicaudio.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" media="print" onload="this.media='all'" />
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" /></noscript>
+  <style>:root { --hero-bg: url("/assets/hero-banner.webp?v=70"); --feature-bg: url("/assets/feature-banner.webp?v=70"); }</style>
+  <link rel="stylesheet" href="/css/style.css?v=70" />
 </head>
 <body>
 
   <header class="topbar">
     <div class="wrap topbar-inner">
       <button id="brandBtn" type="button" class="brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=36" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
-        <span data-i18n="brand">Listen2Quran</span>
+        <span class="brand-logo">
+          <img src="/assets/logo.png?v=70" alt="Listen2Quran" class="brand-logo-img" width="34" height="34" />
+        </span>
+        <span class="brand-title" data-i18n="brand">Listen2Quran</span>
       </button>
+
       <nav class="nav" aria-label="Primary">
+        <span id="navIndicator" class="nav-indicator" aria-hidden="true"></span>
         <button class="nav-btn is-active" data-nav="home" data-i18n="navReciters">Reciters</button>
         <button class="nav-btn" data-nav="compare" data-i18n="navCompare">Before &amp; After</button>
         <button class="nav-btn" data-nav="api" data-i18n="navApi">API</button>
       </nav>
+
       <div class="topbar-actions">
-        <button id="langBtn" type="button" class="icon-btn">العربية</button>
-        <button id="themeBtn" type="button" class="icon-btn" aria-label="Toggle theme"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg></button>
+        <button id="langBtn" type="button" class="icon-btn lang-btn">العربية</button>
+        <button id="themeBtn" type="button" class="icon-btn theme-btn" aria-label="Toggle theme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
       </div>
     </div>
   </header>
@@ -60,43 +66,91 @@
       <div class="hero-banner">
         <div class="hero-content">
           <h1 data-i18n="dirTitle">Listen to the Great Quran</h1>
-          <div class="hero-badge"><span class="hero-badge-dot" aria-hidden="true"></span><span data-i18n="heroBadge">Restored Audio Recordings · Zero Background Noise</span></div>
           <p data-i18n="dirSub">Unlike standard audio files shared online, these recordings are cleaned from microphone hiss, hum, and background noise—so you hear the reciter's voice clearly and comfortably.</p>
+
           <div class="hero-actions">
-            <div class="search-wrap hero-search">
-              <span class="search-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
-              <input id="reciterSearch" class="search-input" type="search" placeholder="Search reciters..." autocomplete="off" />
-            </div>
             <button id="heroCompareBtn" type="button" class="hero-cta-btn" data-nav="compare">
-              <span class="hero-cta-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 5v14"/><path d="M14 9v6"/><path d="M18 7v10"/><path d="M22 12h-1"/></svg></span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 5v14"/><path d="M14 9v6"/><path d="M18 7v10"/><path d="M22 12h-1"/></svg>
               <span data-i18n="heroCompareBtn">Hear the Difference</span>
             </button>
+            <a id="heroQuranLabBtn" class="hero-quranlab-btn" href="https://quranlab.ai/models" target="_blank" rel="noopener" dir="ltr">
+              <svg class="quranlab-mark" width="13" height="12" viewBox="0 0 52 48" fill="currentColor" aria-hidden="true"><rect x="0" y="17" width="7" height="14" rx="3.5"/><rect x="11" y="8" width="7" height="32" rx="3.5"/><rect x="22" y="0" width="7" height="48" rx="3.5"/><rect x="33" y="8" width="7" height="32" rx="3.5"/><rect x="44" y="17" width="7" height="14" rx="3.5"/></svg>
+              <span>Quran Lab</span>
+              <svg class="quranlab-ext" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+            </a>
           </div>
+
+          <div class="hero-stats" aria-label="Catalog highlights">
+            <span class="hero-stat"><strong id="statReciters" class="hero-stat-val">23</strong> <span class="hero-stat-lbl" data-i18n="statReciters">Reciters</span></span>
+            <span class="hero-stat-dot" aria-hidden="true">·</span>
+            <span class="hero-stat"><strong id="statSurahs" class="hero-stat-val">2,552</strong> <span class="hero-stat-lbl" data-i18n="statSurahs">Restored Surahs</span></span>
+          </div>
+        </div>
+
+        <div class="hero-media" aria-hidden="true">
+          <div class="hero-backdrop"></div>
         </div>
       </div>
 
       <div id="resumeBar" class="resume-bar" style="display:none">
         <div class="resume-info">
-          <span class="resume-tag" data-i18n="continueListening">Continue</span>
+          <span class="resume-tag" data-i18n="resumeFrom">Resume from</span>
           <strong id="resumeTitle"></strong>
           <span id="resumeMeta"></span>
         </div>
-        <button id="resumeBtn" type="button" class="btn btn-primary btn-sm" data-i18n="resume">Resume</button>
+        <div class="resume-actions">
+          <button id="resumeBtn" type="button" class="btn btn-primary btn-sm" data-i18n="resume">Resume</button>
+          <button id="resumeDismissBtn" type="button" class="ctrl-btn resume-dismiss" aria-label="Dismiss" title="Dismiss"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        </div>
       </div>
 
       <div class="section-row">
-        <h2 data-i18n="navReciters">Reciters</h2>
+        <div class="section-left-group">
+          <div class="section-title-group">
+            <h2 data-i18n="navReciters">Reciters</h2>
+            <span id="reciterCountPill" class="count-pill">23</span>
+          </div>
+          <div class="search-wrap reciter-row-search">
+            <span class="search-icon">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </span>
+            <input id="reciterSearch" class="search-input" type="search" placeholder="Search reciters..." autocomplete="off" />
+          </div>
+        </div>
+        <div id="reciterFilters" class="filter-pills" role="tablist" aria-label="Filter reciters">
+          <button type="button" class="filter-pill is-active" data-rec-filter="all" data-i18n="filterAll">All</button>
+          <button type="button" class="filter-pill" data-rec-filter="recommended" data-i18n="recommended">Recommended</button>
+        </div>
       </div>
-      <div id="reciterGrid" class="reciter-grid"><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div></div>
+
+      <div id="reciterGrid" class="reciter-grid">
+        <div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div>
+        <div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div>
+        <div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div>
+        <div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div>
+        <div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div>
+        <div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div>
+      </div>
+
+      <div id="reciterMoreWrap" class="reciter-more-wrap is-hidden" aria-hidden="true">
+        <button id="reciterMoreBtn" type="button" class="reciter-more-btn">
+          <span id="reciterMoreLabel">View more</span>
+          <span id="reciterMoreCount" class="reciter-more-count"></span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
 
       <div class="feature-banner">
-        <div>
-          <h3 data-i18n="featureTitle">Hear the restoration live</h3>
-          <p data-i18n="featureDesc">Compare any surah against the original recording, or use our free public API.</p>
-        </div>
-        <div class="feature-actions">
-          <button type="button" class="btn btn-light" data-nav="compare" data-i18n="compareBtn">Before &amp; After</button>
-          <button type="button" class="btn btn-ghost-light" data-nav="api" data-i18n="apiBtn">Open API</button>
+        <div class="feature-backdrop" aria-hidden="true"></div>
+        <div class="feature-inner">
+          <div class="feature-copy">
+            <h3 data-i18n="featureTitle">Hear the difference yourself</h3>
+            <p data-i18n="featureDesc">Switch between the original recording and the cleaned audio file at the exact same second, or connect your app via our free API.</p>
+          </div>
+          <div class="feature-actions">
+            <button type="button" class="btn feature-btn-primary" data-nav="compare" data-i18n="compareBtn">Before &amp; After</button>
+            <button type="button" class="btn feature-btn-ghost" data-nav="api" data-i18n="apiBtn">Open API</button>
+          </div>
         </div>
       </div>
     </section>
@@ -104,36 +158,33 @@
     <!-- RECITER DETAIL -->
     <section id="view-reciter" class="view">
       <button id="backHomeBtn" type="button" class="back-btn" data-i18n="backReciters">&larr; All Reciters</button>
-      <div class="reciter-banner">
+      <div id="recBanner" class="reciter-banner">
         <div class="reciter-banner-left">
           <div id="recCrest" class="reciter-crest" lang="ar" dir="rtl"></div>
-          <div>
+          <div class="reciter-banner-text">
             <h1 id="recName"></h1>
             <p id="recSubtitle"></p>
           </div>
         </div>
         <div class="reciter-banner-actions">
-          <button id="recPlayFirst" type="button" class="btn btn-light"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg> <span data-i18n="playFirst">Play Surah</span></button>
-          <button id="recCompareBtn" type="button" class="btn btn-ghost-light" data-i18n="navCompare">Compare</button>
+          <button id="recPlayFirst" type="button" class="btn btn-light">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <span data-i18n="playFirst">Play Surah</span>
+          </button>
+          <button id="recCompareBtn" type="button" class="btn btn-ghost-light" data-i18n="navCompare">Before &amp; After</button>
           <a id="recDlAllBtn" class="btn btn-ghost-light" target="_blank" rel="noopener" data-i18n="downloadAll">Download All</a>
         </div>
       </div>
 
       <div class="surah-toolbar">
         <div class="search-wrap">
-          <span class="search-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+          <span class="search-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </span>
           <input id="surahSearch" class="search-input" type="search" placeholder="Filter surahs by name or number..." autocomplete="off" />
         </div>
-        <div class="toolbar-right">
-          <div class="seg-group" role="group" aria-label="Filter">
-            <button id="filterAllBtn" type="button" class="seg-btn is-active" data-i18n="filterAll">All</button>
-            <button id="filterSavedBtn" type="button" class="seg-btn" data-i18n="filterSaved">Saved</button>
-          </div>
-          <div class="seg-group" role="group" aria-label="Layout">
-            <button id="viewGridBtn" type="button" class="seg-btn is-active" data-i18n="viewGrid">Grid</button>
-            <button id="viewListBtn" type="button" class="seg-btn" data-i18n="viewList">List</button>
-          </div>
-        </div>
+        <div class="toolbar-right"><span id="surahCountPill" class="count-pill"></span></div>
+      </div>
       </div>
 
       <div id="surahContainer" class="surah-grid"></div>
@@ -144,7 +195,10 @@
       <div class="compare-shell">
         <div class="compare-head">
           <div class="compare-head-row">
-            <h2 data-i18n="compareTitle">Before &amp; After</h2>
+            <div>
+              <span class="compare-kicker" data-i18n="compareKicker">A/B Studio Monitor · Zero-Gap Crossfade</span>
+              <h2 data-i18n="compareTitle">Before &amp; After</h2>
+            </div>
             <div id="abPresets" class="ab-presets" role="group" aria-label="Reciters"></div>
           </div>
           <div class="compare-selectors">
@@ -154,7 +208,6 @@
         </div>
 
         <div id="abStudio" class="ab-studio" data-mode="restored">
-          <!-- Band 1: Track Identity + Time Readout -->
           <div class="ab-header-bar">
             <div class="ab-track-id">
               <div id="abLabel" class="ab-track-title"></div>
@@ -163,7 +216,6 @@
             <span id="abTime" class="ab-time-readout">0:00 / 0:00</span>
           </div>
 
-          <!-- Band 2: Exact-Height Hero Switch + Hold for Original -->
           <div class="ab-switch-row">
             <div id="abSwitch" class="ab-switch" role="tablist" aria-label="Audio source">
               <span class="ab-switch-thumb" aria-hidden="true"></span>
@@ -176,12 +228,13 @@
             </button>
           </div>
 
-          <!-- Band 3: Pure Unobstructed Live Waveform + Clean Standalone Scrub Bar + Symmetrical Level Bars -->
           <div class="ab-visual-block">
             <div id="abStage" class="ab-stage" role="button" tabindex="0" aria-label="Live audio waveform — click to play or pause">
               <canvas id="abCanvas" class="ab-canvas"></canvas>
             </div>
+          </div>
 
+          <div class="ab-console">
             <div id="abScrubber" class="ab-scrubber-row">
               <div id="abLoopRegion" class="ab-loop-region" aria-hidden="true"></div>
               <div id="abHoverLine" class="ab-hover-line" aria-hidden="true">
@@ -204,10 +257,8 @@
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- Band 4: Dead-Center Symmetrical Transport Bar -->
-          <div class="ab-transport">
+            <div class="ab-transport">
             <div class="ab-transport-side is-start">
               <button id="abLoopBtn" type="button" class="ab-tool-btn" aria-pressed="false" title="Repeat 10 seconds">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
@@ -239,10 +290,14 @@
               </button>
               <a id="abDlLink" class="ab-tool-btn is-dl" target="_blank" rel="noopener">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span data-i18n="downloadSurah">Download</span>
+                <span data-i18n="downloadSurah">Download Denoised</span>
               </a>
             </div>
           </div>
+
+          </div>
+
+          <div class="ab-kbd-hint" data-i18n="abKbdHint">Space play · A / B switch · L loop 10s · ← → seek</div>
         </div>
       </div>
     </section>
@@ -270,7 +325,7 @@
             <button id="copyBaseBtn" type="button" class="btn btn-sm" data-i18n="copy">Copy</button>
           </div>
           <div class="api-dataset-strip">
-            <div><strong>Note:</strong> <code>https://listen2quran.app</code> also serves the exact same endpoints, but this custom domain may not be renewed long-term — use <code>https://listen2quraan.pages.dev</code> as your main API host in apps.</div>
+            <div><strong>Permanent Host:</strong> Use <code>https://listen2quraan.pages.dev</code> in production apps so your integration never breaks.</div>
             <div style="margin-top:6px;"><strong>Audio Archive:</strong> <a href="https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text" target="_blank" rel="noopener">TheGreatQuran/Quran-recite2text</a> — Raw 48 kHz masters live on Hugging Face; always call <code>/api/v1/</code> &amp; <code>/audio/</code> so future folder changes never break your app.</div>
           </div>
         </div>
@@ -372,12 +427,12 @@
             <div class="timing-schema-box">
               <h4>MP3Quran v4 Letter Tuple (<code>provider: "mp3quran_v4"</code>)</h4>
               <code>data.letters[] = [ayah, word_idx, letter_idx, start_ms, end_ms, aligned, conf]</code>
-              <p style="margin:6px 0 0;color:var(--ink-muted);">1-indexed ayah, word, and letter positions mapped directly onto <code>/api/v1/text/{surah}</code> for smooth letter-by-letter highlighting.</p>
+              <p>1-indexed ayah, word, and letter positions mapped directly onto <code>/api/v1/text/{surah}</code> for smooth letter-by-letter highlighting.</p>
             </div>
             <div class="timing-schema-box">
               <h4>Quran.com v4 Word Segments (<code>provider: "quran_com_v4"</code>)</h4>
               <code>data.timestamps[].segments[] = [word_idx, start_ms, end_ms]</code>
-              <p style="margin:6px 0 0;color:var(--ink-muted);">1-indexed word positions per ayah. Check <code>reciter.has_timing</code> in <code>/api/v1/reciters</code> before requesting — reciters without timing return clean <code>404</code>.</p>
+              <p>1-indexed word positions per ayah. Check <code>reciter.has_timing</code> in <code>/api/v1/reciters</code> before requesting — reciters without timing return clean <code>404</code>.</p>
             </div>
           </div>
         </div>
@@ -436,30 +491,30 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <div class="footer-brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=36" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
-        <span>Listen2Quran</span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=70" alt="Listen2Quran" class="brand-logo-img" width="26" height="26" /></span>
+        <span data-i18n="brand">Listen2Quran</span>
       </div>
       <div class="footer-links">
         <button type="button" data-nav="home" data-i18n="navReciters">Reciters</button>
-        <button type="button" data-nav="compare" data-i18n="navCompare">Compare</button>
+        <button type="button" data-nav="compare" data-i18n="navCompare">Before &amp; After</button>
         <button type="button" data-nav="api" data-i18n="navApi">API</button>
         <a href="https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text" target="_blank" rel="noopener">Hugging Face</a>
       </div>
       <div class="footer-meta">
         <span class="footer-sawt" data-i18n="footerSawt">Restored with SAWT V6.2 Pro · 48 kHz Audio Restoration</span>
-        <span id="footerDate">Last updated 2026-12-05</span>
+        <span id="footerDate">Last updated 2026-12-07</span>
       </div>
     </div>
   </footer>
 
-  <!-- Floating Liquid Glass Bottom Audio Player -->
+  <!-- Floating Bottom Audio Player -->
   <div class="player" role="region" aria-label="Audio Player">
     <div class="seek-rail">
       <input id="seekBar" class="seek-bar" type="range" min="0" max="1000" value="0" aria-label="Seek" />
     </div>
     <div class="player-inner">
       <div class="player-meta" title="Jump to playing surah">
-        <div id="playerArt" class="player-art theme-emerald" aria-hidden="true">قرآن</div>
+        <div id="playerArt" class="player-art" aria-hidden="true">قرآن</div>
         <div class="player-text">
           <div id="playerTitle" class="player-title" data-i18n="selectSurah">Select a surah to play</div>
           <div id="playerSub" class="player-sub"></div>
@@ -475,19 +530,22 @@
       <div class="player-right">
         <button id="shareBtn" type="button" class="ctrl-btn" aria-label="Copy link"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
         <a id="playerDl" class="ctrl-btn" target="_blank" rel="noopener" aria-label="Download Denoised"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></a>
+        <button id="playerCloseBtn" type="button" class="ctrl-btn" aria-label="Close player" title="Close player"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
     </div>
   </div>
+
+  <button id="scrollTopBtn" type="button" class="scroll-top-btn" aria-label="Back to top" title="Back to top"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <noscript>
     <section style="max-width:860px;margin:24px auto;padding:16px;font-family:sans-serif;">
       <h1>Listen2Quran - The Great Quran</h1>
-      <p>Pure 48 kHz Quran recitations with zero noise and zero effects (lossless FLAC and fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs, including Yasser Al-Dosari (ياسر الدوسري), Islam Sobhi (إسلام صبحي), Mishary Alafasy (مشاري العفاسي), Mahmoud Khalil Al-Husary (محمود خليل الحصري), Hatem Farid (حاتم فريد), Ahmad Al-Ajmy (أحمد العجمي), Mohammed Al-Lohaidan (محمد اللحيدان), Raad Al-Kurdi (رعد الكردي), Maher Al-Muaiqly (ماهر المعيقلي), and Mohamed Siddiq Al-Minshawi (محمد صديق المنشاوي).</p>
-      <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a> · Timing &amp; Sync API (letter, word &amp; ayah timestamps): <a href="https://listen2quraan.pages.dev/api/v1/timing/yasser-al-dosari/1?level=letter">/api/v1/timing/{reciter}/{surah}</a> · Quran Text API: <a href="https://listen2quraan.pages.dev/api/v1/text/1">/api/v1/text/{surah}</a></p>
+      <p>Pure 48 kHz Quran recitations with zero noise and zero effects (lossless FLAC and fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs.</p>
+      <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=36"></script>
+  <script defer src="/js/app.js?v=70"></script>
 </body>
 </html>
