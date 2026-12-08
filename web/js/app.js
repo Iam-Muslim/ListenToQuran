@@ -90,10 +90,10 @@ for (let i = 0; i < XFADE_STEPS; i++) {
   XFADE_OUT_CURVE[i] = Math.cos(x * Math.PI * 0.5);
 }
 
-const AB_LIVE_INCOMING = 7;
-const AB_LIVE_OUTGOING = 56;
+const AB_LIVE_INCOMING = 18;
+const AB_LIVE_OUTGOING = 18;
 const AB_LIVE_SLOTS = AB_LIVE_OUTGOING + AB_LIVE_INCOMING;
-const AB_LIVE_MS = 55;
+const AB_LIVE_MS = 80;
 const AB_LOOKAHEAD_SEC = (AB_LIVE_INCOMING * AB_LIVE_MS) / 1000;
 
 class QuranAudioEngine {
@@ -636,7 +636,7 @@ class QuranAudioEngine {
     anaRest.getByteFrequencyData(this._abFreqRestBuf);
     if (this.abUrls.original) anaOrig.getByteFrequencyData(this._abFreqOrigBuf);
 
-    const calcRms = (ana, buf) => {
+    const calcRms = (ana, buf, isDenoised) => {
       ana.getByteTimeDomainData(buf);
       let sum = 0;
       for (let i = 0; i < buf.length; i++) {
@@ -645,12 +645,19 @@ class QuranAudioEngine {
       }
       const rms = Math.sqrt(sum / buf.length);
       const db = rms > 0.00015 ? 20 * Math.log10(rms) : -72;
-      const pct = rms < 0.001 ? 0 : Math.max(0, Math.min(100, Math.pow((rms - 0.001) / 0.34, 0.55) * 100));
+      // Clear separation between silence and high voice:
+      // Denoised uses a crisp silence gate + expanded dynamic curve;
+      // Original keeps a low floor so background hiss/noise stays visible in pauses.
+      const floor = isDenoised ? 0.014 : 0.0008;
+      const ceiling = isDenoised ? 0.42 : 0.42;
+      const gamma = isDenoised ? 1.15 : 0.85;
+      const norm = rms <= floor ? 0 : Math.max(0, Math.min(1, (rms - floor) / (ceiling - floor)));
+      const pct = norm === 0 ? 0 : Math.pow(norm, gamma) * 100;
       return { rms, db, pct };
     };
 
-    const rest = calcRms(anaRest, this._abRestTimeBuf);
-    const orig = this.abUrls.original ? calcRms(anaOrig, this._abOrigTimeBuf) : { rms: 0, db: -72, pct: 0 };
+    const rest = calcRms(anaRest, this._abRestTimeBuf, true);
+    const orig = this.abUrls.original ? calcRms(anaOrig, this._abOrigTimeBuf, false) : { rms: 0, db: -72, pct: 0 };
     this._updateLevelMatchTrim(rest.rms, orig.rms);
     return {
       freqRest: this._abFreqRestBuf,
@@ -1818,10 +1825,10 @@ function startABVisualizer() {
       abLastCenterSec = curSec;
       centerTimeEl.textContent = formatTime(curTime);
     }
-    const denoisedLabel = t("restored");
-    const origLabel = t("original");
-    if (pillLeftEl) pillLeftEl.textContent = isRtl ? origLabel : denoisedLabel;
-    if (pillRightEl) pillRightEl.textContent = isRtl ? denoisedLabel : origLabel;
+    const outLabel = isOrig ? t("original") : t("restored");
+    const inLabel = t("original");
+    if (pillLeftEl) pillLeftEl.textContent = isRtl ? inLabel : outLabel;
+    if (pillRightEl) pillRightEl.textContent = isRtl ? outLabel : inLabel;
 
     // 100% Real-Time Live AnalyserNode waveform (1x audio streaming ONLY, zero extra fetch!)
     const meter = isPlayingAB ? player.getABMeterData() : null;
@@ -1835,8 +1842,8 @@ function startABVisualizer() {
         const prevOrig = abOrigLive[AB_LIVE_SLOTS - 1];
         abRestLive.copyWithin(0, 1);
         abOrigLive.copyWithin(0, 1);
-        abRestLive[AB_LIVE_SLOTS - 1] = abRestAccum * 0.78 + prevRest * 0.22;
-        abOrigLive[AB_LIVE_SLOTS - 1] = abOrigAccum * 0.78 + prevOrig * 0.22;
+        abRestLive[AB_LIVE_SLOTS - 1] = abRestAccum === 0 ? 0 : (abRestAccum * 0.72 + prevRest * 0.28);
+        abOrigLive[AB_LIVE_SLOTS - 1] = abOrigAccum * 0.72 + prevOrig * 0.28;
         abRestAccum = 0;
         abOrigAccum = 0;
         abLiveHasData = true;
@@ -1844,18 +1851,18 @@ function startABVisualizer() {
       liveAmp = isOrig ? abOrigLive[AB_LIVE_OUTGOING - 1] : abRestLive[AB_LIVE_OUTGOING - 1];
     }
 
-    // Continuous 1-to-1 single-direction filter belt (1x streaming ONLY):
-    // Incoming Original fills from outer edge toward centerX; once it reaches centerX,
-    // the exact same bar starts from centerX moving in the SAME direction as Denoised.
+    // Continuous 1-to-1 single-direction filter belt (1x streaming ONLY, full edge-to-edge):
+    // Incoming Original enters from the outer edge -> flows INTO exact 50% center (0 ms audio sync)
+    // -> exits in the SAME direction as Denoised all the way to the opposite edge.
     // EN (LTR): Right (Original, gold) -> Center -> Left (Denoised, green)
     // AR (RTL): Left (Original, gold)  -> Center -> Right (Denoised, green)
-    const halfW = centerX - 16 * dpr;
+    const halfW = centerX - 6 * dpr;
     const step = halfW / AB_LIVE_OUTGOING;
-    const barW = Math.max(2.0 * dpr, step * 0.58);
+    const barW = Math.max(3.0 * dpr, step * 0.46);
     const radius = barW * 0.5;
     const origDir = isRtl ? -1 : 1;
-    const denoisedAlpha = isOrig ? 0.56 : 0.95;
-    const origAlpha = isOrig ? 0.95 : 0.62;
+    const denoisedAlpha = isOrig ? 0.72 : 0.96;
+    const origAlpha = isOrig ? 0.96 : 0.82;
     const scrollFrac = (isPlayingAB && abLiveLastTs) ? Math.min(1, (ts - abLiveLastTs) / AB_LIVE_MS) : 0;
 
     for (let i = 0; i < AB_LIVE_SLOTS; i++) {
@@ -1863,15 +1870,18 @@ function startABVisualizer() {
       const absDist = Math.abs(signedSlots) * step;
       if (absDist > halfW) continue;
       const isIncomingOrig = signedSlots > 0;
-      const val = abLiveHasData ? (isIncomingOrig ? abOrigLive[i] : abRestLive[i]) : 0;
-      if (val <= 0.005) continue;
+      const showOrigBar = isOrig || isIncomingOrig;
+      const val = abLiveHasData ? (showOrigBar ? abOrigLive[i] : abRestLive[i]) : 0;
+      if (val <= (showOrigBar ? 0.004 : 0.008)) continue;
 
-      const spanSlots = isIncomingOrig ? AB_LIVE_INCOMING : AB_LIVE_OUTGOING;
-      const edgeFade = Math.max(0, 1 - Math.pow(Math.abs(signedSlots) / spanSlots, 1.9));
-      const barH = Math.max(2.5 * dpr, val * maxAmp * 2);
+      // When Original is active or held, both sides render Original (filter bypassed);
+      // in Denoised mode, incoming is Original (taller + noise floor) and outgoing is Denoised (smaller + flat silence).
+      const barH = showOrigBar
+        ? Math.max(1.8 * dpr, Math.min(maxAmp * 1.92, val * maxAmp * 1.85))
+        : Math.max(1.5 * dpr, Math.min(maxAmp * 1.6, val * maxAmp * 1.18));
       const x = centerX + origDir * (signedSlots * step) - barW * 0.5;
-      const col = isIncomingOrig ? cOrig : cRest;
-      const alpha = (isIncomingOrig ? origAlpha : denoisedAlpha) * edgeFade;
+      const col = showOrigBar ? cOrig : cRest;
+      const alpha = isOrig ? origAlpha : (isIncomingOrig ? origAlpha : denoisedAlpha);
 
       ctx.fillStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${alpha})`;
       ctx.beginPath();
