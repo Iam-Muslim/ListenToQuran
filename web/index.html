@@ -30,10 +30,10 @@
   <link rel="dns-prefetch" href="https://cas-bridge.xethub.hf.co" />
   <link rel="dns-prefetch" href="https://cdn.mp3quran.net" />
   <link rel="dns-prefetch" href="https://download.quranicaudio.com" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Geist+Mono:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500&display=swap" media="print" onload="this.media='all'" />
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Geist+Mono:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500&display=swap" /></noscript>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" media="print" onload="this.media='all'" />
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" /></noscript>
   <style>:root { --hero-bg: url("/assets/hero-banner.webp?v=71"); --feature-bg: url("/assets/feature-banner.webp?v=71"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=73" />
+  <link rel="stylesheet" href="/css/style.css?v=76" />
 </head>
 <body>
 
@@ -55,7 +55,7 @@
 
       <div class="topbar-actions">
         <button id="langBtn" type="button" class="icon-btn lang-btn">العربية</button>
-        <button id="themeBtn" type="button" class="icon-btn theme-btn" aria-label="Toggle theme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
+        <button id="themeBtn" type="button" class="icon-btn theme-btn" aria-label="Toggle theme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8l4 10H4L8 2z"/><path d="M12 12v6"/><path d="M8 22v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2H8z"/></svg></button>
       </div>
     </div>
   </header>
@@ -234,7 +234,7 @@
             <div id="abStage" class="ab-stage" role="application" tabindex="0" aria-label="Interactive real audio waveform — drag to scrub or click to play">
               <canvas id="abCanvas" class="ab-canvas"></canvas>
               <div id="abWaveBadge" class="ab-wave-badge" aria-live="polite"></div>
-              <div id="abCenterTime" class="ab-center-time" aria-hidden="true">0:00</div>
+              <div id="abCenterTime" class="ab-center-time" dir="ltr" aria-hidden="true"><span id="abPillLeft" class="ab-pill-side">Denoised</span><span class="ab-pill-sep">·</span><span id="abPillClock">0:00</span><span class="ab-pill-sep">·</span><span id="abPillRight" class="ab-pill-side">Original</span></div>
             </div>
 
             <div id="abScrubber" class="ab-overview-wrap" role="slider" tabindex="0" aria-label="Surah timeline overview" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -285,7 +285,7 @@
           <div class="api-head-left">
             <h2 data-i18n="apiTitle">Developer API</h2>
             <p class="api-head-sub" data-i18n="apiDesc">Free, keyless Quran audio (48 kHz) and timing sync API for all reciters.</p>
-            <div class="api-meta-line">
+            <div class="api-meta-line" dir="ltr">
               <button id="copyBaseBtn" type="button" class="api-base-inline" dir="ltr" title="Copy base URL">
                 <span class="api-base-dot" aria-hidden="true"></span>
                 <span id="apiBaseUrl">https://listen2quraan.pages.dev</span>
@@ -296,6 +296,8 @@
               <span>CORS *</span>
               <span class="api-meta-sep" aria-hidden="true">·</span>
               <span>HTTP 206</span>
+              <span class="api-meta-sep" aria-hidden="true">·</span>
+              <a href="https://listen2quraan.pages.dev/openapi.json" target="_blank" rel="noopener">OpenAPI 3</a>
             </div>
           </div>
 
@@ -330,7 +332,7 @@
           </div>
         </div>
 
-        <div id="apiMobileRail" class="api-mobile-rail" role="tablist" aria-label="API Endpoints"></div>
+        <div id="apiMobileRail" class="api-mobile-rail" dir="ltr" role="tablist" aria-label="API Endpoints"></div>
         <div class="api-workbench">
           <div class="api-dir-panel">
             <div class="api-dir-sec"><span data-i18n="apiSecCore">Core</span><span>4</span></div>
@@ -348,8 +350,8 @@
                   <span>Send</span>
                 </button>
               </div>
-              <p id="apiInspDesc" class="api-insp-desc"></p>
-              <div class="api-req-bar">
+              <p id="apiInspDesc" class="api-insp-desc" dir="ltr"></p>
+              <div class="api-req-bar" dir="ltr">
                 <span id="apiInspMethod" class="api-ep-badge">GET</span>
                 <code id="apiInspUrl" class="api-req-url"></code>
                 <button id="apiCopyUrlBtn" type="button" class="btn btn-sm api-mini-btn" data-i18n="copy">Copy</button>
@@ -367,7 +369,7 @@
               <audio id="apiLiveAudio" controls preload="none"></audio>
             </div>
 
-            <div class="api-console">
+            <div class="api-console" dir="ltr">
               <div class="api-console-bar">
                 <div class="api-console-tabs" role="tablist" aria-label="Inspector output">
                   <button type="button" class="api-c-tab is-active" data-ctab="response">Response</button>
@@ -473,6 +475,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=72"></script>
+  <script defer src="/js/app.js?v=76"></script>
 </body>
 </html>

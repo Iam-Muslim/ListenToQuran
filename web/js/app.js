@@ -626,7 +626,7 @@ class QuranAudioEngine {
       }
       const rms = Math.sqrt(sum / buf.length);
       const db = rms > 0.00015 ? 20 * Math.log10(rms) : -72;
-      const pct = rms < 0.003 ? 0 : Math.max(0, Math.min(100, Math.pow((rms - 0.003) / 0.34, 0.65) * 100));
+      const pct = rms < 0.001 ? 0 : Math.max(0, Math.min(100, Math.pow((rms - 0.001) / 0.34, 0.55) * 100));
       return { rms, db, pct };
     };
 
@@ -674,11 +674,47 @@ const SVG_PAUSE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="current
 const SVG_DL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 const SVG_BM = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
 const SVG_BM_FILL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
-const SVG_LAMP_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e6be6a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
-const SVG_LAMP_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+const SVG_LAMP_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e6be6a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8l4 10H4L8 2z" fill="rgba(230,190,106,0.22)"/><path d="M12 12v6"/><path d="M8 22v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2H8z"/><path d="M9 15l-1 1.5"/><path d="M15 15l1 1.5"/></svg>';
+const SVG_LAMP_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8l4 10H4L8 2z"/><path d="M12 12v6"/><path d="M8 22v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2H8z"/></svg>';
 const SVG_SPINNER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
 
-const FALLBACK_CATALOG = {"api_version": "1.1", "project": "Listen2Quran", "domain": "https://listen2quran.app", "catalog_source": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/catalog.json", "updated_at": "2026-12-07", "default_reciter_id": "yasser-al-dosari", "default_surah": 76, "reciters": [{"id": "yasser-al-dosari-murattal-hafs", "published": true, "recommended": true, "version": "1.7", "name_en": "Yasser Al-Dosari", "name_ar": "ياسر الدوسري", "country_en": "Saudi Arabia", "country_ar": "السعودية", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Yasser_Ad_Dussary_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Yasser_Ad_Dussary_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Yasser_Ad_Dussary_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Yasser_Ad_Dussary_Murattal", "download_all_zip_url": null, "original_source_name": "Quran.com", "original_source_page": "https://quran.com/reciters/174", "original_base_url": "https://download.quranicaudio.com/quran/yasser_ad-dussary", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/89", "slug": "yasser-al-dosari", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Yasser_Ad_Dussary_Murattal", "is_default": true, "channels": 1, "stream_available_surahs": [1, 13, 15, 25, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "islam-sobhi-murattal-hafs", "published": true, "recommended": true, "version": "1.7", "name_en": "Islam Sobhi", "name_ar": "إسلام صبحي", "country_en": "Egypt", "country_ar": "مصر", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "teal", "surah_count": 100, "available_surahs": [1, 8, 10, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 38, 41, 42, 43, 44, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/islam-sobhi/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/206", "slug": "islam-sobhi", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "teal", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 14, 15, 30, 31, 32, 35, 36, 38, 41, 44, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "mishary-alafasi-murattal-hafs", "published": true, "recommended": true, "version": "1.7", "name_en": "Mishary Rashid Alafasy", "name_ar": "مشاري راشد العفاسي", "country_en": "Kuwait", "country_ar": "الكويت", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Mishary_Alafasi_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mishary_Alafasi_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mishary_Alafasi_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Mishary_Alafasi_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/mishary-alafasy/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/118", "slug": "mishary-alafasi", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mishary_Alafasi_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 15, 25, 30, 31, 32, 34, 35, 36, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "husary-murattal-hafs", "published": true, "recommended": true, "version": "1.7", "name_en": "Mahmoud Khalil Al-Husary", "name_ar": "محمود خليل الحصري", "country_en": "Egypt", "country_ar": "مصر", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "indigo", "surah_count": 110, "available_surahs": [1, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Mahmoud_Khalil_Al-Husary_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mahmoud_Khalil_Al-Husary_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mahmoud_Khalil_Al-Husary_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Mahmoud_Khalil_Al-Husary_Murattal", "download_all_zip_url": null, "original_source_name": "Quran.com", "original_source_page": "https://quran.com/reciters/6", "original_base_url": "https://download.quranicaudio.com/qdc/khalil_al_husary/murattal", "original_format": "mp3", "original_pad": 0, "timing_base_url": "https://api.quran.com/api/v4/chapter_recitations/6", "slug": "husary", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "indigo", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mahmoud_Khalil_Al-Husary_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 15, 31, 32, 35, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "hatem-farid-murattal-hafs", "published": true, "recommended": true, "version": "1.7", "name_en": "Hatem Farid Alwaer", "name_ar": "حاتم فريد الواعر", "country_en": "Egypt", "country_ar": "مصر", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "amber", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Hatem_Fareed_Alwaer_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Hatem_Fareed_Alwaer_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Hatem_Fareed_Alwaer_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Hatem_Fareed_Alwaer_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/hatem-waer/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/142", "slug": "hatem-farid", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "amber", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Hatem_Fareed_Alwaer_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "ahmad-al-ajmy-murattal-hafs", "published": true, "recommended": true, "version": "1.7", "name_en": "Ahmad Al-Ajmy", "name_ar": "أحمد العجمي", "country_en": "Saudi Arabia", "country_ar": "السعودية", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "indigo", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Ahmad_Al-Ajmy_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Ahmad_Al-Ajmy_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Ahmad_Al-Ajmy_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Ahmad_Al-Ajmy_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/ahmad-ajmi/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/5", "slug": "ahmad-al-ajmy", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "indigo", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Ahmad_Al-Ajmy_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 30, 31, 32, 35, 36, 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "mohammed-al-lohaidan-murattal-hafs", "published": true, "recommended": true, "version": "1.7", "name_en": "Mohammed Al-Lohaidan", "name_ar": "محمد اللحيدان", "country_en": "Saudi Arabia", "country_ar": "السعودية", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "slate", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Mohammed_Al-Lohaidan_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohammed_Al-Lohaidan_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohammed_Al-Lohaidan_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Mohammed_Al-Lohaidan_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/muhammad-luhaidan/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/102", "slug": "mohammed-al-lohaidan", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "slate", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohammed_Al-Lohaidan_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 25, 30, 31, 32, 34, 35, 36, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "raad-al-kurdi-murattal-hafs", "published": true, "recommended": false, "version": "1.7", "name_en": "Raad Al Kurdi", "name_ar": "رعد محمد الكردي", "country_en": "Iraq", "country_ar": "العراق", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "amber", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Raad_Al_Kurdi_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Raad_Al_Kurdi_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Raad_Al_Kurdi_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Raad_Al_Kurdi_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/raad-kurdi/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/184", "slug": "raad-al-kurdi", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "amber", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Raad_Al_Kurdi_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 15, 31, 32, 35, 36, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "maher-al-muaiqly", "published": true, "recommended": false, "version": "1.7", "name_en": "Maher Al-Muaiqly", "name_ar": "ماهر المعيقلي", "country_en": "Saudi Arabia", "country_ar": "السعودية", "rewaya_en": "Hafs 'an 'Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro (48 kHz)", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Maher_Al_Meaqli_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Maher_Al_Meaqli_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Maher_Al_Meaqli_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Maher_Al_Meaqli_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net/eng/maher", "original_base_url": "https://cdn.mp3quran.net/audio/maher-muaiqly/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/97", "slug": "maher-al-muaiqly", "rewayah": "Hafs 'an 'Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Maher_Al_Meaqli_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 23, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "minshawi-murattal-hafs", "published": true, "recommended": false, "version": "1.7", "name_en": "Mohamed Siddiq al-Minshawi", "name_ar": "محمد صديق المنشاوي", "country_en": "Egypt", "country_ar": "مصر", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "slate", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Mohamed_Siddiq_al-Minshawi_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohamed_Siddiq_al-Minshawi_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohamed_Siddiq_al-Minshawi_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Mohamed_Siddiq_al-Minshawi_Murattal", "download_all_zip_url": null, "original_source_name": "Quran.com", "original_source_page": "https://quran.com/reciters/9", "original_base_url": "https://download.quranicaudio.com/qdc/siddiq_minshawi/murattal", "original_format": "mp3", "original_pad": 0, "timing_base_url": "https://api.quran.com/api/v4/chapter_recitations/9", "slug": "minshawi", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "slate", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohamed_Siddiq_al-Minshawi_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 23, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "nasser-alqatami-murattal-hafs", "published": true, "recommended": false, "version": "1.7", "name_en": "Nasser Alqatami", "name_ar": "ناصر القطامي", "country_en": "Saudi Arabia", "country_ar": "السعودية", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Nasser_Alqatami_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Nasser_Alqatami_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Nasser_Alqatami_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Nasser_Alqatami_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/nasser-qatami/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/83", "slug": "nasser-alqatami", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Nasser_Alqatami_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 15, 25, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "fares-abbad-murattal-hafs", "published": true, "recommended": false, "version": "1.7", "name_en": "Fares Abbad", "name_ar": "فارس عباد", "country_en": "Yemen", "country_ar": "اليمن", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "slate", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Fares_Abbad_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Fares_Abbad_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Fares_Abbad_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Fares_Abbad_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/fares-abbad/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/78", "slug": "fares-abbad", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "slate", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Fares_Abbad_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 25, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "abu-bakr-al-shatri-murattal-hafs", "published": true, "recommended": false, "version": "1.7", "name_en": "Abu Bakr al-Shatri", "name_ar": "أبو بكر الشاطري", "country_en": "Saudi Arabia", "country_ar": "السعودية", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Abu_Bakr_al-Shatri_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Abu_Bakr_al-Shatri_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Abu_Bakr_al-Shatri_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Abu_Bakr_al-Shatri_Murattal", "download_all_zip_url": null, "original_source_name": "Quran.com", "original_source_page": "https://quran.com/reciters/4", "original_base_url": "https://download.quranicaudio.com/qdc/abu_bakr_shatri/murattal", "original_format": "mp3", "original_pad": 0, "timing_base_url": "https://api.quran.com/api/v4/chapter_recitations/4", "slug": "abu-bakr-al-shatri", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Abu_Bakr_al-Shatri_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 25, 29, 30, 31, 32, 34, 35, 36, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "bandar-balilah-murattal-hafs", "published": true, "recommended": false, "version": "1.7", "name_en": "Bandar Balilah", "name_ar": "بندر بليلة", "country_en": "Saudi Arabia", "country_ar": "السعودية", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "amber", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Bandar_Balilah_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Bandar_Balilah_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Bandar_Balilah_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Bandar_Balilah_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/bandar-baleela/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/181", "slug": "bandar-balilah", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "amber", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Bandar_Balilah_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 15, 19, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "mohammed-ayyub-murattal-hafs", "published": true, "recommended": false, "version": "1.7", "name_en": "Mohammed Ayyub", "name_ar": "محمد أيوب", "country_en": "Saudi Arabia", "country_ar": "السعودية", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "indigo", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Mohammed_Ayyub_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohammed_Ayyub_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohammed_Ayyub_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Mohammed_Ayyub_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": "https://cdn.mp3quran.net/audio/muhammad-ayyub/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/104", "slug": "mohammed-ayyub", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "indigo", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mohammed_Ayyub_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 15, 19, 25, 30, 31, 32, 34, 35, 36, 38, 41, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "muhammad-ahmed-badr-murattal-hafs", "published": true, "recommended": false, "version": "1.7", "name_en": "Muhammad Ahmed Badr", "name_ar": "محمد أحمد بدر", "country_en": "Egypt", "country_ar": "مصر", "rewaya_en": "Hafs 'an Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "teal", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Muhammad_Ahmed_Badr", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Muhammad_Ahmed_Badr", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Muhammad_Ahmed_Badr/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Muhammad_Ahmed_Badr", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": "https://mp3quran.net", "original_base_url": null, "original_format": "mp3", "original_pad": 3, "timing_base_url": null, "slug": "muhammad-ahmed-badr", "rewayah": "Hafs 'an Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "teal", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Muhammad_Ahmed_Badr", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "mansour-al-salemi", "published": true, "recommended": false, "version": "1.7", "name_en": "Mansour Al Salemi", "name_ar": "منصور السالمي", "country_en": "", "country_ar": "", "rewaya_en": "Hafs 'an 'Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 100, "available_surahs": [1, 8, 13, 14, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro (48 kHz)", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/Mansour_Al-Salemi_Rewayat_Hafs_A_n_Assem_-_Murattal", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mansour_Al-Salemi_Rewayat_Hafs_A_n_Assem_-_Murattal", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mansour_Al-Salemi_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Mansour_Al-Salemi_Rewayat_Hafs_A_n_Assem_-_Murattal", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": null, "original_base_url": "https://cdn.mp3quran.net/audio/mansour-salimi/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/199", "slug": "mansour-al-salemi", "rewayah": "Hafs 'an 'Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/Mansour_Al-Salemi_Rewayat_Hafs_A_n_Assem_-_Murattal", "is_default": false, "channels": 1, "stream_available_surahs": [1, 15, 31, 32, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "abdullah-al-juhany", "published": true, "recommended": false, "version": "1.7", "name_en": "abdullah al juhany", "name_ar": "عبدالله عواد الجهني", "country_en": "", "country_ar": "", "rewaya_en": "Hafs 'an 'Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro (48 kHz)", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/abdullah_al_juhany", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/abdullah_al_juhany", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/abdullah_al_juhany/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/abdullah_al_juhany", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": null, "original_base_url": "https://cdn.mp3quran.net/audio/abdullah-juhani/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/60", "slug": "abdullah-al-juhany", "rewayah": "Hafs 'an 'Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/abdullah_al_juhany", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 21, 23, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "abdulrahman-al-sudais", "published": true, "recommended": false, "version": "1.7", "name_en": "abdulrahman al sudais", "name_ar": "عبدالرحمن السديس", "country_en": "", "country_ar": "", "rewaya_en": "Hafs 'an 'Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 114, "available_surahs": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro (48 kHz)", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/abdulrahman_al_sudais", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/abdulrahman_al_sudais", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/abdulrahman_al_sudais/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/abdulrahman_al_sudais", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": null, "original_base_url": "https://cdn.mp3quran.net/audio/abdulrahman-sudais/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/52", "slug": "abdulrahman-al-sudais", "rewayah": "Hafs 'an 'Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/abdulrahman_al_sudais", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 23, 25, 27, 29, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "ali-al-hudhaify", "published": true, "recommended": false, "version": "1.7", "name_en": "ali al hudhaify", "name_ar": "علي بن عبدالرحمن الحذيفي", "country_en": "", "country_ar": "", "rewaya_en": "Hafs 'an 'Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 108, "available_surahs": [1, 5, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro (48 kHz)", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/ali_al_hudhaify", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/ali_al_hudhaify", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/ali_al_hudhaify/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/ali_al_hudhaify", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": null, "original_base_url": "https://cdn.mp3quran.net/audio/ali-hudhaifi/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/72", "slug": "ali-al-hudhaify", "rewayah": "Hafs 'an 'Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/ali_al_hudhaify", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 23, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "ali-jaber", "published": true, "recommended": false, "version": "1.7", "name_en": "ali jaber", "name_ar": "علي جابر", "country_en": "", "country_ar": "", "rewaya_en": "Hafs 'an 'Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 110, "available_surahs": [1, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro (48 kHz)", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/ali_jaber", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/ali_jaber", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/ali_jaber/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/ali_jaber", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": null, "original_base_url": "https://cdn.mp3quran.net/audio/ali-jaber/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/74", "slug": "ali-jaber", "rewayah": "Hafs 'an 'Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/ali_jaber", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "idrees-abkar", "published": true, "recommended": false, "version": "1.7", "name_en": "idrees abkar", "name_ar": "إدريس أبكر", "country_en": "", "country_ar": "", "rewaya_en": "Hafs 'an 'Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 100, "available_surahs": [1, 8, 13, 14, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro (48 kHz)", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/idrees_abkar", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/idrees_abkar", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/idrees_abkar/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/idrees_abkar", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": null, "original_base_url": "https://cdn.mp3quran.net/audio/idrees-abkar/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/12", "slug": "idrees-abkar", "rewayah": "Hafs 'an 'Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/idrees_abkar", "is_default": false, "channels": 1, "stream_available_surahs": [1, 31, 32, 36, 38, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}, {"id": "mahmoud-ali-al-banna", "published": true, "recommended": false, "version": "1.7", "name_en": "mahmoud ali al banna", "name_ar": "محمود علي البنا", "country_en": "", "country_ar": "", "rewaya_en": "Hafs 'an 'Asim", "rewaya_ar": "حفص عن عاصم", "style_en": "Murattal", "style_ar": "مرتل", "tone": "emerald", "surah_count": 100, "available_surahs": [1, 8, 13, 14, 15, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114], "restoration_engine": "SAWT V6.2 Pro (48 kHz)", "sample_rate_hz": 48000, "master_format": "flac", "stream_format": "m4a", "hf_folder": "Restored-Audios/mahmoud_ali_al_banna", "master_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/mahmoud_ali_al_banna", "stream_base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/mahmoud_ali_al_banna/m4a", "hf_tree_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/mahmoud_ali_al_banna", "download_all_zip_url": null, "original_source_name": "MP3Quran", "original_source_page": null, "original_base_url": "https://cdn.mp3quran.net/audio/mahmoud-banna/r1", "original_format": "mp3", "original_pad": 3, "timing_base_url": "https://api-staging.mp3quran.net/v4/recitations/116", "slug": "mahmoud-ali-al-banna", "rewayah": "Hafs 'an 'Asim", "rewayah_ar": "حفص عن عاصم", "style": "Murattal", "theme": "emerald", "base_url": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/mahmoud_ali_al_banna", "is_default": false, "channels": 1, "stream_available_surahs": [1, 13, 14, 15, 19, 25, 29, 30, 31, 32, 34, 35, 36, 37, 38, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]}], "version": "1.7", "updated": "2026-12-07"};
+const _ALL_114 = Array.from({ length: 114 }, (_, i) => i + 1);
+const _HF_BASE = "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/Restored-Audios/";
+const FALLBACK_CATALOG = {
+  api_version: "1.1", project: "Listen2Quran", domain: "https://listen2quran.app",
+  updated_at: "2026-12-07", updated: "2026-12-07", version: "1.7",
+  default_reciter_id: "yasser-al-dosari", default_surah: 76,
+  reciters: [
+    {
+      id: "yasser-al-dosari-murattal-hafs", slug: "yasser-al-dosari", published: true, recommended: true, is_default: true,
+      name_en: "Yasser Al-Dosari", name_ar: "ياسر الدوسري", country_en: "Saudi Arabia", country_ar: "السعودية",
+      rewaya_en: "Hafs 'an Asim", rewaya_ar: "حفص عن عاصم", rewayah: "Hafs 'an Asim", rewayah_ar: "حفص عن عاصم",
+      style_en: "Murattal", style_ar: "مرتل", style: "Murattal", tone: "emerald", theme: "emerald",
+      surah_count: 114, available_surahs: _ALL_114, sample_rate_hz: 48000, channels: 1,
+      master_format: "flac", stream_format: "m4a",
+      master_base_url: _HF_BASE + "Yasser_Ad_Dussary_Murattal",
+      stream_base_url: _HF_BASE + "Yasser_Ad_Dussary_Murattal/m4a",
+      base_url: _HF_BASE + "Yasser_Ad_Dussary_Murattal",
+      hf_tree_url: "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Yasser_Ad_Dussary_Murattal",
+      original_source_name: "Quran.com", original_base_url: "https://download.quranicaudio.com/quran/yasser_ad-dussary",
+      original_format: "mp3", original_pad: 3, timing_base_url: "https://api-staging.mp3quran.net/v4/recitations/89"
+    },
+    {
+      id: "islam-sobhi-murattal-hafs", slug: "islam-sobhi", published: true, recommended: true, is_default: false,
+      name_en: "Islam Sobhi", name_ar: "إسلام صبحي", country_en: "Egypt", country_ar: "مصر",
+      rewaya_en: "Hafs 'an Asim", rewaya_ar: "حفص عن عاصم", rewayah: "Hafs 'an Asim", rewayah_ar: "حفص عن عاصم",
+      style_en: "Murattal", style_ar: "مرتل", style: "Murattal", tone: "teal", theme: "teal",
+      surah_count: 100, available_surahs: _ALL_114, sample_rate_hz: 48000, channels: 1,
+      master_format: "flac", stream_format: "m4a",
+      master_base_url: _HF_BASE + "Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      stream_base_url: _HF_BASE + "Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal/m4a",
+      base_url: _HF_BASE + "Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      hf_tree_url: "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/tree/main/Restored-Audios/Islam_Sobhi_Rewayat_Hafs_A_n_Assem_-_Murattal",
+      original_source_name: "MP3Quran", original_base_url: "https://cdn.mp3quran.net/audio/islam-sobhi/r1",
+      original_format: "mp3", original_pad: 3, timing_base_url: "https://api-staging.mp3quran.net/v4/recitations/206"
+    }
+  ]
+};
 
 const I18N = {
   en: {
@@ -1002,7 +1038,7 @@ function applyLang() {
   }
   updateCompareStatusUI();
   renderApiReciterSelect();
-  if (state.view === "api") renderApi();
+  if (state.view === "api") openApiView();
   renderResumeBar();
   updateHeroStats();
   requestAnimationFrame(updateNavIndicator);
@@ -1029,12 +1065,13 @@ function updateHeroStats() {
 
 function showView(view, opts = {}) {
   const prevView = state.view;
-  if (prevView !== view && !opts._inVT && typeof document.startViewTransition === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (prevView !== view && !opts._inVT && window.innerWidth > 760 && typeof document.startViewTransition === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     document.startViewTransition(() => showView(view, { ...opts, _inVT: true }));
     return;
   }
   state.view = view;
   document.body.classList.toggle("is-compare-view", view === "compare");
+  document.body.classList.toggle("is-reciter-view", view === "reciter");
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("is-active"));
   const target = $("view-" + view);
   if (target) target.classList.add("is-active");
@@ -1057,10 +1094,10 @@ function showView(view, opts = {}) {
       state.compareReciterId = state.playingReciter.id;
       state.compareSurah = state.currentSurah;
     }
-    renderCompare();
-    startABVisualizer();
+    openCompareView();
   }
-  if (view === "api") renderApi();
+  if (prevView === "reciter" && view !== "reciter" && $("surahContainer")) $("surahContainer").innerHTML = "";
+  if (view === "api") openApiView();
   if (!opts.fromPopState && prevView !== view) {
     try {
       try { history.pushState({ view, reciterId: state.viewedReciter?.id || null }, "", location.pathname + location.search); } catch (_) {}
@@ -1121,38 +1158,29 @@ function getReciterPageSize() {
   return cols * rows;
 }
 
-function buildReciterCard(rec, idx, isAr, appendedOrder) {
+function buildReciterCard(rec, idx, isAr) {
   const avail = getAvailableSurahs(rec);
   const card = document.createElement("article");
   const isRecPlaying = state.playerActive && state.playingReciter?.id === rec.id && !player.audio.paused;
-  const animClass = appendedOrder >= 0 ? " is-appended" : " is-entering";
-  card.className = "reciter-card" + (isRecPlaying ? " is-now-playing" : "") + animClass;
-  if (appendedOrder >= 0) {
-    card.style.setProperty("--a", String(Math.min(appendedOrder, 6)));
-    card.addEventListener("animationend", () => {
-      card.classList.remove("is-appended");
-      card.style.willChange = "auto";
-    }, { once: true });
-  } else {
-    card.style.setProperty("--i", String(Math.min(idx, 12)));
-    card.addEventListener("animationend", () => {
-      card.classList.remove("is-entering");
-    }, { once: true });
-  }
+  card.className = "reciter-card" + (isRecPlaying ? " is-now-playing" : "");
   card.setAttribute("role", "button");
   card.setAttribute("tabindex", "0");
+  card.dataset.recId = rec.id;
   const [pTop, pBot] = getReciterPalette(rec);
+  const ctry = isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country);
+  const metaText = [ctry, `${avail.length} ${t("surahsCount")}`].filter(Boolean).join(" · ");
   card.innerHTML = `
     <div class="nameplate" style="background: linear-gradient(155deg, ${pTop} 0%, ${pBot} 100%);">
       <div class="nameplate-ar" lang="ar" dir="rtl">${rec.name_ar}</div>
       <button type="button" class="quick-play-btn" aria-label="Play ${rec.name_en}">${isRecPlaying ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : SVG_PLAY}</button>
     </div>
     ${isAr ? "" : `<div class="reciter-name">${rec.name_en}</div>`}
-    <div class="reciter-meta">${(isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country)) || ""} · ${avail.length} ${t("surahsCount")}</div>
+    <div class="reciter-meta">${metaText}</div>
   `;
   card.querySelector(".quick-play-btn").addEventListener("click", (e) => {
     e.stopPropagation();
     const targetNum = avail.includes(76) ? 76 : avail[0];
+    openReciter(rec.id);
     playSurah(rec, targetNum);
   });
   card.addEventListener("click", () => openReciter(rec.id));
@@ -1220,7 +1248,10 @@ function renderReciterHeader() {
   const words = rec.name_ar.trim().split(/\s+/);
   $("recCrest").textContent = words[words.length - 1] || rec.name_ar;
   $("recName").textContent = isAr ? rec.name_ar : rec.name_en;
-  $("recSubtitle").textContent = `${(isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country)) || ""} · ${isAr ? (rec.rewayah_ar || rec.rewayah || "حفص عن عاصم") : (rec.rewayah || "Hafs")} · ${avail.length} ${t("surahsCount")} · 48 kHz`;
+  const _ctry = isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country);
+  const _rew = isAr ? (rec.rewayah_ar || rec.rewayah || "حفص عن عاصم") : (rec.rewayah || "Hafs");
+  const _parts = [_ctry, _rew, `${avail.length} ${t("surahsCount")}`].filter(Boolean);
+  $("recSubtitle").innerHTML = `${_parts.join(" · ")} · <bdi dir="ltr" style="white-space:nowrap">48 kHz</bdi>`;
   if ($("recDlAllBtn")) $("recDlAllBtn").href = getReciterDownloadAllUrl(rec);
   const playFirstSpan = document.querySelector("#recPlayFirst span");
   if (playFirstSpan) playFirstSpan.textContent = avail.includes(1) ? t("playFatiha") : t("playFirst");
@@ -1287,21 +1318,35 @@ function renderSurahs() {
         </div>
       </div>
     `;
-    row.querySelector(".bm-btn").addEventListener("click", (e) => {
-      e.stopPropagation();
-      toggleBookmark(rec.id, num);
-      renderSurahs();
-    });
-    row.querySelector(".dl-btn").addEventListener("click", (e) => {
-      e.stopPropagation();
-    });
-    row.addEventListener("click", () => playSurah(rec, num));
-    row.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playSurah(rec, num); }
-    });
     frag.appendChild(row);
   });
   container.appendChild(frag);
+  if (!container._delegated) {
+    container._delegated = true;
+    container.addEventListener("click", (e) => {
+      const card = e.target.closest(".surah-card");
+      if (!card || !state.viewedReciter) return;
+      const num = Number(card.dataset.surah);
+      if (e.target.closest(".dl-btn")) return;
+      const bm = e.target.closest(".bm-btn");
+      if (bm) {
+        e.stopPropagation();
+        toggleBookmark(state.viewedReciter.id, num);
+        const nowSaved = isBookmarked(state.viewedReciter.id, num);
+        bm.classList.toggle("is-saved", nowSaved);
+        bm.innerHTML = nowSaved ? SVG_BM_FILL : SVG_BM;
+        return;
+      }
+      playSurah(state.viewedReciter, num);
+    });
+    container.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const card = e.target.closest(".surah-card");
+      if (!card || !state.viewedReciter) return;
+      e.preventDefault();
+      playSurah(state.viewedReciter, Number(card.dataset.surah));
+    });
+  }
 }
 
 function renderPlayerUI() {
@@ -1376,7 +1421,7 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   state.currentSurah = num;
   state.compareReciterId = rec.id;
   state.compareSurah = num;
-  if (state.view === "compare") renderCompare();
+  if (state.view === "compare") openCompareView();
   renderPlayerUI();
   renderSurahs();
   const streamUrl = getStreamUrl(rec, num);
@@ -1424,1132 +1469,55 @@ function stepSurah(delta) {
 }
 
 // ── Compare Page (Fixed Audio + Live Status Pill + Zero Button Jumping) ──
-function renderCompareSelectors() {
-  if (!state.catalog) return;
-  const isAr = state.lang === "ar";
-  const recSel = $("compareReciterSel");
-  recSel.innerHTML = state.catalog.reciters.map((r) => `<option value="${r.id}">${isAr ? r.name_ar : r.name_en}</option>`).join("");
-  if (state.compareReciterId) recSel.value = state.compareReciterId;
-  syncCustomSelect(recSel);
-  populateCompareSurahs();
-}
-
-function populateCompareSurahs() {
-  const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
-  if (!rec) return;
-  const isAr = state.lang === "ar";
-  const avail = getAvailableSurahs(rec);
-  if (!avail.includes(state.compareSurah)) state.compareSurah = avail.includes(76) ? 76 : avail[0];
-  $("compareSurahSel").innerHTML = avail.map((num) => {
-    const s = SURAHS[num - 1];
-    return `<option value="${num}">${num}. ${isAr ? s[1] : s[2]}</option>`;
-  }).join("");
-  $("compareSurahSel").value = String(state.compareSurah);
-  syncCustomSelect($("compareSurahSel"));
-}
-
-const AB_SHOWCASE_PRESETS = [
-  { slug: "yasser-al-dosari", surah: 76 },
-  { slug: "husary", surah: 1 },
-  { slug: "minshawi", surah: 76 },
-  { slug: "islam-sobhi", surah: 76 },
-];
-
-function renderComparePresets() {
-  const wrap = $("abPresets");
-  if (!wrap || !state.catalog) return;
-  const isAr = state.lang === "ar";
-  const recommended = state.catalog.reciters.filter((r) => r.recommended && r.original_base_url);
-  const items = recommended.length
-    ? recommended.map((rec) => {
-        const preset = AB_SHOWCASE_PRESETS.find((p) => p.slug === rec.slug || p.slug === rec.id);
-        return { rec, surah: preset ? preset.surah : 76 };
-      })
-    : AB_SHOWCASE_PRESETS.map((p) => ({ ...p, rec: getReciterById(p.slug) })).filter((p) => p.rec && p.rec.original_base_url);
-
-  wrap.innerHTML = "";
-  items.forEach((p) => {
-    const avail = getAvailableSurahs(p.rec);
-    const num = avail.includes(p.surah) ? p.surah : avail[0];
-    const active = state.compareReciterId === p.rec.id;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "ab-preset-chip" + (active ? " is-active" : "");
-    const [pTop] = getReciterPalette(p.rec);
-    const fullName = isAr ? p.rec.name_ar : p.rec.name_en;
-    const parts = fullName.trim().split(/\s+/);
-    const pillLabel = (!isAr && parts.length >= 3) ? `${parts[0]} ${parts[parts.length - 1]}` : fullName;
-    btn.title = fullName;
-    btn.innerHTML = `<span class="ab-preset-dot" style="background:${pTop}" aria-hidden="true"></span><span>${pillLabel}</span>`;
-    btn.addEventListener("click", () => {
-      const wasPlaying = player.abActive && !player.abAudio.paused;
-      state.compareReciterId = p.rec.id;
-      const nextAvail = getAvailableSurahs(p.rec);
-      state.compareSurah = nextAvail.includes(state.compareSurah) ? state.compareSurah : num;
-      renderCompare();
-      if (wasPlaying) player.toggleABPlay().catch(() => {});
-    });
-    wrap.appendChild(btn);
-  });
-}
-
-function updateCompareStatusUI() {
-  const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
-  const studioEl = $("abStudio");
-  const playBtn = $("abPlayBtn");
-  const playLabel = $("abPlayLabel");
-  const origSourceEl = $("abOrigSource");
-  if (!rec) return;
-
-  const hasOrig = Boolean(player.abUrls.original);
-  const isOrig = player.abMode === "original" && hasOrig;
-  const activeDeck = player.abAudio;
-  const isPlaying = player.abActive && !activeDeck.paused;
-  const isLoading = player.abActive && activeDeck.readyState < 3 && !player.abError[isOrig ? "original" : "restored"];
-
-  if (studioEl) {
-    studioEl.dataset.mode = isOrig ? "original" : "restored";
-    studioEl.classList.toggle("is-playing", isPlaying);
-  }
-  $("abRestBtn")?.classList.toggle("is-active", !isOrig);
-  $("abRestBtn")?.classList.toggle("is-pending", player.abPendingMode === "restored");
-  $("abRestBtn")?.setAttribute("aria-selected", !isOrig ? "true" : "false");
-  $("abOrigBtn")?.classList.toggle("is-active", isOrig);
-  $("abOrigBtn")?.classList.toggle("is-pending", player.abPendingMode === "original");
-  $("abOrigBtn")?.setAttribute("aria-selected", isOrig ? "true" : "false");
-  if ($("abOrigBtn")) $("abOrigBtn").disabled = !hasOrig;
-  if ($("abPeekBtn")) $("abPeekBtn").disabled = !hasOrig;
-
-  if (origSourceEl) {
-    if (isOrig && rec.original_source_name) {
-      const rawHref = rec.original_source_page || getOriginalUrl(rec, state.compareSurah);
-      const href = rawHref === "https://quran.com/reciters/97" ? "https://quran.com/reciters/174" : rawHref;
-      const srcKey = `${href}|${rec.original_source_name}`;
-      if (origSourceEl.dataset.srcKey !== srcKey) {
-        origSourceEl.dataset.srcKey = srcKey;
-        origSourceEl.innerHTML = `<a href="${href}" target="_blank" rel="noopener">${rec.original_source_name}</a>`;
-      }
-    } else if (origSourceEl.dataset.srcKey) {
-      origSourceEl.dataset.srcKey = "";
-      origSourceEl.textContent = "";
-    }
-  }
-
-  if (playBtn) {
-    const nextState = isLoading ? "loading" : (isPlaying ? "playing" : "paused");
-    playBtn.classList.toggle("is-loading", isLoading);
-    if (playBtn.dataset.iconState !== nextState) {
-      playBtn.dataset.iconState = nextState;
-      const svgSlot = playBtn.querySelector("svg");
-      const nextSvg = isLoading ? SVG_SPINNER : (isPlaying ? SVG_PAUSE : SVG_PLAY);
-      if (svgSlot) svgSlot.outerHTML = nextSvg;
-    }
-    if (playLabel) playLabel.textContent = isLoading ? t("loadingSample") : (isPlaying ? t("pauseSample") : t("playSample"));
-  }
-
-  const seek = $("abSeek");
-  if (seek) {
-    seek.style.setProperty("--buf-pct", (player.getABBufferedRatio() * 100).toFixed(1) + "%");
-  }
-}
-
-let abLastTimeStr = "";
-function updateCompareProgressUI(cur, dur) {
-  const timeStr = `${formatTime(cur)} / ${formatTime(dur)}`;
-  if (timeStr !== abLastTimeStr) {
-    abLastTimeStr = timeStr;
-    const el = $("abTime");
-    if (el) el.textContent = timeStr;
-  }
-  const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
-  const seek = $("abSeek");
-  if (seek) {
-    seek.value = String(Math.round(pct * 10));
-    seek.style.setProperty("--seek-pct", pct.toFixed(2) + "%");
-  }
-  drawABOverview();
-}
-
-let abVisRaf = 0;
-let abVisColorBlend = 0;
-const AB_PEAK_RATE = 24;        // 24 real PCM samples per second (~41.6 ms resolution)
-const AB_WINDOW_SEC = 12;       // 6s past + 6s upcoming centered around the 50% playhead dot
-const AB_MAX_DECODE_BYTES = 12 * 1024 * 1024; // Cap full PCM decode at 12 MB to keep mobile RAM/data light
-const AB_PEAK_CACHE_MAX = 6;    // Bounded FIFO cache (max 6 tracks in memory)
-const abPeakCache = new Map();  // url -> { peaks: Float32Array, overview: Float32Array, duration: number, speechRms: number }
-let abLastOverviewKey = "";
-let abLastCenterSec = -1;
+// Shared Compare state + lazy loader for /js/compare.js
+const AB_WINDOW_SEC = 12;
 let abDecodedRest = null;
 let abDecodedOrig = null;
 let abDecodeAbort = null;
 let abDecodeBusy = false;
-let abDecodeCtx = null;
-
-// Live fallback ring buffer (only used while decoding or for >16MB surahs)
-const AB_LIVE_SLOTS = 64;
-const AB_LIVE_MS = 38;
-const abRestLive = new Float32Array(AB_LIVE_SLOTS);
-const abOrigLive = new Float32Array(AB_LIVE_SLOTS);
-let abLiveHasData = false;
-let abLiveLastTs = 0;
-let abLiveAmpSmooth = 0;
-
-function resetABWaveform() {
-  abRestLive.fill(0);
-  abOrigLive.fill(0);
-  abLiveHasData = false;
-  abLiveLastTs = 0;
-  abLiveAmpSmooth = 0;
-}
-
-function setABWaveBadge(text) {
-  const el = $("abWaveBadge");
-  if (!el) return;
-  if (text) {
-    el.textContent = text;
-    el.classList.add("is-show");
-  } else {
-    el.textContent = "";
-    el.classList.remove("is-show");
-  }
-}
-
-function buildPeakOverview(peaks) {
-  const totalSlots = peaks.length;
-  const ovLen = 220;
-  const overview = new Float32Array(ovLen);
-  for (let i = 0; i < ovLen; i++) {
-    const s0 = Math.floor((i / ovLen) * totalSlots);
-    const s1 = Math.max(s0 + 1, Math.floor(((i + 1) / ovLen) * totalSlots));
-    let avg = 0;
-    let mx = 0;
-    for (let k = s0; k < s1; k++) {
-      const v = peaks[k];
-      avg += v;
-      if (v > mx) mx = v;
-    }
-    avg /= (s1 - s0);
-    overview[i] = mx < 0.02 ? 0 : (avg * 0.55 + mx * 0.45);
-  }
-  return overview;
-}
-
-function extractRealPeaks(audioBuffer) {
-  const ch = audioBuffer.getChannelData(0);
-  const dur = audioBuffer.duration;
-  const totalSlots = Math.max(1, Math.ceil(dur * AB_PEAK_RATE));
-  const rawLevels = new Float32Array(totalSlots);
-  const blockSize = Math.max(1, Math.floor(ch.length / totalSlots));
-
-  let speechSumSq = 0;
-  let speechCount = 0;
-  // O(n) 256-bin histogram for 95th-percentile active speech (zero array sort / GC stall)
-  const hist = new Uint32Array(256);
-  let activeCount = 0;
-
-  for (let i = 0; i < totalSlots; i++) {
-    const start = i * blockSize;
-    const end = Math.min(ch.length, start + blockSize);
-    let sumSq = 0;
-    let maxAbs = 0;
-    const stride = blockSize > 256 ? 4 : 1;
-    let count = 0;
-    for (let j = start; j < end; j += stride) {
-      const s = ch[j];
-      const a = s < 0 ? -s : s;
-      sumSq += s * s;
-      if (a > maxAbs) maxAbs = a;
-      count++;
-    }
-    const rms = count ? Math.sqrt(sumSq / count) : 0;
-    const level = rms * 0.65 + maxAbs * 0.35;
-    rawLevels[i] = level;
-    if (level >= 0.008) {
-      speechSumSq += rms * rms;
-      speechCount++;
-    }
-    if (level >= 0.004) {
-      const bin = level >= 1 ? 255 : (level * 255) | 0;
-      hist[bin]++;
-      activeCount++;
-    }
-  }
-
-  // Speech-normalize display height using 95th-percentile active speech level
-  // so Denoised (-21 LUFS) and Original (-10 LUFS) share equal vocal height
-  // while strictly preserving true silence (< -52 dB = 0.0 flat hairline)
-  let p95 = 0.42;
-  if (activeCount > 8) {
-    const target = Math.floor(activeCount * 0.95);
-    let acc = 0;
-    for (let b = 0; b < 256; b++) {
-      acc += hist[b];
-      if (acc >= target) {
-        p95 = Math.max(0.06, (b + 0.5) / 255);
-        break;
-      }
-    }
-  }
-  const refCeiling = p95 * 1.12;
-  const peaks = new Float32Array(totalSlots);
-  for (let i = 0; i < totalSlots; i++) {
-    const level = rawLevels[i];
-    if (level < 0.0025) {
-      peaks[i] = 0;
-    } else {
-      peaks[i] = Math.min(1, Math.pow((level - 0.0025) / refCeiling, 0.65));
-    }
-  }
-
-  const speechRms = speechCount > 0 ? Math.sqrt(speechSumSq / speechCount) : 0;
-  return { peaks, overview: buildPeakOverview(peaks), duration: dur, speechRms };
-}
-
-async function decodeTrackPeaks(url, signal) {
-  if (!url) return null;
-  if (abPeakCache.has(url)) return abPeakCache.get(url);
-  try {
-    const res = await fetch(url, { signal, mode: "cors" });
-    if (!res.ok) return null;
-    const cl = Number(res.headers.get("content-length") || 0);
-    if (cl > AB_MAX_DECODE_BYTES) return null;
-    const buf = await res.arrayBuffer();
-    if (signal.aborted || buf.byteLength > AB_MAX_DECODE_BYTES) return null;
-    const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!OfflineCtx && !AudioCtx) return null;
-    if (!abDecodeCtx || abDecodeCtx.state === "closed") {
-      abDecodeCtx = OfflineCtx ? new OfflineCtx(1, 1, 44100) : new AudioCtx();
-    }
-    const audioBuf = await abDecodeCtx.decodeAudioData(buf);
-    if (signal.aborted) return null;
-    const result = extractRealPeaks(audioBuf);
-    if (abPeakCache.size >= AB_PEAK_CACHE_MAX) {
-      const oldestKey = abPeakCache.keys().next().value;
-      if (oldestKey !== undefined) abPeakCache.delete(oldestKey);
-    }
-    abPeakCache.set(url, result);
-    return result;
-  } catch (_) {
-    return null;
-  }
-}
-
-function loadABWaveforms(restUrl, origUrl) {
-  if (abDecodeAbort) {
-    try { abDecodeAbort.abort(); } catch (_) {}
-  }
-  abDecodeAbort = new AbortController();
-  const signal = abDecodeAbort.signal;
-  abDecodedRest = abPeakCache.get(restUrl) || null;
-  abDecodedOrig = abPeakCache.get(origUrl) || null;
-
-  if (abDecodedRest && (!origUrl || abDecodedOrig)) {
-    abDecodeBusy = false;
-    setABWaveBadge("");
-    if (abDecodedRest.speechRms && abDecodedOrig?.speechRms) {
-      player.setABDecodedTrim(abDecodedRest.speechRms, abDecodedOrig.speechRms);
-    }
-    return;
-  }
-
-  abDecodeBusy = true;
-  setABWaveBadge(state.lang === "ar" ? "جاري قراءة الموجة الصوتية..." : "Loading real waveform...");
-
-  (async () => {
-    const rData = abDecodedRest || await decodeTrackPeaks(restUrl, signal);
-    if (signal.aborted) return;
-    if (rData) {
-      abDecodedRest = rData;
-      abLastOverviewKey = "";
-      if (state.view === "compare") {
-        drawABOverview(true);
-        startABVisualizer();
-      }
-    }
-    const oData = origUrl ? (abDecodedOrig || await decodeTrackPeaks(origUrl, signal)) : null;
-    if (signal.aborted) return;
-    if (oData) abDecodedOrig = oData;
-    if (abDecodedRest?.speechRms && abDecodedOrig?.speechRms) {
-      player.setABDecodedTrim(abDecodedRest.speechRms, abDecodedOrig.speechRms);
-    }
-    abDecodeBusy = false;
-    setABWaveBadge("");
-    abLastOverviewKey = "";
-    if (state.view === "compare") {
-      drawABOverview(true);
-      startABVisualizer();
-    }
-  })();
-}
-
-function drawABOverview(force = false) {
-  const canvas = $("abOverviewCanvas");
-  if (!canvas) return;
-  const cw = canvas.clientWidth;
-  const ch = canvas.clientHeight;
-  if (!cw || !ch) return;
-  const isDark = document.documentElement.dataset.theme === "dark";
-  const isRtl = document.documentElement.dir === "rtl";
-  const isOrig = player.abMode === "original" && Boolean(player.abUrls.original);
-  const deck = player.abAudio;
-  const decoded = (isOrig ? abDecodedOrig : abDecodedRest) || abDecodedRest || abDecodedOrig;
-  const dur = (Number.isFinite(deck.duration) && deck.duration > 0) ? deck.duration : (decoded?.duration || 0);
-  const cur = deck.currentTime || 0;
-  const progress = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
-  const qPx = Math.round(progress * Math.max(1, cw - 20));
-  const ovKey = `${cw}x${ch}|${isDark ? 1 : 0}|${isRtl ? 1 : 0}|${isOrig ? 1 : 0}|${decoded ? decoded.peaks.length : 0}|${qPx}`;
-  if (!force && ovKey === abLastOverviewKey) return;
-  abLastOverviewKey = ovKey;
-
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.round(cw * dpr);
-  const h = Math.round(ch * dpr);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-
-  const activeCol = isOrig
-    ? (isDark ? [214, 172, 93] : [140, 101, 34])
-    : (isDark ? [77, 160, 138] : [15, 83, 73]);
-
-  ctx.clearRect(0, 0, w, h);
-
-  const midY = h * 0.5;
-  ctx.fillStyle = isDark ? "rgba(255,255,255,0.07)" : "rgba(20,25,24,0.07)";
-  ctx.fillRect(0, Math.round(midY), w, Math.max(1, Math.round(dpr)));
-
-  const padX = 10 * dpr;
-  const usableW = w - padX * 2;
-
-  if (decoded && decoded.overview) {
-    const ov = decoded.overview;
-    const step = usableW / ov.length;
-    const barW = Math.max(1.5 * dpr, step * 0.62);
-    const maxH = h * 0.78;
-    for (let i = 0; i < ov.length; i++) {
-      const ratio = i / (ov.length - 1);
-      const played = ratio <= progress;
-      const x = isRtl
-        ? (w - padX - (i + 0.5) * step - barW * 0.5)
-        : (padX + i * step + (step - barW) * 0.5);
-      const val = ov[i];
-      if (val <= 0.005) continue;
-      const bh = Math.max(2 * dpr, val * maxH);
-      const y = midY - bh * 0.5;
-      ctx.fillStyle = played
-        ? `rgba(${activeCol[0]}, ${activeCol[1]}, ${activeCol[2]}, 0.92)`
-        : (isDark ? "rgba(255,255,255,0.2)" : "rgba(20,25,24,0.18)");
-      ctx.fillRect(x, y, barW, bh);
-    }
-  } else {
-    const fillW = usableW * progress;
-    ctx.fillStyle = `rgba(${activeCol[0]}, ${activeCol[1]}, ${activeCol[2]}, 0.85)`;
-    const rx = isRtl ? (w - padX - fillW) : padX;
-    ctx.fillRect(rx, midY - 1.5 * dpr, fillW, 3 * dpr);
-  }
-
-  const px = isRtl ? (w - padX - usableW * progress) : (padX + usableW * progress);
-  ctx.fillStyle = `rgb(${activeCol[0]}, ${activeCol[1]}, ${activeCol[2]})`;
-  ctx.fillRect(Math.round(px - 1 * dpr), 3 * dpr, Math.max(2, Math.round(2 * dpr)), h - 6 * dpr);
-}
-
-function stopABVisualizer() {
-  if (abVisRaf) {
-    cancelAnimationFrame(abVisRaf);
-    abVisRaf = 0;
-  }
-}
-
-function startABVisualizer() {
-  stopABVisualizer();
-  const canvas = $("abCanvas");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-
-  let idleFrames = 0;
-  const stageEl = $("abStage");
-  const centerTimeEl = $("abCenterTime");
-  const draw = (ts) => {
-    abVisRaf = 0;
-    if (state.view !== "compare" || document.hidden) {
-      return;
-    }
-
-    const isPlayingAB = player.abActive && !player.abAudio.paused;
-    const targetBlend = (player.abMode === "original" && Boolean(player.abUrls.original)) ? 1 : 0;
-    const settling = Math.abs(targetBlend - abVisColorBlend) > 0.008;
-    const isDragging = stageEl?.classList.contains("is-dragging");
-
-    if (!isPlayingAB && !settling && !isDragging && !abDecodeBusy) {
-      if (idleFrames > 2) return; // Zero idle CPU/GPU: stop scheduling RAF until user interacts or plays
-      idleFrames++;
-    } else {
-      idleFrames = 0;
-    }
-
-    const cw = canvas.clientWidth;
-    const ch = canvas.clientHeight;
-    if (!cw || !ch) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.round(cw * dpr);
-    const h = Math.round(ch * dpr);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-
-    const isDark = document.documentElement.dataset.theme === "dark";
-    const isRtl = document.documentElement.dir === "rtl";
-    const isOrig = targetBlend === 1;
-    abVisColorBlend += (targetBlend - abVisColorBlend) * 0.2;
-
-    const cRest = isDark ? [77, 160, 138] : [15, 83, 73];
-    const cOrig = isDark ? [214, 172, 93] : [140, 101, 34];
-    const r = Math.round(cRest[0] + (cOrig[0] - cRest[0]) * abVisColorBlend);
-    const g = Math.round(cRest[1] + (cOrig[1] - cRest[1]) * abVisColorBlend);
-    const b = Math.round(cRest[2] + (cOrig[2] - cRest[2]) * abVisColorBlend);
-
-    ctx.clearRect(0, 0, w, h);
-
-    const centerX = w * 0.5;
-    const midY = h * 0.52;
-    const maxAmp = h * 0.39;
-
-    // 1. Subtle zero-axis baseline (with calm pulse shimmer while real PCM decodes)
-    ctx.fillStyle = isDark ? "rgba(255,255,255,0.08)" : "rgba(20,25,24,0.09)";
-    ctx.fillRect(0, Math.round(midY - 0.5 * dpr), w, Math.max(1, Math.round(dpr)));
-    if (abDecodeBusy && !abDecodedRest && !abLiveHasData) {
-      const sweep = ((ts || 0) % 1600) / 1600;
-      const sx = sweep * (w + 180 * dpr) - 90 * dpr;
-      const sg = ctx.createLinearGradient(sx - 90 * dpr, 0, sx + 90 * dpr, 0);
-      sg.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
-      sg.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.45)`);
-      sg.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-      ctx.fillStyle = sg;
-      ctx.fillRect(0, Math.round(midY - 1 * dpr), w, Math.max(2, Math.round(2 * dpr)));
-    }
-
-    const activeDeck = player.abAudio;
-    const curTime = activeDeck.currentTime || 0;
-    const curSec = Math.floor(curTime);
-    if (centerTimeEl && curSec !== abLastCenterSec) {
-      abLastCenterSec = curSec;
-      centerTimeEl.textContent = formatTime(curTime);
-    }
-
-    const activeDecoded = isOrig ? abDecodedOrig : abDecodedRest;
-
-    const meter = isPlayingAB ? player.getABMeterData() : null;
-    let liveAmp = 0;
-
-    if (activeDecoded && activeDecoded.peaks.length) {
-      // ── MODE A: 100% REAL DECODED PCM WAVEFORM (true audio + real pauses/silence!) ──
-      const pxPerSec = w / AB_WINDOW_SEC;
-      const barStep = pxPerSec / AB_PEAK_RATE;
-      const barW = Math.max(2 * dpr, Math.min(4.5 * dpr, barStep * 0.58));
-      const radius = barW * 0.5;
-      const dir = isRtl ? -1 : 1;
-
-      const halfSec = AB_WINDOW_SEC * 0.5;
-      const minIdx = Math.max(0, Math.floor((curTime - halfSec) * AB_PEAK_RATE) - 1);
-      const maxIdx = Math.min(activeDecoded.peaks.length - 1, Math.ceil((curTime + halfSec) * AB_PEAK_RATE) + 1);
-
-      const curIdx = Math.min(activeDecoded.peaks.length - 1, Math.max(0, Math.round(curTime * AB_PEAK_RATE)));
-      liveAmp = activeDecoded.peaks[curIdx] || 0;
-
-      // Subtle second-tick markers along the bottom
-      const firstSec = Math.max(0, Math.ceil(curTime - halfSec));
-      const lastSec = Math.floor(curTime + halfSec);
-      ctx.fillStyle = isDark ? "rgba(255,255,255,0.16)" : "rgba(20,25,24,0.18)";
-      ctx.font = `${Math.round(9.5 * dpr)}px "IBM Plex Mono", monospace`;
-      ctx.textAlign = "center";
-      for (let s = firstSec; s <= lastSec; s += 2) {
-        const sx = centerX + dir * (s - curTime) * pxPerSec;
-        if (sx < 26 * dpr || sx > w - 26 * dpr) continue;
-        ctx.fillRect(Math.round(sx), h - 18 * dpr, Math.max(1, Math.round(dpr)), 4 * dpr);
-        ctx.fillText(formatTime(s), sx, h - 5 * dpr);
-      }
-
-      for (let i = minIdx; i <= maxIdx; i++) {
-        const sampleTime = i / AB_PEAK_RATE;
-        const dt = sampleTime - curTime;
-        const x = centerX + dir * dt * pxPerSec - barW * 0.5;
-        if (x < -barW || x > w + barW) continue;
-
-        const edgeDist = Math.abs(x + barW * 0.5 - centerX) / (w * 0.5);
-        const edgeFade = Math.max(0, 1 - Math.pow(Math.max(0, (edgeDist - 0.72) / 0.28), 1.6));
-        const isPast = dt <= 0;
-
-        // Active deck REAL peak (true silence = 0px, pure flat baseline!)
-        const val = activeDecoded.peaks[i];
-        if (val > 0.005) {
-          const barH = Math.max(2.5 * dpr, val * maxAmp * 2);
-          const y = midY - barH * 0.5;
-          const alpha = (isPast ? 0.96 : (isDark ? 0.34 : 0.28)) * edgeFade;
-          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
-          ctx.beginPath();
-          if (ctx.roundRect) ctx.roundRect(x, y, barW, barH, radius);
-          else ctx.rect(x, y, barW, barH);
-          ctx.fill();
-        }
-      }
-    } else {
-      // ── MODE B: True-silence-gated live AnalyserNode stream while decoding ──
-      if (meter) {
-        if (!abLiveLastTs || ts - abLiveLastTs >= AB_LIVE_MS) {
-          abLiveLastTs = ts;
-          abRestLive.copyWithin(0, 1);
-          abOrigLive.copyWithin(0, 1);
-          abRestLive[AB_LIVE_SLOTS - 1] = meter.rest.pct / 100;
-          abOrigLive[AB_LIVE_SLOTS - 1] = player.abUrls.original ? (meter.orig.pct / 100) : 0;
-          abLiveHasData = true;
-        }
-        liveAmp = isOrig ? abOrigLive[AB_LIVE_SLOTS - 1] : abRestLive[AB_LIVE_SLOTS - 1];
-      }
-
-      const halfW = centerX - 16 * dpr;
-      const step = halfW / AB_LIVE_SLOTS;
-      const barW = Math.max(2 * dpr, step * 0.54);
-      const radius = barW * 0.5;
-      const pastDir = isRtl ? 1 : -1;
-      const scrollFrac = (isPlayingAB && abLiveLastTs) ? Math.min(1, (ts - abLiveLastTs) / AB_LIVE_MS) : 0;
-
-      for (let i = 0; i < AB_LIVE_SLOTS; i++) {
-        const dist = ((AB_LIVE_SLOTS - 1 - i) + scrollFrac) * step;
-        if (dist > halfW) continue;
-        const edgeFade = Math.max(0, 1 - Math.pow(dist / halfW, 1.8));
-        const x = centerX + pastDir * dist - barW * 0.5;
-        const val = abLiveHasData ? (isOrig ? abOrigLive[i] : abRestLive[i]) : 0;
-        if (val > 0.005) {
-          const barH = Math.max(2.5 * dpr, val * maxAmp * 2);
-          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${0.92 * edgeFade})`;
-          ctx.beginPath();
-          if (ctx.roundRect) ctx.roundRect(x, midY - barH * 0.5, barW, barH, radius);
-          else ctx.rect(x, midY - barH * 0.5, barW, barH);
-          ctx.fill();
-        }
-      }
-    }
-
-    abLiveAmpSmooth += (liveAmp - abLiveAmpSmooth) * 0.28;
-
-    // 2. Crisp Center Vertical Playhead Line at exact 50% X
-    const lineGrad = ctx.createLinearGradient(0, 26 * dpr, 0, h - 14 * dpr);
-    lineGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.55)`);
-    lineGrad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.72)`);
-    lineGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.12)`);
-    ctx.fillStyle = lineGrad;
-    ctx.fillRect(Math.round(centerX - 0.75 * dpr), Math.round(28 * dpr), Math.max(1.5, Math.round(1.5 * dpr)), Math.round(h - 42 * dpr));
-
-    // 3. Luminous Center Live Dot (eye-comfort anchor right at 50% X)
-    const haloR = (11 + abLiveAmpSmooth * 15) * dpr;
-    const haloGrad = ctx.createRadialGradient(centerX, midY, 1 * dpr, centerX, midY, haloR);
-    const haloAlpha = isPlayingAB ? (0.28 + abLiveAmpSmooth * 0.3) : 0.16;
-    haloGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${haloAlpha})`);
-    haloGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-    ctx.fillStyle = haloGrad;
-    ctx.beginPath();
-    ctx.arc(centerX, midY, haloR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Separation ring
-    ctx.fillStyle = isDark ? "#090e0d" : "#fbfaf7";
-    ctx.beginPath();
-    ctx.arc(centerX, midY, 6.2 * dpr, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Core center dot
-    const dotR = (4.2 + abLiveAmpSmooth * 1.1) * dpr;
-    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-    ctx.beginPath();
-    ctx.arc(centerX, midY, dotR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Specular highlight
-    ctx.fillStyle = "rgba(255,255,255,0.78)";
-    ctx.beginPath();
-    ctx.arc(centerX - 1.0 * dpr, midY - 1.0 * dpr, 1.3 * dpr, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (isPlayingAB || isDragging || settling) drawABOverview();
-    abVisRaf = requestAnimationFrame(draw);
-  };
-
-  abVisRaf = requestAnimationFrame(draw);
-}
-
-function renderCompare() {
-  if (!state.catalog) return;
-  renderCompareSelectors();
-  const rec = getReciterById(state.compareReciterId) || state.catalog.reciters[0];
-  state.compareReciterId = rec.id;
-  const num = state.compareSurah || 76;
-  const restoredUrl = getStreamUrl(rec, num);
-  const fallbackRestoredUrl = getFallbackAudioUrl(rec, num, false);
-  const originalUrl = getOriginalUrl(rec, num);
-
-  const sameTrack =
-    player.abUrls.restored === restoredUrl &&
-    player.abUrls.original === originalUrl &&
-    !player.abError.restored;
-
-  $("abDlLink").href = getDownloadUrl(rec, num);
-  if (!sameTrack) {
-    player.loadAB(restoredUrl, originalUrl, fallbackRestoredUrl);
-    state.abLoading = false;
-    abLastTimeStr = "";
-    abLastCenterSec = -1;
-    abLastOverviewKey = "";
-    updateCompareProgressUI(0, 0);
-    resetABWaveform();
-    loadABWaveforms(restoredUrl, originalUrl);
-  } else if (!abDecodedRest && !abDecodeBusy) {
-    loadABWaveforms(restoredUrl, originalUrl);
-  }
-  renderComparePresets();
-  updateCompareStatusUI();
-  drawABOverview(true);
-}
-
-// ── Developer API Page (2026 Pro Workbench — Live Explorer + Split AI Menu) ──
-function getApiReciter(slugOrId) {
-  if (!state.catalog || !state.catalog.reciters?.length) return null;
-  return state.catalog.reciters.find((r) => (r.slug || r.id) === slugOrId || r.id === slugOrId) || state.catalog.reciters[0];
-}
-
-function getApiReciterTimingInfo(rec) {
-  const hasTiming = Boolean(rec && (rec.timing_base_url || rec.has_timing));
-  const provider = !hasTiming
-    ? null
-    : (rec.timing_provider || (String(rec.timing_base_url || "").includes("quran.com") ? "quran_com_v4" : "mp3quran_v4"));
-  return { hasTiming, provider };
-}
-
-function buildApiAiPrompt(scope) {
-  const base = CANONICAL_API_BASE;
-  const totalRecs = state.catalog?.reciters?.length || 23;
-  const ver = state.catalog?.version || "1.7";
-  const top = `# Listen2Quran Open API
-Base URL: ${base}
-Auth & CORS: Free, keyless, Access-Control-Allow-Origin: *, HTTP 206 byte-range seeking.
-Docs index: ${base}/llms.txt
-
-## Integration Rules
-- Always use ${base} as the permanent API base URL in production apps.
-- Never hardcode Hugging Face URLs (${SOURCE_DATASET_URL}); always route through /api/v1/ and /audio/.
-- Bootstrap once via GET /api/v1/catalog (~15 KB gzipped) and cache locally; poll GET /api/v1/health to check \`version\` (currently ${ver}).
-- Always check \`reciter.available_surahs\` before requesting a surah.`;
-
-  const audio = `
-## Audio Endpoints (${totalRecs} reciters)
-- GET /api/v1/catalog (?lang=en|ar) — All reciters, url_templates, and all 114 suwar in 1 call.
-- GET /api/v1/reciters (?lang=en|ar&recommended=true&rewayah=hafs) — Reciter list with \`slug\`, \`available_surahs\`, \`stream_available_surahs\`, \`has_timing\`, \`timing_provider\`.
-- GET /api/v1/reciters/{slug} — Reciter profile + \`audio_files[]\`.
-- GET /api/v1/suwar — All 114 surahs (number, name_ar, name_en, ayahs).
-- GET /api/v1/surah/{slug}/{surah} — Returns \`audio_url\`, \`stream_url\` (fast-start M4A), \`download_url\`, \`timing_url\`.
-- GET|HEAD /audio/{slug}/{surah} — HTTP 302 redirect to fast-start .m4a (append .flac for lossless 48 kHz master, or ?download=1).
-- GET /api/v1/health — \`{ status, version, updated, total_reciters, total_surahs }\`.`;
-
-  const timing = `
-## Timing & Sync Endpoints
-- Always guard with \`reciter.has_timing\` before calling timing endpoints; unavailable reciters return HTTP 404 \`{ error: "timing_unavailable", has_timing: false }\`.
-- GET /api/v1/timing/{slug}/{surah}?level=letter|word|ayah
-  - \`mp3quran_v4\` -> \`data.letters[] = [ayah, word_idx, letter_idx, start_ms, end_ms, aligned, conf]\`
-  - \`quran_com_v4\` -> \`data.timestamps[].segments[] = [word_idx, start_ms, end_ms]\`
-- GET /api/v1/text/{surah} — Official Hafs Uthmani text (\`data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]\`) aligned 1-to-1 with timing indices.`;
-
-  if (scope === "audio") return `${top}\n${audio}`;
-  if (scope === "timing") return `${top}\n${timing}`;
-  return `${top}\n${audio}\n${timing}`;
-}
-
-function apiHighlightJson(obj) {
-  const str = JSON.stringify(obj, null, 2).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return str.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g, (m) => {
-    if (/^"/.test(m)) return /:$/.test(m) ? `<span class="api-jk">${m}</span>` : `<span class="api-js">${m}</span>`;
-    if (/true|false|null/.test(m)) return `<span class="api-jb">${m}</span>`;
-    return `<span class="api-jn">${m}</span>`;
+let _compareModulePromise = null;
+function renderCompareSelectors() {}
+function renderComparePresets() {}
+function updateCompareStatusUI() {}
+function updateCompareProgressUI() {}
+function resetABWaveform() {}
+function drawABOverview() {}
+function stopABVisualizer() {}
+function startABVisualizer() {}
+function ensureCompareModule() {
+  if (typeof renderCompare === "function") return Promise.resolve();
+  if (_compareModulePromise) return _compareModulePromise;
+  _compareModulePromise = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/js/compare.js?v=76";
+    s.onload = () => resolve();
+    s.onerror = () => { _compareModulePromise = null; reject(new Error("compare.js failed")); };
+    document.head.appendChild(s);
   });
+  return _compareModulePromise;
 }
-
-function getApiEndpoints() {
-  const base = CANONICAL_API_BASE;
-  return [
-    {
-      id: "catalog", group: "core", method: "GET", badge: "",
-      pathHtml: "/api/v1/catalog",
-      title: "Catalog",
-      note: "All reciters, url_templates & 114 suwar in one ~15 KB call.",
-      desc: "Fetch once on app startup and cache locally for 0 ms navigation. Poll /api/v1/health to check catalog version updates.",
-      params: ["lang"],
-      buildUrl: (p) => `${base}/api/v1/catalog${p.lang === "ar" ? "?lang=ar" : ""}`,
-      sample: (p, rec) => {
-        const ti = getApiReciterTimingInfo(rec);
-        return {
-          version: state.catalog.version || "1.7",
-          updated: state.catalog.updated,
-          base_url: base,
-          url_templates: { audio: `${base}/audio/{slug}/{surah_padded}`, timing: `${base}/api/v1/timing/{slug}/{surah}?level=letter`, text: `${base}/api/v1/text/{surah}` },
-          reciters: [{ slug: rec.slug || rec.id, name_en: rec.name_en, name_ar: rec.name_ar, surah_total: getAvailableSurahs(rec).length, stream_format: "m4a", has_timing: ti.hasTiming, timing_provider: ti.provider }],
-          suwar: SURAHS.slice(0, 2).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })),
-        };
-      },
-    },
-    {
-      id: "audio", group: "core", method: "AUDIO", badge: "is-audio",
-      pathHtml: "/audio/<em>{slug}</em>/<em>{surah}</em>",
-      title: "Audio Stream",
-      note: "Edge HTTP 302 redirect to fast-start M4A (or .flac) with HTTP 206 seeking.",
-      desc: "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Supports GET/HEAD, .flac lossless master, and ?download=1.",
-      params: ["reciter", "surah", "format"],
-      buildUrl: (p) => {
-        const pad = padSurah(p.surah);
-        return `${base}/audio/${p.reciter}/${pad}${p.format === "flac" ? ".flac" : ""}${p.format === "download" ? "?download=1" : ""}`;
-      },
-      sample: (p) => ({
-        status: "302 Found",
-        location: `${SOURCE_DATASET_URL}/resolve/main/.../${padSurah(p.surah)}.${p.format === "flac" ? "flac" : "m4a"}`,
-        headers: { "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*" },
-      }),
-    },
-    {
-      id: "timing", group: "core", method: "TIMING", badge: "is-timing",
-      pathHtml: "/api/v1/timing/<em>{slug}</em>/<em>{surah}</em>",
-      title: "Timing",
-      note: "Millisecond timestamps synced 1-to-1 with /api/v1/text/{surah}.",
-      desc: "Unified timing over MP3Quran v4 (letter/word/ayah) and Quran.com v4 (word). Guard with reciter.has_timing; returns 404 { has_timing: false } if unavailable.",
-      params: ["reciter", "surah", "level"],
-      schema: (rec) => {
-        const ti = getApiReciterTimingInfo(rec);
-        if (!ti.hasTiming) return `404 -> { "error": "timing_unavailable", "has_timing": false }`;
-        return ti.provider === "quran_com_v4"
-          ? `quran_com_v4 -> data.timestamps[].segments[] = [word_idx, start_ms, end_ms]`
-          : `mp3quran_v4 -> data.letters[] = [ayah, word_idx, letter_idx, start_ms, end_ms, aligned, conf]`;
-      },
-      buildUrl: (p) => `${base}/api/v1/timing/${p.reciter}/${p.surah}?level=${p.level}`,
-      sample: (p, rec) => {
-        const ti = getApiReciterTimingInfo(rec);
-        const slug = rec.slug || rec.id;
-        if (!ti.hasTiming) return { error: "timing_unavailable", has_timing: false, reciter: slug, surah: Number(p.surah) };
-        if (ti.provider === "quran_com_v4") {
-          return { reciter: slug, surah: Number(p.surah), has_timing: true, provider: "quran_com_v4", granularity: "word", data: { timestamps: [{ verse_key: `${p.surah}:1`, timestamp_from: 0, timestamp_to: 4820, segments: [[1, 120, 940], [2, 940, 2110]] }] } };
-        }
-        return { reciter: slug, surah: Number(p.surah), has_timing: true, provider: "mp3quran_v4", granularity: p.level, data: { surah: Number(p.surah), letters: [[1, 1, 1, 120, 340, 1, 0.98], [1, 1, 2, 340, 560, 1, 1]] } };
-      },
-    },
-    {
-      id: "text", group: "core", method: "TEXT", badge: "is-timing",
-      pathHtml: "/api/v1/text/<em>{surah}</em>",
-      title: "Surah Text",
-      note: "1-indexed ayah & word arrays matching /api/v1/timing/.",
-      desc: "Official Hafs Uthmani surah text aligned 1-to-1 with timing tuples. Edge-cached for 7 days.",
-      params: ["surah"],
-      schema: () => `data.ayahs[] = [ayah_num, [[word_idx, uthmani, clean, global_id], ...]]`,
-      buildUrl: (p) => `${base}/api/v1/text/${p.surah}`,
-      sample: (p) => ({
-        surah: Number(p.surah), provider: "mp3quran_v4",
-        data: { ayahs: [[1, [[1, "بِسْمِ", "بسم", 1], [2, "ٱللَّهِ", "الله", 2], [3, "ٱلرَّحْمَٰنِ", "الرحمن", 3], [4, "ٱلرَّحِيمِ", "الرحيم", 4]]]] },
-      }),
-    },
-    {
-      id: "reciters", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/reciters",
-      title: "Reciters",
-      note: "Filter by ?lang=ar, ?recommended=true, or ?rewayah=hafs.",
-      desc: "Returns all published reciters with slugs, available_surahs, and timing flags.",
-      params: ["lang", "recommended"],
-      buildUrl: (p) => {
-        const qs = new URLSearchParams();
-        if (p.lang === "ar") qs.set("lang", "ar");
-        if (p.recommended) qs.set("recommended", "true");
-        const q = qs.toString();
-        return `${base}/api/v1/reciters${q ? "?" + q : ""}`;
-      },
-      sample: () => ({
-        version: state.catalog.version || "1.7",
-        total_reciters: state.catalog.reciters.length,
-        reciters: state.catalog.reciters.slice(0, 3).map((r) => {
-          const ti = getApiReciterTimingInfo(r);
-          return { slug: r.slug || r.id, name_en: r.name_en, name_ar: r.name_ar, surah_total: getAvailableSurahs(r).length, has_timing: ti.hasTiming, timing_provider: ti.provider };
-        }),
-      }),
-    },
-    {
-      id: "reciter", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/reciters/<em>{slug}</em>",
-      title: "Reciter Details",
-      note: "Full reciter metadata + audio_files[] manifest.",
-      desc: "Look up any reciter by slug or id to retrieve their complete per-surah URL list.",
-      params: ["reciter", "lang"],
-      buildUrl: (p) => `${base}/api/v1/reciters/${p.reciter}${p.lang === "ar" ? "?lang=ar" : ""}`,
-      sample: (p, rec) => {
-        const slug = rec.slug || rec.id;
-        const avail = getAvailableSurahs(rec);
-        return {
-          slug, name_en: rec.name_en, name_ar: rec.name_ar, server: `${base}/audio/${slug}/`, surah_total: avail.length,
-          audio_files: avail.slice(0, 2).map((n) => ({ surah_number: n, name_en: SURAHS[n - 1][2], audio_url: `${base}/audio/${slug}/${padSurah(n)}`, download_url: `${base}/audio/${slug}/${padSurah(n)}?download=1` })),
-        };
-      },
-    },
-    {
-      id: "suwar", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/suwar",
-      title: "Suwar",
-      note: "Arabic/English names and ayah counts (24h edge cache).",
-      desc: "Static 114-surah reference list.",
-      params: [],
-      buildUrl: () => `${base}/api/v1/suwar`,
-      sample: () => ({ total: 114, suwar: SURAHS.slice(0, 3).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })) }),
-    },
-    {
-      id: "surah", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/surah/<em>{slug}</em>/<em>{surah}</em>",
-      title: "Surah Info",
-      note: "Single surah stream_url, master_url, download_url & timing_url.",
-      desc: "Resolves all media and timing endpoints for one reciter + surah (1–114).",
-      params: ["reciter", "surah"],
-      buildUrl: (p) => `${base}/api/v1/surah/${p.reciter}/${p.surah}`,
-      sample: (p, rec) => {
-        const slug = rec.slug || rec.id;
-        const num = Number(p.surah);
-        const pad = padSurah(num);
-        const s = SURAHS[num - 1] || SURAHS[0];
-        const ti = getApiReciterTimingInfo(rec);
-        return { reciter_slug: slug, surah_number: num, surah: { number: num, name_ar: s[1], name_en: s[2], ayahs: s[3] }, audio_url: `${base}/audio/${slug}/${pad}`, download_url: `${base}/audio/${slug}/${pad}?download=1`, timing_url: ti.hasTiming ? `${base}/api/v1/timing/${slug}/${num}` : null, sample_rate_hz: 48000, channels: 1 };
-      },
-    },
-    {
-      id: "health", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/health",
-      title: "Health",
-      note: "Lightweight version check for local cache invalidation.",
-      desc: "Compare version against your cached /api/v1/catalog to refresh only when the catalog updates.",
-      params: [],
-      buildUrl: () => `${base}/api/v1/health`,
-      sample: () => ({
-        status: "ok", base_url: base, version: state.catalog.version || "1.7", updated: state.catalog.updated,
-        total_reciters: state.catalog.reciters.length,
-        total_surahs: state.catalog.reciters.reduce((sum, r) => sum + getAvailableSurahs(r).length, 0),
-      }),
-    },
-  ];
+function openCompareView() {
+  ensureCompareModule().then(() => {
+    if (typeof renderCompare === "function") renderCompare();
+    startABVisualizer();
+  }).catch(() => {});
 }
-
-function buildApiCodeSnippet(ep, url, lang) {
-  if (ep.id === "audio") {
-    if (lang === "curl") return `curl -L -o surah.m4a "${url}"`;
-    if (lang === "js") return `const audio = new Audio("${url}");\naudio.play();`;
-    if (lang === "dart") return `// Flutter just_audio follows HTTP 302 & supports HTTP 206 seeking\nawait audioPlayer.setUrl("${url}");\nawait audioPlayer.play();`;
-    return `import requests\nr = requests.get("${url}", stream=True)\nr.raise_for_status()\nopen("surah.m4a", "wb").write(r.content)`;
-  }
-  if (lang === "curl") return `curl -s "${url}" | jq .`;
-  if (lang === "js") return `const res = await fetch("${url}");\nif (!res.ok) throw new Error(\`HTTP \${res.status}\`);\nconst data = await res.json();`;
-  if (lang === "dart") return `final res = await http.get(Uri.parse("${url}"));\nif (res.statusCode == 200) {\n  final data = jsonDecode(res.body);\n}`;
-  return `import requests\ndata = requests.get("${url}", timeout=15).json()`;
-}
-
-function renderApiReciterSelect() {
-  if (!state.catalog?.reciters?.length) return;
-  if (!state.apiParams.reciter) {
-    const first = state.catalog.reciters[0];
-    state.apiParams.reciter = first.slug || first.id;
-    try {
-      const qs = new URLSearchParams(location.search);
-      const ep = qs.get("ep");
-      if (ep) state.apiEndpoint = ep;
-      if (qs.get("view") === "api" || ep) {
-        setTimeout(() => { if (state.view !== "api") showView("api", { fromPopState: true }); }, 0);
-      }
-    } catch (_) {}
-  }
-}
-
-function renderApiParams(ep) {
-  const tbl = $("apiParamTable");
-  if (!tbl) return;
-  if (!ep.params.length) { tbl.innerHTML = ""; tbl.classList.add("is-empty"); return; }
-  tbl.classList.remove("is-empty");
-  const isAr = state.lang === "ar";
-  const rows = [];
-  if (ep.params.includes("reciter")) {
-    const opts = state.catalog.reciters.map((r) => {
-      const sl = r.slug || r.id;
-      const ti = getApiReciterTimingInfo(r);
-      return `<option value="${sl}" ${sl === state.apiParams.reciter ? "selected" : ""}>${isAr ? r.name_ar : r.name_en}${ti.hasTiming ? "" : " (no timing)"}</option>`;
-    }).join("");
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">slug</span><span class="api-param-type">path · string</span><span class="api-param-req">required</span></div><select id="apiPRec" class="api-param-select">${opts}</select></div>`);
-  }
-  if (ep.params.includes("surah")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">surah</span><span class="api-param-type">path · 1–114</span><span class="api-param-req">required</span></div><input id="apiPSurah" class="api-param-input" type="number" min="1" max="114" value="${state.apiParams.surah}" /></div>`);
-  }
-  if (ep.params.includes("level")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">level</span><span class="api-param-type">query · enum</span></div><div class="api-seg-mini">${["letter", "word", "ayah"].map((l) => `<button type="button" data-api-plevel="${l}" class="${state.apiParams.level === l ? "is-active" : ""}">${l}</button>`).join("")}</div></div>`);
-  }
-  if (ep.params.includes("format")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">mode</span><span class="api-param-type">stream / master</span></div><div class="api-seg-mini">${[["m4a", ".m4a"], ["flac", ".flac"], ["download", "?download=1"]].map(([k, lbl]) => `<button type="button" data-api-pfmt="${k}" class="${state.apiParams.format === k ? "is-active" : ""}">${lbl}</button>`).join("")}</div></div>`);
-  }
-  if (ep.params.includes("lang")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">lang</span><span class="api-param-type">query · en | ar</span></div><div class="api-seg-mini">${["en", "ar"].map((l) => `<button type="button" data-api-plang="${l}" class="${state.apiParams.lang === l ? "is-active" : ""}">${l}</button>`).join("")}</div></div>`);
-  }
-  if (ep.params.includes("recommended")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">recommended</span><span class="api-param-type">query · boolean</span></div><input id="apiPRecOnly" type="checkbox" ${state.apiParams.recommended ? "checked" : ""} /></div>`);
-  }
-  tbl.innerHTML = rows.join("");
-
-  $("apiPRec")?.addEventListener("change", (e) => { state.apiParams.reciter = e.target.value; renderApi(true); });
-  $("apiPSurah")?.addEventListener("input", (e) => { state.apiParams.surah = Math.max(1, Math.min(114, parseInt(e.target.value || "1", 10) || 1)); renderApi(true); });
-  $("apiPRecOnly")?.addEventListener("change", (e) => { state.apiParams.recommended = e.target.checked; renderApi(true); });
-  tbl.querySelectorAll("[data-api-plevel]").forEach((b) => b.addEventListener("click", () => { state.apiParams.level = b.dataset.apiPlevel; renderApi(); }));
-  tbl.querySelectorAll("[data-api-pfmt]").forEach((b) => b.addEventListener("click", () => { state.apiParams.format = b.dataset.apiPfmt; renderApi(); }));
-  tbl.querySelectorAll("[data-api-plang]").forEach((b) => b.addEventListener("click", () => { state.apiParams.lang = b.dataset.apiPlang; renderApi(); }));
-}
-
-function renderApi(keepParams = false) {
-  if (!state.catalog?.reciters?.length) return;
-  renderApiReciterSelect();
-  if ($("apiBaseUrl")) $("apiBaseUrl").textContent = CANONICAL_API_BASE;
-
-  const endpoints = getApiEndpoints();
-  const ep = endpoints.find((e) => e.id === state.apiEndpoint) || endpoints[0];
-  state.apiEndpoint = ep.id;
-  const rec = getApiReciter(state.apiParams.reciter);
-  const url = ep.buildUrl(state.apiParams);
-
-  const coreEl = $("apiCoreEpList");
-  if (coreEl && !coreEl.childElementCount) {
-    const renderGrp = (grp) => endpoints.filter((e) => e.group === grp).map((item) => `
-      <button type="button" class="api-ep-row" data-api-ep="${item.id}">
-        <span class="api-ep-badge ${item.badge}">${item.method}</span>
-        <div class="api-ep-body">
-          <code class="api-ep-path">${item.pathHtml}</code>
-          <div class="api-ep-note">${item.note}</div>
-        </div>
-      </button>
-    `).join("");
-    coreEl.innerHTML = renderGrp("core");
-    if ($("apiRefEpList")) $("apiRefEpList").innerHTML = renderGrp("ref");
-    if ($("apiMobileRail")) {
-      const shortName = {
-        catalog: "/catalog", audio: "/audio", timing: "/timing", text: "/text",
-        reciters: "/reciters", reciter: "/reciters/{slug}", suwar: "/suwar", surah: "/surah", health: "/health"
-      };
-      $("apiMobileRail").innerHTML = endpoints.map((item) => `
-        <button type="button" class="api-rail-chip ${item.badge}" data-api-ep="${item.id}" role="tab" aria-selected="false">
-          <span class="api-rail-dot" aria-hidden="true"></span>
-          <span>${shortName[item.id] || item.id}</span>
-        </button>
-      `).join("");
-    }
-  }
-  document.querySelectorAll("[data-api-ep]").forEach((btn) => {
-    const active = btn.dataset.apiEp === ep.id;
-    btn.classList.toggle("is-active", active);
-    if (btn.hasAttribute("aria-selected")) btn.setAttribute("aria-selected", active ? "true" : "false");
+let _apiModulePromise = null;
+function ensureApiModule() {
+  if (typeof renderApi === "function") return Promise.resolve();
+  if (_apiModulePromise) return _apiModulePromise;
+  _apiModulePromise = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/js/api.js?v=76";
+    s.onload = () => resolve();
+    s.onerror = () => { _apiModulePromise = null; reject(new Error("api.js failed")); };
+    document.head.appendChild(s);
   });
-
-  if ($("apiInspTitle")) $("apiInspTitle").textContent = ep.title;
-  if ($("apiInspDesc")) $("apiInspDesc").textContent = ep.desc;
-  if ($("apiInspMethod")) {
-    $("apiInspMethod").textContent = ep.method;
-    $("apiInspMethod").className = `api-ep-badge ${ep.badge}`;
-  }
-  if ($("apiInspUrl")) $("apiInspUrl").textContent = url;
-  if ($("apiSendBtn")) $("apiSendBtn").style.display = ep.id === "audio" ? "none" : "";
-
-  if (!keepParams) renderApiParams(ep);
-
-  const sb = $("apiSchemaBar");
-  if (sb) {
-    if (ep.schema) { sb.innerHTML = `<strong>Schema:</strong> <code>${ep.schema(rec)}</code>`; sb.classList.add("is-show"); }
-    else sb.classList.remove("is-show");
-  }
-
-  const ab = $("apiAudioBox");
-  const aud = $("apiLiveAudio");
-  if (ab && aud) {
-    if (ep.id === "audio") {
-      ab.classList.add("is-show");
-      if ($("apiAudioOpen")) $("apiAudioOpen").href = url;
-      if (aud.src !== url) aud.src = url;
-    } else {
-      ab.classList.remove("is-show");
-      try { aud.pause(); if (aud.getAttribute("src")) { aud.removeAttribute("src"); aud.load(); } } catch (_) {}
-    }
-  }
-
-  const pre = $("apiConsolePre");
-  const pill = $("apiStatPill");
-  if ($("apiRespModeToggle")) $("apiRespModeToggle").style.display = state.apiConsoleTab === "response" ? "inline-flex" : "none";
-  if (!pre || !pill) return;
-
-  if (state.apiConsoleTab === "response") {
-    const cached = state.apiLiveCache[url];
-    if (cached) {
-      pill.textContent = `${cached.status} · ${cached.ms} ms · ${cached.size}`;
-      pill.className = `api-stat-pill ${cached.ok ? "is-ok" : "is-err"}`;
-      const payload = state.apiRespMode === "headers" ? cached.headers : cached.data;
-      pre.innerHTML = apiHighlightJson(payload);
-      pre.dataset.raw = JSON.stringify(payload, null, 2);
-    } else {
-      const sample = ep.sample(state.apiParams, rec);
-      const sampleHeaders = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=600" };
-      const payload = state.apiRespMode === "headers" ? sampleHeaders : sample;
-      const is404 = sample && sample.error;
-      pill.textContent = is404 ? "404 Example" : "Example";
-      pill.className = `api-stat-pill ${is404 ? "is-err" : ""}`;
-      pre.innerHTML = apiHighlightJson(payload);
-      pre.dataset.raw = JSON.stringify(payload, null, 2);
-    }
-  } else {
-    const code = buildApiCodeSnippet(ep, url, state.apiConsoleTab);
-    pill.textContent = state.apiConsoleTab.toUpperCase();
-    pill.className = "api-stat-pill";
-    pre.textContent = code;
-    pre.dataset.raw = code;
-  }
+  return _apiModulePromise;
 }
-
-async function runApiLiveRequest() {
-  const endpoints = getApiEndpoints();
-  const ep = endpoints.find((e) => e.id === state.apiEndpoint);
-  if (!ep || ep.id === "audio") return;
-  const url = ep.buildUrl(state.apiParams);
-  const btn = $("apiSendBtn");
-  if (btn) { btn.disabled = true; btn.textContent = "Sending…"; }
-  state.apiConsoleTab = "response";
-  document.querySelectorAll(".api-c-tab").forEach((t) => t.classList.toggle("is-active", t.dataset.ctab === "response"));
-
-  const t0 = performance.now();
-  try {
-    const res = await fetch(url);
-    const ms = Math.round(performance.now() - t0);
-    const rawText = await res.text();
-    const kb = (new Blob([rawText]).size / 1024).toFixed(1) + " KB";
-    let data = JSON.parse(rawText);
-    if (data?.data?.letters?.length > 10) data = { ...data, data: { ...data.data, letters: [...data.data.letters.slice(0, 6), `... (${data.data.letters.length} tuples)`] } };
-    else if (data?.suwar?.length > 8) data = { ...data, suwar: [...data.suwar.slice(0, 4), `... (114 suwar)`] };
-    else if (data?.reciters?.length > 5 && ep.id === "catalog") data = { ...data, reciters: [...data.reciters.slice(0, 3), `... (${data.reciters.length} reciters)`] };
-    const headers = {};
-    for (const [k, v] of res.headers.entries()) headers[k] = v;
-    state.apiLiveCache[url] = { ok: res.ok, status: `${res.status}${res.ok ? " OK" : ""}`, ms, size: kb, data, headers };
-    renderApi(true);
-    showToast(`HTTP ${res.status} · ${ms} ms · ${kb}`);
-  } catch (_) {
-    if ($("apiStatPill")) { $("apiStatPill").textContent = "Network Error"; $("apiStatPill").className = "api-stat-pill is-err"; }
-    showToast("Could not reach live API");
-  } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span>Send</span>'; }
-  }
+function openApiView() {
+  ensureApiModule().then(() => { if (typeof renderApi === "function") renderApi(); }).catch(() => {});
 }
-
-// ── Event Wiring & Pro Audio Micro-Interactions ──────────────────────────
-
-// ── Modern Custom Dropdown Engine (Replaces OS <select> popups) ──────────
 const SVG_CHEV = '<svg class="l2q-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const SVG_CHECK = '<svg class="l2q-dd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const customSelects = new Map();
@@ -3036,13 +2004,13 @@ function bindEvents() {
   $("compareReciterSel").addEventListener("change", (e) => {
     const wasPlaying = player.abActive && !player.abAudio.paused;
     state.compareReciterId = e.target.value;
-    renderCompare();
+    if (typeof renderCompare === "function") renderCompare();
     if (wasPlaying) player.toggleABPlay().catch(() => {});
   });
   $("compareSurahSel").addEventListener("change", (e) => {
     const wasPlaying = player.abActive && !player.abAudio.paused;
     state.compareSurah = Number(e.target.value);
-    renderCompare();
+    if (typeof renderCompare === "function") renderCompare();
     if (wasPlaying) player.toggleABPlay().catch(() => {});
   });
   document.addEventListener("visibilitychange", () => {
@@ -3059,6 +2027,7 @@ function bindEvents() {
     }
   });
   $("abPlayBtn").addEventListener("click", async () => {
+    startABVisualizer();
     try {
       await player.toggleABPlay();
       updateCompareStatusUI();
@@ -3344,20 +2313,20 @@ function bindEvents() {
     tab.addEventListener("click", () => {
       state.apiConsoleTab = tab.dataset.ctab || "response";
       document.querySelectorAll(".api-c-tab").forEach((x) => x.classList.toggle("is-active", x === tab));
-      renderApi(true);
+      if (typeof renderApi === "function") renderApi(true);
     });
   });
   document.querySelectorAll("[data-rmode]").forEach((b) => {
     b.addEventListener("click", () => {
       state.apiRespMode = b.dataset.rmode || "body";
       document.querySelectorAll("[data-rmode]").forEach((x) => x.classList.toggle("is-active", x === b));
-      renderApi(true);
+      if (typeof renderApi === "function") renderApi(true);
     });
   });
   document.addEventListener("keydown", (e) => {
     if (state.view === "api" && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
-      runApiLiveRequest();
+      ensureApiModule().then(() => runApiLiveRequest());
     }
     if (e.key === "Escape") {
       closeAiMenu();
@@ -3432,9 +2401,12 @@ function readCachedCatalogSync() {
 }
 
 async function fetchLiveCatalog() {
-  try {
-    const catalogUrl = isHostedEdgeOrigin() ? "/api/v1/catalog" : (CANONICAL_API_BASE + "/api/v1/catalog");
-    const res = await fetch(catalogUrl);
+  const urls = isHostedEdgeOrigin()
+    ? ["/api/v1/catalog", "/api/v1/reciters.json"]
+    : [CANONICAL_API_BASE + "/api/v1/catalog", "/api/v1/reciters.json"];
+  for (const catalogUrl of urls) {
+    try {
+      const res = await fetch(catalogUrl);
     if (res.ok) {
       const live = await res.json();
       if (live && Array.isArray(live.reciters) && live.reciters.length) {
@@ -3447,7 +2419,8 @@ async function fetchLiveCatalog() {
         return full;
       }
     }
-  } catch (_) {}
+    } catch (_) {}
+  }
   return null;
 }
 
@@ -3522,39 +2495,13 @@ async function init() {
         state.resumeCandidate = prevSaved;
       }
     } catch (_) {}
-    const islamRec = getReciterById("islam-sobhi") || getReciterById("islam-sobhi-murattal-hafs") || defRec;
-    const availIslam = getAvailableSurahs(islamRec);
-    const targetSurah = availIslam.includes(20) ? 20 : (state.catalog.default_surah || availIslam[0]);
-    state.playerActive = true;
-    state.playingReciter = islamRec;
-    state.currentSurah = targetSurah;
-    renderPlayerUI();
+    // Lightweight idle boot: zero eager audio fetch, zero forced autoplay; show Resume bar if saved
     renderResumeBar();
-    // Attempt autoplay of Islam Sobhi — Surah Taha (20); if browser blocks until first click, unlock cleanly on first gesture
-    playSurah(islamRec, targetSurah, 0, { autoplay: true });
-    const unlockAutoplay = (ev) => {
-      if (!state.pendingAutoplay) return;
-      if (ev.target && ev.target.closest && ev.target.closest("#playerCloseBtn, #resumeBtn, .quick-play-btn, .surah-card, #playPauseBtn, [data-nav='compare']")) {
-        state.pendingAutoplay = false;
-        return;
-      }
-      state.pendingAutoplay = false;
-      playSurah(islamRec, targetSurah, 0);
-    };
-    document.addEventListener("pointerdown", unlockAutoplay, { once: true, passive: true });
-    document.addEventListener("keydown", unlockAutoplay, { once: true });
   }
 
   if ("serviceWorker" in navigator && (location.hostname === "listen2quran.app" || location.hostname === "listen2quraan.pages.dev")) {
-    let reloaded = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (reloaded) return;
-      reloaded = true;
-      location.reload();
-    });
-    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
-      .then((reg) => reg.update().catch(() => {}))
-      .catch(() => {});
+    // Register SW quietly without forced location.reload()
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
 }
 

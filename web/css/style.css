@@ -167,7 +167,7 @@ body.is-scrolled .topbar {
   flex-shrink: 0;
 }
 .brand-logo { display: grid; place-items: center; transition: transform 0.25s var(--ease-spring); }
-.brand:hover .brand-logo { transform: scale(1.04); }
+/* calm brand logo without scale jump */
 .brand-logo-img {
   width: 34px;
   height: 34px;
@@ -446,7 +446,7 @@ body.is-scrolled .topbar {
   background-position: center 50%;
   transition: transform 0.8s var(--ease-spring);
 }
-.hero-banner:hover .hero-backdrop { transform: scale(1.025); }
+/* calm hero backdrop */
 
 @keyframes l2qFadeUp {
   from { opacity: 0; transform: translateY(8px); }
@@ -570,10 +570,8 @@ body.is-scrolled .topbar {
   from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-.reciter-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--shadow-md);
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .reciter-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
 }
 .reciter-card:active { transform: translateY(-1px) scale(0.99); }
 
@@ -645,7 +643,7 @@ body.is-scrolled .topbar {
 [dir="rtl"] .quick-play-btn svg,
 [dir="rtl"] .play-btn:not(.is-playing):not(.is-loading) svg,
 [dir="rtl"] .surah-badge-play svg { transform: translateX(-1px); }
-.quick-play-btn:hover { transform: scale(1.08); }
+@media (hover: hover) and (pointer: fine) { .quick-play-btn:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); } }
 .quick-play-btn:active { transform: scale(0.95); }
 
 .reciter-name {
@@ -696,7 +694,6 @@ body.is-scrolled .topbar {
 }
 .reciter-card.is-appended {
   animation: l2qCardReveal 0.42s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--a, 0) * 38ms) both;
-  will-change: transform, opacity;
 }
 @media (prefers-reduced-motion: reduce) {
   .reciter-card.is-entering,
@@ -778,7 +775,7 @@ body.is-scrolled .topbar {
   background-position: center 54%;
   transition: transform 0.8s var(--ease-spring);
 }
-.feature-banner:hover .feature-backdrop { transform: scale(1.03); }
+/* calm feature backdrop */
 .feature-banner::after {
   content: "";
   position: absolute;
@@ -891,8 +888,7 @@ body.is-scrolled .topbar {
   cursor: pointer;
   transition: color 0.16s ease, transform 0.18s var(--ease-spring);
 }
-.back-btn:hover { color: var(--ink); transform: translateX(-2px); }
-[dir="rtl"] .back-btn:hover { transform: translateX(2px); }
+@media (hover: hover) and (pointer: fine) { .back-btn:hover { color: var(--ink); } }
 
 .reciter-banner {
   position: relative;
@@ -1028,15 +1024,13 @@ body.is-scrolled .topbar {
   flex-shrink: 0;
   transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-spring);
 }
-.surah-card:hover .surah-badge,
-.surah-card.is-playing .surah-badge {
-  border-color: var(--accent);
-}
 .surah-badge-play { display: none; }
-.surah-card:hover .surah-badge,
-.surah-card.is-playing .surah-badge { background: var(--accent); color: var(--on-accent); }
-.surah-card:hover .surah-badge-num { display: none; }
-.surah-card:hover .surah-badge-play { display: grid; place-items: center; }
+.surah-card.is-playing .surah-badge { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .surah-card:hover .surah-badge { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  .surah-card:hover .surah-badge-num { display: none; }
+  .surah-card:hover .surah-badge-play { display: grid; place-items: center; }
+}
 
 .surah-meta { min-width: 0; flex: 1; }
 .surah-en {
@@ -1441,6 +1435,7 @@ body.is-scrolled .topbar {
 
 /* Integrated Full-Surah Mini Waveform Scrubber */
 .ab-overview-wrap {
+  overflow: hidden;
   position: relative;
   height: 36px;
   border-top: 1px solid var(--border);
@@ -1451,6 +1446,7 @@ body.is-scrolled .topbar {
   -webkit-user-select: none;
 }
 [data-theme="dark"] .ab-overview-wrap {
+  overflow: hidden;
   background: #0d1413;
   border-top-color: rgba(255, 255, 255, 0.06);
 }
@@ -1561,7 +1557,7 @@ body.is-scrolled .topbar {
   background: var(--gold);
   box-shadow: 0 6px 20px rgba(140, 101, 34, 0.3);
 }
-.ab-play-btn:hover { transform: scale(1.06); }
+@media (hover: hover) and (pointer: fine) { .ab-play-btn:hover { background: var(--accent-2); } }
 .ab-play-btn:active { transform: scale(0.95); }
 .ab-play-btn.is-loading svg { animation: l2qSpin 0.85s linear infinite; }
 @keyframes l2qSpin { to { transform: rotate(360deg); } }
@@ -1940,7 +1936,7 @@ body.is-scrolled .topbar {
 
 /* ── Footer ─────────────────────────────────────────────────────────────── */
 .footer { border-top: 1px solid var(--border); background: var(--bg-elev); padding: 22px 0 calc(28px + env(safe-area-inset-bottom, 0px)); font-size: 0.81rem; color: var(--ink-muted); transition: padding-bottom 0.25s ease; }
-body.has-player:not(.is-compare-view) .footer { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+body.has-player.is-reciter-view .footer { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
 .footer-inner { display: flex; flex-direction: column; gap: 14px; }
 .footer-row { display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; }
 .footer-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.92rem; color: var(--ink); }
@@ -1969,7 +1965,7 @@ body.has-player:not(.is-compare-view) .footer { padding-bottom: calc(112px + env
   box-shadow: 0 18px 44px rgba(15, 20, 19, 0.16), 0 2px 8px rgba(15, 20, 19, 0.06);
   transition: transform 0.34s var(--ease-spring), opacity 0.24s ease;
 }
-body.has-player:not(.is-compare-view) .player {
+body.has-player.is-reciter-view .player {
   transform: translateX(-50%);
   opacity: 1;
   pointer-events: auto;
@@ -2061,7 +2057,7 @@ body.has-player:not(.is-compare-view) .player {
   cursor: pointer;
   transition: background-color 0.16s ease, transform 0.18s var(--ease-spring);
 }
-.play-btn:hover { background: var(--accent-2); transform: scale(1.05); }
+@media (hover: hover) and (pointer: fine) { .play-btn:hover { background: var(--accent-2); } }
 .play-btn:active { transform: scale(0.95); }
 .play-btn.is-loading svg { animation: l2qSpin 0.85s linear infinite; }
 
@@ -2176,7 +2172,7 @@ body.has-player:not(.is-compare-view) .player {
 
 /* Progressive CSS Scroll-Driven reveal on bottom twilight feature banner */
 @supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
+  @media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
     .feature-banner {
       animation: l2qScrollReveal linear both;
       animation-timeline: view();
@@ -2216,7 +2212,7 @@ body.has-player:not(.is-compare-view) .player {
   pointer-events: auto;
 }
 .scroll-top-btn:hover { border-color: var(--accent); color: var(--accent); }
-body.has-player:not(.is-compare-view) .scroll-top-btn {
+body.has-player.is-reciter-view .scroll-top-btn {
   bottom: calc(102px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -2227,3 +2223,191 @@ body.has-player:not(.is-compare-view) .scroll-top-btn {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Mobile Narrow-Screen & Zero-Heaviness Overhaul (320px–760px) ───────── */
+@media (max-width: 760px) {
+  /* Zero GPU blur overhead on mobile sticky header & fixed player */
+  .topbar {
+    background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .player {
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .feature-btn-ghost, .ab-wave-badge {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  /* Fix 3-row topbar bug -> compact 2-row header (~84px instead of 136px) */
+  .topbar-inner {
+    grid-template-columns: 1fr auto;
+    row-gap: 6px;
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+  .brand { grid-row: 1; grid-column: 1; gap: 8px; }
+  .topbar-actions { grid-row: 1; grid-column: 2; justify-self: end; gap: 6px; }
+  .nav {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr) minmax(0, 0.72fr);
+    padding: 2px;
+  }
+  [dir="rtl"] .nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .nav-btn {
+    padding: 6px 4px;
+    font-size: 0.76rem;
+    white-space: nowrap;
+  }
+
+  /* Compact Reciter Detail Banner so Surahs appear immediately above the fold */
+  .back-btn { margin-bottom: 10px; font-size: 0.82rem; }
+  .reciter-banner {
+    padding: 14px 16px;
+    gap: 12px;
+    margin-bottom: 14px;
+    border-radius: var(--radius-md);
+  }
+  .reciter-banner-left { gap: 12px; width: 100%; }
+  .reciter-crest {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    font-size: 0.8rem;
+    padding: 4px;
+    overflow: hidden;
+  }
+  .reciter-banner-text { min-width: 0; flex: 1; }
+  .reciter-banner-text h1 {
+    font-size: 1.24rem;
+    line-height: 1.2;
+    margin-bottom: 3px;
+    overflow-wrap: break-word;
+  }
+  [dir="rtl"] .reciter-banner-text h1 { font-size: 1.32rem; }
+  .reciter-banner-text p { font-size: 0.78rem; line-height: 1.45; }
+  .reciter-banner-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    width: 100%;
+  }
+  #recPlayFirst { grid-column: 1 / -1; height: 38px; width: 100%; }
+  #recCompareBtn, #recDlAllBtn {
+    height: 35px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Surah toolbar & cards tuned for narrow touch screens */
+  .surah-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .surah-toolbar .search-wrap { flex: 1 1 auto; min-width: 0; }
+  .surah-toolbar .toolbar-right { flex-shrink: 0; }
+  .surah-card {
+    padding: 11px 12px;
+    gap: 8px;
+    contain-intrinsic-size: 58px;
+  }
+  .surah-left { gap: 10px; }
+  .surah-badge { width: 32px; height: 32px; font-size: 0.73rem; }
+  .surah-en { font-size: 0.89rem; }
+  .surah-ayahs { font-size: 0.72rem; }
+  .surah-ar { font-size: 1.1rem; }
+  .surah-actions { opacity: 0.88; gap: 2px; }
+  .surah-action { width: 34px; height: 34px; }
+
+  /* Home section row & reciter grid */
+  .section-row { gap: 10px; margin-bottom: 14px; }
+  .section-left-group { width: 100%; gap: 10px; }
+  .reciter-row-search { flex: 1 1 100%; max-width: none; }
+  .reciter-grid { gap: 10px; margin-bottom: 24px; }
+  .reciter-card { padding: 6px 6px 10px; border-radius: 14px; content-visibility: auto; contain-intrinsic-size: 210px; }
+  .nameplate { aspect-ratio: 4 / 3; margin-bottom: 8px; padding: 10px 8px; }
+  .nameplate-ar { font-size: 1.15rem; line-height: 1.38; padding-inline: 4px; }
+
+  /* API inspector RTL & mobile alignment */
+  [dir="rtl"] .api-insp-desc[dir="ltr"] { text-align: left; }
+  [dir="rtl"] .api-meta-line[dir="ltr"] { justify-content: flex-end; }
+}
+
+/* Extra-narrow screens (320px–420px: iPhone SE, Galaxy Fold cover, compact Android) */
+@media (max-width: 420px) {
+  .wrap { padding: 0 10px; }
+  .nav-btn { font-size: 0.72rem; padding: 6px 2px; }
+  .hero-content { padding: 14px 14px 12px; }
+  .hero-media { min-height: 120px; }
+  .reciter-grid { gap: 8px; }
+  .nameplate-ar { font-size: 1.04rem; }
+  .surah-card { padding: 10px 10px; gap: 6px; }
+  .surah-ar { font-size: 1.02rem; }
+  .surah-action { width: 32px; height: 32px; }
+
+  /* Give bottom player track title & reciter name room to breathe at 320px */
+  .player { width: calc(100% - 12px); bottom: calc(8px + env(safe-area-inset-bottom, 0px)); border-radius: 14px; }
+  .seek-rail { padding: 5px 12px 0; }
+  .player-inner { gap: 4px; padding: 4px 10px 8px; }
+  .player-meta { gap: 8px; }
+  .player-art { width: 34px; height: 34px; font-size: 0.54rem; border-radius: 8px; }
+  .player-title { font-size: 0.83rem; }
+  .player-sub { font-size: 0.72rem; }
+  .player-center { gap: 2px; }
+  .ctrl-btn { width: 30px; height: 30px; }
+  .play-btn { width: 36px; height: 36px; }
+}
+
+@media (max-width: 340px) {
+  .player-art { display: none; }
+}
+
+/* ── Clean Reciter Button Alignment & Calm Hover Policy ─────────────────── */
+.reciter-banner-actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.reciter-banner-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  transform: none;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.btn:active, .play-btn:active, .reciter-card:active { transform: none; }
+.quick-play-btn {
+  inset-inline-end: 10px;
+  inset-inline-start: auto;
+  bottom: 10px;
+}
+.quick-play-btn svg,
+.surah-badge-play svg,
+.play-btn svg,
+.ab-play-btn[data-icon-state="paused"] svg {
+  display: block;
+}
+.surah-right {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+.surah-actions {
+  justify-content: flex-end;
+  opacity: 0.85;
+}
+
+.ab-center-time { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; max-width: calc(100% - 16px); }
+.ab-pill-side { opacity: 0.88; font-family: var(--font-ui); font-size: 0.64rem; font-weight: 500; }
+.ab-pill-sep { opacity: 0.45; }
