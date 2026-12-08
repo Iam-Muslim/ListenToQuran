@@ -1236,7 +1236,7 @@ function renderPlayerUI() {
           title: surahTitle,
           artist: recName,
           album: "Listen2Quran · 48 kHz Restored",
-          artwork: [{ src: "/assets/logo.png?v=33", sizes: "192x192", type: "image/png" }],
+          artwork: [{ src: "/assets/logo.png?v=35", sizes: "192x192", type: "image/png" }],
         });
         navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
       } catch (_) {}
@@ -1440,24 +1440,24 @@ function updateCompareProgressUI(cur, dur) {
     seek.style.setProperty("--seek-pct", pct.toFixed(2) + "%");
     seek.style.setProperty("--buf-pct", (player.getABBufferedRatio() * 100).toFixed(1) + "%");
   }
-  const head = $("abPlayhead");
-  if (head) {
-    if (document.documentElement.dir === "rtl") {
-      head.style.right = pct.toFixed(2) + "%";
-      head.style.left = "auto";
-    } else {
-      head.style.left = pct.toFixed(2) + "%";
-      head.style.right = "auto";
-    }
-  }
+
   updateCompareLoopUI();
 }
 
 let abVisRaf = 0;
 let abVisColorBlend = 0;
-const AB_BAR_COUNT = 64;
-const abRestSmoothed = new Float32Array(AB_BAR_COUNT);
-const abOrigSmoothed = new Float32Array(AB_BAR_COUNT);
+const AB_WAVE_SLOTS = 92;
+const abRestWave = new Float32Array(AB_WAVE_SLOTS);
+const abOrigWave = new Float32Array(AB_WAVE_SLOTS);
+let abWaveHasData = false;
+let abWaveLastSampleTs = 0;
+
+function resetABWaveform() {
+  abRestWave.fill(0);
+  abOrigWave.fill(0);
+  abWaveHasData = false;
+  abWaveLastSampleTs = 0;
+}
 
 function stopABVisualizer() {
   if (abVisRaf) {
@@ -1503,20 +1503,30 @@ function startABVisualizer() {
 
     ctx.clearRect(0, 0, w, h);
 
-    const midY = h * 0.54;
-    ctx.fillStyle = isDark ? "rgba(255,255,255,0.06)" : "rgba(27,34,38,0.07)";
+    const midY = h * 0.5;
+    ctx.fillStyle = isDark ? "rgba(255,255,255,0.07)" : "rgba(27,34,38,0.08)";
     ctx.fillRect(0, Math.round(midY), w, Math.max(1, Math.round(dpr)));
 
-    const meter = player.abActive && !player.abAudio.paused ? player.getABMeterData() : null;
-    const dur = player.abAudio.duration || 0;
-    const cur = player.abAudio.currentTime || 0;
-    const progressRatio = dur > 0 ? Math.min(1, Math.max(0, cur / dur)) : 0;
+    const isPlaying = player.abActive && !player.abAudio.paused;
+    const meter = isPlaying ? player.getABMeterData() : null;
 
     const restMeter = $("abRestMeter");
     const origMeter = $("abOrigMeter");
     if (meter) {
       if (restMeter) restMeter.style.width = `${meter.rest.pct.toFixed(1)}%`;
       if (origMeter) origMeter.style.width = `${meter.orig.pct.toFixed(1)}%`;
+
+      // Push a real audio amplitude sample every ~42ms (true scrolling waveform, zero guessing)
+      if (!abWaveLastSampleTs || ts - abWaveLastSampleTs >= 42) {
+        abWaveLastSampleTs = ts;
+        abRestWave.copyWithin(0, 1);
+        abOrigWave.copyWithin(0, 1);
+        abRestWave[AB_WAVE_SLOTS - 1] = Math.min(1, Math.pow(meter.rest.pct / 100, 1.08));
+        abOrigWave[AB_WAVE_SLOTS - 1] = player.abUrls.original
+          ? Math.min(1, Math.pow(meter.orig.pct / 100, 1.08))
+          : 0;
+        abWaveHasData = true;
+      }
     } else {
       if (restMeter) restMeter.style.width = "0%";
       if (origMeter) origMeter.style.width = "0%";
@@ -1524,50 +1534,36 @@ function startABVisualizer() {
 
     const padX = 16 * dpr;
     const usableW = w - padX * 2;
-    const step = usableW / AB_BAR_COUNT;
-    const barW = Math.max(2 * dpr, step * 0.54);
-    const maxAmp = h * 0.36;
-    const phase = (ts || 0) * 0.0011;
+    const step = usableW / AB_WAVE_SLOTS;
+    const barW = Math.max(2 * dpr, step * 0.56);
+    const maxAmp = h * 0.42;
 
-    for (let i = 0; i < AB_BAR_COUNT; i++) {
-      let targetRest, targetOrig;
-      if (meter && meter.freqRest) {
-        const binIdx = Math.min(meter.freqRest.length - 1, Math.floor(1 + (i / AB_BAR_COUNT) * 76));
-        targetRest = Math.pow(meter.freqRest[binIdx] / 255, 1.15);
-        targetOrig = meter.freqOrig ? Math.pow(meter.freqOrig[binIdx] / 255, 1.15) : 0;
-      } else {
-        const xNorm = i / (AB_BAR_COUNT - 1);
-        const bell = Math.sin(xNorm * Math.PI);
-        const idle = (0.07 + 0.08 * Math.abs(Math.sin(i * 0.42 + phase * 0.35))) * (0.35 + 0.65 * bell);
-        targetRest = idle;
-        targetOrig = idle * 0.9;
-      }
-
-      abRestSmoothed[i] += (targetRest - abRestSmoothed[i]) * (targetRest > abRestSmoothed[i] ? 0.38 : 0.16);
-      abOrigSmoothed[i] += (targetOrig - abOrigSmoothed[i]) * (targetOrig > abOrigSmoothed[i] ? 0.38 : 0.16);
-
-      const x = padX + i * step + (step - barW) * 0.5;
+    for (let i = 0; i < AB_WAVE_SLOTS; i++) {
+      // Index 0 = oldest sample, AB_WAVE_SLOTS - 1 = newest live sample
+      const slotPos = isRtl ? (AB_WAVE_SLOTS - 1 - i) : i;
+      const x = padX + slotPos * step + (step - barW) * 0.5;
       const radius = Math.min(barW * 0.5, 3 * dpr);
+      const ageFade = 0.28 + 0.72 * (i / (AB_WAVE_SLOTS - 1));
 
-      if (meter && meter.freqOrig) {
-        const ghostVal = isOrig ? abRestSmoothed[i] : abOrigSmoothed[i];
+      // Ghost overlay of the inactive deck so noise-floor differences are directly visible
+      if (abWaveHasData && player.abUrls.original) {
+        const ghostVal = isOrig ? abRestWave[i] : abOrigWave[i];
         const ghostCol = isOrig ? cRest : cOrig;
         const ghostH = Math.max(2 * dpr, ghostVal * maxAmp * 2);
-        const ghostY = midY - ghostH * 0.55;
-        ctx.fillStyle = `rgba(${ghostCol[0]}, ${ghostCol[1]}, ${ghostCol[2]}, ${isDark ? 0.16 : 0.14})`;
+        const ghostY = midY - ghostH * 0.5;
+        ctx.fillStyle = `rgba(${ghostCol[0]}, ${ghostCol[1]}, ${ghostCol[2]}, ${(isDark ? 0.22 : 0.18) * ageFade})`;
         ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(x, ghostY, barW, ghostH, radius);
         else ctx.rect(x, ghostY, barW, ghostH);
         ctx.fill();
       }
 
-      const activeVal = isOrig ? abOrigSmoothed[i] : abRestSmoothed[i];
-      const xRatio = (i + 0.5) / AB_BAR_COUNT;
-      const played = isRtl ? (1 - xRatio) <= progressRatio : xRatio <= progressRatio;
+      // Active deck real-time amplitude bar (or clean quiet baseline before first play)
+      const activeVal = abWaveHasData ? (isOrig ? abOrigWave[i] : abRestWave[i]) : 0;
       const barH = Math.max(3 * dpr, activeVal * maxAmp * 2);
-      const y = midY - barH * 0.55;
-      const alpha = played ? 0.92 : (isDark ? 0.36 : 0.3);
-      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      const y = midY - barH * 0.5;
+      const baseAlpha = abWaveHasData ? 0.92 * ageFade : (isDark ? 0.18 : 0.16);
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${baseAlpha})`;
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(x, y, barW, barH, radius);
       else ctx.rect(x, y, barW, barH);
@@ -1595,6 +1591,7 @@ function renderCompare() {
   $("abLabel").textContent = isAr ? `${num}. ${s[1]} — ${rec.name_ar}` : `${num}. ${s[2]} — ${rec.name_en}`;
   updateCompareProgressUI(0, 0);
   $("abDlLink").href = getDownloadUrl(rec, num);
+  resetABWaveform();
   renderComparePresets();
   updateCompareStatusUI();
 }
@@ -1953,7 +1950,7 @@ const customSelects = new Map();
 function closeAllDropdowns(exceptWrap = null) {
   customSelects.forEach(({ wrap, trigger }) => {
     if (wrap !== exceptWrap) {
-      wrap.classList.remove("is-open");
+      wrap.classList.remove("is-open", "is-auto-dropup");
       trigger.setAttribute("aria-expanded", "false");
     }
   });
@@ -2056,23 +2053,74 @@ function enhanceSelect(sel, opts = {}) {
   };
   customSelects.set(sel, inst);
 
+  let focusedIdx = -1;
+  const setFocused = (nextIdx) => {
+    const items = Array.from(listEl.querySelectorAll(".l2q-dd-opt"));
+    if (!items.length) { focusedIdx = -1; return; }
+    focusedIdx = Math.max(0, Math.min(items.length - 1, nextIdx));
+    items.forEach((el, idx) => el.classList.toggle("is-focused", idx === focusedIdx));
+    items[focusedIdx]?.scrollIntoView({ block: "nearest" });
+  };
+
   trigger.addEventListener("click", (e) => {
     e.stopPropagation();
     const opening = !wrap.classList.contains("is-open");
     closeAllDropdowns(opening ? wrap : null);
+    if (opening && !opts.dropup) {
+      const rect = trigger.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      wrap.classList.toggle("is-auto-dropup", spaceBelow < 300 && rect.top > 300);
+    } else if (!opening) {
+      wrap.classList.remove("is-auto-dropup");
+    }
     wrap.classList.toggle("is-open", opening);
     trigger.setAttribute("aria-expanded", opening ? "true" : "false");
     if (opening) {
       searchInput.value = "";
       inst.renderOpts("");
+      const items = Array.from(listEl.querySelectorAll(".l2q-dd-opt"));
+      focusedIdx = items.findIndex((el) => el.classList.contains("is-selected"));
+      if (focusedIdx >= 0) items[focusedIdx].classList.add("is-focused");
       if (searchWrap.style.display !== "none") setTimeout(() => searchInput.focus(), 20);
-      setTimeout(() => listEl.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" }), 10);
+      setTimeout(() => listEl.querySelector(".is-selected")?.scrollIntoView({ block: "center" }), 15);
     }
   });
-  searchInput.addEventListener("input", () => inst.renderOpts(searchInput.value));
+  searchInput.addEventListener("input", () => {
+    inst.renderOpts(searchInput.value);
+    focusedIdx = -1;
+  });
   searchInput.addEventListener("click", (e) => e.stopPropagation());
   wrap.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeAllDropdowns(); trigger.focus(); }
+    if (e.key === "Escape") {
+      closeAllDropdowns();
+      trigger.focus();
+      return;
+    }
+    if (!wrap.classList.contains("is-open")) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        trigger.click();
+      }
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setFocused(focusedIdx < 0 ? 0 : focusedIdx + 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setFocused(focusedIdx <= 0 ? 0 : focusedIdx - 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setFocused(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      const items = listEl.querySelectorAll(".l2q-dd-opt");
+      setFocused(items.length - 1);
+    } else if (e.key === "Enter" && focusedIdx >= 0) {
+      e.preventDefault();
+      const items = listEl.querySelectorAll(".l2q-dd-opt");
+      items[focusedIdx]?.click();
+    }
   });
   sel.addEventListener("change", () => syncCustomSelect(sel));
   syncCustomSelect(sel);
@@ -2209,6 +2257,17 @@ function bindEvents() {
     e.preventDefault();
     downloadSurahDirect(state.playingReciter, state.currentSurah);
   });
+  $("abShareBtn")?.addEventListener("click", () => {
+    const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
+    if (!rec) return;
+    const shareUrl = `${location.origin}${location.pathname}?view=compare&reciter=${encodeURIComponent(rec.id)}&surah=${state.compareSurah}`;
+    if (navigator.share) {
+      navigator.share({ title: `${recName(rec)} — ${surahName(state.compareSurah)}`, url: shareUrl }).catch(() => {});
+    } else {
+      navigator.clipboard?.writeText(shareUrl).then(() => showToast(t("linkCopied")));
+    }
+  });
+
   $("abDlLink")?.addEventListener("click", (e) => {
     const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
     if (!rec || !state.compareSurah) return;
@@ -2359,52 +2418,50 @@ function bindEvents() {
     showToast(player.abMuted ? t("mutedToast") : t("unmutedToast"));
   });
 
-  $("abSeek").addEventListener("pointerdown", (e) => e.stopPropagation());
   $("abSeek").addEventListener("input", (e) => {
     const dur = player.abAudio.duration || 0;
     const ratio = Number(e.target.value) / 1000;
-    if (dur > 0) player.seekAB(ratio * dur);
+    if (dur > 0) {
+      resetABWaveform();
+      player.seekAB(ratio * dur);
+    }
   });
 
-  // Direct click/drag scrubbing on the spectrum stage
-  const abStage = $("abStage");
+  // Hover timestamp preview directly on the real timeline scrubber
+  const abScrubber = $("abScrubber");
   const abHoverLine = $("abHoverLine");
   const abHoverTime = $("abHoverTime");
-  if (abStage) {
-    let stageDragging = false;
+  if (abScrubber) {
     const ratioFromClientX = (clientX) => {
-      const rect = abStage.getBoundingClientRect();
+      const rect = abScrubber.getBoundingClientRect();
       if (!rect.width) return 0;
       let ratio = (clientX - rect.left) / rect.width;
       if (document.documentElement.dir === "rtl") ratio = 1 - ratio;
       return Math.max(0, Math.min(1, ratio));
     };
-    const updateHover = (clientX) => {
-      const rect = abStage.getBoundingClientRect();
-      const rawPx = Math.max(0, Math.min(rect.width, clientX - rect.left));
+    abScrubber.addEventListener("pointermove", (e) => {
+      const dur = player.abAudio.duration || 0;
+      if (!dur) return;
+      abScrubber.classList.add("is-hovering");
+      const rect = abScrubber.getBoundingClientRect();
+      const rawPx = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
       if (abHoverLine) abHoverLine.style.left = `${rawPx}px`;
-      const dur = player.abAudio.duration || 0;
-      if (abHoverTime) abHoverTime.textContent = formatTime(ratioFromClientX(clientX) * dur);
-    };
-    abStage.addEventListener("pointerdown", (e) => {
-      stageDragging = true;
-      abStage.setPointerCapture?.(e.pointerId);
-      const dur = player.abAudio.duration || 0;
-      if (dur > 0) player.seekAB(ratioFromClientX(e.clientX) * dur);
-      updateHover(e.clientX);
+      if (abHoverTime) abHoverTime.textContent = formatTime(ratioFromClientX(e.clientX) * dur);
     });
-    abStage.addEventListener("pointermove", (e) => {
-      abStage.classList.add("is-hovering");
-      updateHover(e.clientX);
-      if (stageDragging) {
-        const dur = player.abAudio.duration || 0;
-        if (dur > 0) player.seekAB(ratioFromClientX(e.clientX) * dur);
+    abScrubber.addEventListener("pointerleave", () => {
+      abScrubber.classList.remove("is-hovering");
+    });
+  }
+
+  // Clicking or pressing Enter/Space on the live waveform toggles Play / Pause
+  const abStage = $("abStage");
+  if (abStage) {
+    abStage.addEventListener("click", () => $("abPlayBtn")?.click());
+    abStage.addEventListener("keydown", (e) => {
+      if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        $("abPlayBtn")?.click();
       }
-    });
-    abStage.addEventListener("pointerup", () => { stageDragging = false; });
-    abStage.addEventListener("pointerleave", () => {
-      stageDragging = false;
-      abStage.classList.remove("is-hovering");
     });
   }
 
@@ -2588,13 +2645,26 @@ async function init() {
     }
   });
 
-  // Support shareable clean links: ?reciter=husary&surah=76 (zero #/ hash)
+  // Support shareable clean links: ?reciter=husary&surah=76 or ?view=compare&reciter=...&surah=...
   const params = new URLSearchParams(location.search);
+  const sharedViewParam = params.get("view");
   const sharedRecParam = params.get("reciter");
   const sharedSurahParam = Number(params.get("surah"));
   const sharedRec = sharedRecParam ? getReciterById(sharedRecParam) : null;
 
-  if (sharedRec) {
+  if (sharedViewParam === "compare") {
+    const targetRec = sharedRec || defRec;
+    const avail = getAvailableSurahs(targetRec);
+    const chosenSurah = (Number.isInteger(sharedSurahParam) && avail.includes(sharedSurahParam))
+      ? sharedSurahParam
+      : (avail.includes(76) ? 76 : avail[0]);
+    state.compareReciterId = targetRec.id;
+    state.compareSurah = chosenSurah;
+    state.playingReciter = targetRec;
+    state.currentSurah = chosenSurah;
+    renderPlayerUI();
+    showView("compare", { preserveCompareSelection: true, skipHistory: true });
+  } else if (sharedRec) {
     const avail = getAvailableSurahs(sharedRec);
     const chosenSurah = (Number.isInteger(sharedSurahParam) && avail.includes(sharedSurahParam))
       ? sharedSurahParam

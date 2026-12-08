@@ -20,8 +20,8 @@
   <meta name="theme-color" content="#0f5c52" />
   <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) across 23 reciters and 2,552 surahs, with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
-  <link rel="icon" type="image/png" href="/assets/favicon.png?v=33" />
-  <link rel="apple-touch-icon" href="/assets/logo.png?v=33" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=35" />
+  <link rel="apple-touch-icon" href="/assets/logo.png?v=35" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -31,15 +31,15 @@
   <link rel="preconnect" href="https://cdn.mp3quran.net" crossorigin />
   <link rel="preconnect" href="https://download.quranicaudio.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=33"); --feature-bg: url("/assets/feature-banner.jpg?v=33"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=33" />
+  <style>:root { --hero-bg: url("/assets/hero-banner.jpg?v=35"); --feature-bg: url("/assets/feature-banner.jpg?v=35"); }</style>
+  <link rel="stylesheet" href="/css/style.css?v=35" />
 </head>
 <body>
 
   <header class="topbar">
     <div class="wrap topbar-inner">
       <button id="brandBtn" type="button" class="brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=33" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=35" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
         <span data-i18n="brand">Listen2Quran</span>
       </button>
       <nav class="nav" aria-label="Primary">
@@ -87,7 +87,7 @@
       <div class="section-row">
         <h2 data-i18n="navReciters">Reciters</h2>
       </div>
-      <div id="reciterGrid" class="reciter-grid"></div>
+      <div id="reciterGrid" class="reciter-grid"><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div><div class="reciter-skeleton" aria-hidden="true"><div class="sk-av"></div><div class="sk-lines"><div class="sk-l1"></div><div class="sk-l2"></div></div></div></div>
 
       <div class="feature-banner">
         <div>
@@ -178,16 +178,15 @@
 
           <!-- Band 3: Pure Unobstructed Live Waveform + Clean Standalone Scrub Bar + Symmetrical Level Bars -->
           <div class="ab-visual-block">
-            <div id="abStage" class="ab-stage" role="group" aria-label="Audio waveform">
+            <div id="abStage" class="ab-stage" role="button" tabindex="0" aria-label="Live audio waveform — click to play or pause">
               <canvas id="abCanvas" class="ab-canvas"></canvas>
+            </div>
+
+            <div id="abScrubber" class="ab-scrubber-row">
               <div id="abLoopRegion" class="ab-loop-region" aria-hidden="true"></div>
-              <div id="abPlayhead" class="ab-playhead" aria-hidden="true"></div>
               <div id="abHoverLine" class="ab-hover-line" aria-hidden="true">
                 <span id="abHoverTime" class="ab-hover-time">0:00</span>
               </div>
-            </div>
-
-            <div class="ab-scrubber-row">
               <input id="abSeek" class="ab-seek" type="range" min="0" max="1000" value="0" aria-label="Seek audio" />
             </div>
 
@@ -234,6 +233,9 @@
             <div class="ab-transport-side is-end">
               <button id="abMuteBtn" type="button" class="ab-tool-btn is-icon" aria-label="Mute" title="Mute">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </button>
+              <button id="abShareBtn" type="button" class="ab-tool-btn is-icon" aria-label="Share comparison" title="Share comparison">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
               </button>
               <a id="abDlLink" class="ab-tool-btn is-dl" target="_blank" rel="noopener">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -434,7 +436,7 @@
   <footer class="footer">
     <div class="wrap footer-inner">
       <div class="footer-brand">
-        <span class="brand-logo"><img src="/assets/logo.png?v=33" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
+        <span class="brand-logo"><img src="/assets/logo.png?v=35" alt="Listen2Quran" class="brand-logo-img" width="36" height="36" /></span>
         <span>Listen2Quran</span>
       </div>
       <div class="footer-links">
@@ -486,6 +488,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a> · Timing &amp; Sync API (letter, word &amp; ayah timestamps): <a href="https://listen2quraan.pages.dev/api/v1/timing/yasser-al-dosari/1?level=letter">/api/v1/timing/{reciter}/{surah}</a> · Quran Text API: <a href="https://listen2quraan.pages.dev/api/v1/text/1">/api/v1/text/{surah}</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=33"></script>
+  <script defer src="/js/app.js?v=35"></script>
 </body>
 </html>
