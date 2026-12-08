@@ -8,9 +8,29 @@ const CORS = {
   "Vary": "Origin",
 };
 
-const MEM_REDIRECT_TTL_MS = 300_000;
+const DEFAULT_REDIRECT_TTL_SEC = 300;
+const MAX_REDIRECT_TTL_SEC = 2700; // 45 min cap (safely under HF's 60 min signed URL lifetime)
+const SIGNED_URL_SAFETY_MARGIN_SEC = 300;
 const MEM_REDIRECT_MAX = 512;
 const HEAD_TIMEOUT_MS = 4500;
+
+function computeRedirectTtlSec(targetUrl) {
+  try {
+    const u = new URL(targetUrl);
+    const expParam = u.searchParams.get("Expires");
+    if (expParam && /^\d+$/.test(expParam)) {
+      const remaining = Number(expParam) - Math.floor(Date.now() / 1000) - SIGNED_URL_SAFETY_MARGIN_SEC;
+      if (remaining <= 0) return 0;
+      return Math.max(60, Math.min(MAX_REDIRECT_TTL_SEC, remaining));
+    }
+    const amzExp = u.searchParams.get("X-Amz-Expires");
+    if (amzExp && /^\d+$/.test(amzExp)) {
+      const remaining = Number(amzExp) - SIGNED_URL_SAFETY_MARGIN_SEC;
+      if (remaining > 0) return Math.max(60, Math.min(MAX_REDIRECT_TTL_SEC, remaining));
+    }
+  } catch (_) {}
+  return DEFAULT_REDIRECT_TTL_SEC;
+}
 const _memRedirectCache = new Map();
 const _inFlightRedirect = new Map();
 
@@ -166,12 +186,13 @@ async function handleAudioRedirect(context, isHead) {
   // 1. Fast in-isolate RAM cache
   const memHit = _memRedirectCache.get(memKey);
   if (memHit && Date.now() < memHit.expiresAt) {
+    const remSec = Math.max(30, Math.floor((memHit.expiresAt - Date.now()) / 1000));
     return new Response(null, {
       status: 302,
       headers: {
         ...CORS,
         Location: memHit.location,
-        "Cache-Control": "public, max-age=300, s-maxage=300",
+        "Cache-Control": `public, max-age=${remSec}, s-maxage=${remSec}`,
         "X-Audio-Tier": memHit.tier,
         "X-Edge-Cache": "MEM-HIT",
       },
@@ -192,12 +213,14 @@ async function handleAudioRedirect(context, isHead) {
       if (cached) {
         const loc = cached.headers.get("Location");
         const tier = cached.headers.get("X-Audio-Tier") || "unknown";
-        if (loc) {
-          putMemRedirect(memKey, { location: loc, tier, expiresAt: Date.now() + MEM_REDIRECT_TTL_MS });
+        const remTtlSec = loc ? computeRedirectTtlSec(loc) : 0;
+        if (loc && remTtlSec > 0) {
+          putMemRedirect(memKey, { location: loc, tier, expiresAt: Date.now() + remTtlSec * 1000 });
+          const hit = new Response(null, { status: cached.status, headers: new Headers(cached.headers) });
+          hit.headers.set("Cache-Control", `public, max-age=${remTtlSec}, s-maxage=${remTtlSec}`);
+          hit.headers.set("X-Edge-Cache", "HIT");
+          return hit;
         }
-        const hit = new Response(null, { status: cached.status, headers: new Headers(cached.headers) });
-        hit.headers.set("X-Edge-Cache", "HIT");
-        return hit;
       }
     } catch (_) {}
   }
@@ -245,11 +268,14 @@ async function handleAudioRedirect(context, isHead) {
     }
   }
 
-  if (cacheable) {
+  const ttlSec = cacheable ? computeRedirectTtlSec(targetUrl) : 0;
+  const shouldCache = cacheable && ttlSec > 0;
+
+  if (shouldCache) {
     putMemRedirect(memKey, {
       location: targetUrl,
       tier,
-      expiresAt: Date.now() + MEM_REDIRECT_TTL_MS,
+      expiresAt: Date.now() + ttlSec * 1000,
     });
   }
 
@@ -258,13 +284,13 @@ async function handleAudioRedirect(context, isHead) {
     headers: {
       ...CORS,
       Location: targetUrl,
-      "Cache-Control": cacheable ? "public, max-age=300, s-maxage=300" : "no-store",
+      "Cache-Control": shouldCache ? `public, max-age=${ttlSec}, s-maxage=${ttlSec}` : "no-store",
       "X-Audio-Tier": tier,
-      "X-Edge-Cache": cacheable ? "MISS" : "BYPASS",
+      "X-Edge-Cache": shouldCache ? "MISS" : "BYPASS",
     },
   });
 
-  if (cacheable && cache && cacheKey) {
+  if (shouldCache && cache && cacheKey) {
     try {
       const toStore = response.clone();
       if (typeof context.waitUntil === "function") {

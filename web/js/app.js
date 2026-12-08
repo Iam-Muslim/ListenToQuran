@@ -90,7 +90,11 @@ for (let i = 0; i < XFADE_STEPS; i++) {
   XFADE_OUT_CURVE[i] = Math.cos(x * Math.PI * 0.5);
 }
 
-const AB_LOOKAHEAD_SEC = (20 * 55) / 1000;
+const AB_LIVE_INCOMING = 7;
+const AB_LIVE_OUTGOING = 56;
+const AB_LIVE_SLOTS = AB_LIVE_OUTGOING + AB_LIVE_INCOMING;
+const AB_LIVE_MS = 55;
+const AB_LOOKAHEAD_SEC = (AB_LIVE_INCOMING * AB_LIVE_MS) / 1000;
 
 class QuranAudioEngine {
   constructor() {
@@ -820,6 +824,7 @@ const state = {
   playerActive: false,
   resumeCandidate: null,
   pendingAutoplay: false,
+  didAutoStart: false,
   currentSurah: null,
   loop: false,
   bookmarks: (() => { try { return JSON.parse(safeGet("l2q_bookmarks", "[]")); } catch (_) { return []; } })(),
@@ -1054,6 +1059,7 @@ function showView(view, opts = {}) {
   state.view = view;
   document.body.classList.toggle("is-compare-view", view === "compare");
   document.body.classList.toggle("is-reciter-view", view === "reciter");
+  document.body.classList.toggle("is-api-view", view === "api");
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("is-active"));
   const target = $("view-" + view);
   if (target) target.classList.add("is-active");
@@ -1156,8 +1162,11 @@ function buildReciterCard(rec, idx, isAr) {
   `;
   card.querySelector(".quick-play-btn").addEventListener("click", (e) => {
     e.stopPropagation();
+    if (state.playerActive && state.playingReciter?.id === rec.id && state.currentSurah) {
+      player.togglePlay().then(renderPlayerUI).catch(() => showToast(t("audioError")));
+      return;
+    }
     const targetNum = avail.includes(76) ? 76 : avail[0];
-    openReciter(rec.id);
     playSurah(rec, targetNum);
   });
   card.addEventListener("click", () => openReciter(rec.id));
@@ -1443,6 +1452,17 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
     if (err && err.name === "NotAllowedError" && opts.autoplay) {
       state.pendingAutoplay = true;
       renderPlayerUI();
+      const unlockAutoplay = (ev) => {
+        document.removeEventListener("pointerdown", unlockAutoplay, true);
+        document.removeEventListener("keydown", unlockAutoplay, true);
+        if (!state.pendingAutoplay || !state.playerActive || !player.audio.paused) return;
+        const tgt = ev && ev.target;
+        if (tgt && tgt.closest && tgt.closest(".quick-play-btn, .surah-card, #playPauseBtn, #playerCloseBtn, #resumeBtn, [data-nav]")) return;
+        state.pendingAutoplay = false;
+        player.audio.play().then(renderPlayerUI).catch(() => {});
+      };
+      document.addEventListener("pointerdown", unlockAutoplay, { capture: true, once: true });
+      document.addEventListener("keydown", unlockAutoplay, { capture: true, once: true });
       return;
     }
     if (streamUrl !== fallbackUrl) {
@@ -1634,10 +1654,7 @@ let abLastOverviewKey = "";
 let abLastCenterSec = -1;
 
 // 100% Real-Time Live AnalyserNode Stream (1x streaming ONLY — ZERO extra downloads!)
-const AB_LIVE_INCOMING = 20;
-const AB_LIVE_OUTGOING = 56;
-const AB_LIVE_SLOTS = AB_LIVE_OUTGOING + AB_LIVE_INCOMING;
-const AB_LIVE_MS = 55;
+// AB_LIVE_* constants defined above alongside AB_LOOKAHEAD_SEC
 const abRestLive = new Float32Array(AB_LIVE_SLOTS);
 const abOrigLive = new Float32Array(AB_LIVE_SLOTS);
 let abLiveHasData = false;
@@ -3336,6 +3353,15 @@ function hydrateFromCatalog(catalog) {
       }
     } catch (_) {}
     renderResumeBar();
+    if (!state.didAutoStart) {
+      state.didAutoStart = true;
+      const introRec = getReciterById("islam-sobhi") || getReciterById("islam-sobhi-murattal-hafs") || defRec;
+      if (introRec) {
+        const introAvail = getAvailableSurahs(introRec);
+        const introSurah = introAvail.includes(20) ? 20 : introAvail[0];
+        playSurah(introRec, introSurah, 0, { autoplay: true });
+      }
+    }
   }
 }
 
