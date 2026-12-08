@@ -1,6 +1,6 @@
-const SHELL_CACHE = "listen2quran-shell-v101";
+const SHELL_CACHE = "listen2quran-shell-v102";
 const SHELL_ASSETS = [
-  "/", "/index.html", "/css/style.css?v=101", "/js/app.js?v=101",
+  "/", "/index.html", "/css/style.css?v=101", "/js/app.js?v=102",
   "/assets/logo.png?v=71", "/assets/favicon.png?v=71", "/assets/hero-banner.webp?v=71"
 ];
 
@@ -37,7 +37,24 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Network-First for HTML navigation with offline fallback
+  // Network-First for SPA HTML navigations; cache single app shell under /index.html
+  if (e.request.mode === "navigate") {
+    e.respondWith(
+      fetch(e.request)
+        .then((res) => {
+          const ct = (res.headers.get("content-type") || "").toLowerCase();
+          if (res.ok && ct.includes("text/html")) {
+            const copy = res.clone();
+            caches.open(SHELL_CACHE).then((c) => c.put("/index.html", copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match("/index.html"))
+    );
+    return;
+  }
+
+  // Network-First for other same-origin static files
   e.respondWith(
     fetch(e.request)
       .then((res) => {
@@ -47,6 +64,6 @@ self.addEventListener("fetch", (e) => {
         }
         return res;
       })
-      .catch(() => caches.match(e.request).then((hit) => hit || caches.match("/index.html")))
+      .catch(() => caches.match(e.request))
   );
 });
