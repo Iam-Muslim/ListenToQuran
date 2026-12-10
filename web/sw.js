@@ -45,11 +45,12 @@ self.addEventListener("fetch", (e) => {
           const ct = (res.headers.get("content-type") || "").toLowerCase();
           if (res.ok && ct.includes("text/html")) {
             const copy = res.clone();
-            caches.open(SHELL_CACHE).then((c) => c.put("/index.html", copy));
+            const isStandalone = url.pathname === "/docs.html" || url.pathname === "/privacy-policy.html";
+            caches.open(SHELL_CACHE).then((c) => c.put(isStandalone ? e.request : "/index.html", copy));
           }
           return res;
         })
-        .catch(() => caches.match("/index.html"))
+        .catch(() => caches.match((url.pathname === "/docs.html" || url.pathname === "/privacy-policy.html") ? e.request : "/index.html"))
     );
     return;
   }

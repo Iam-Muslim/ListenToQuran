@@ -1,4 +1,4 @@
-import { API_ORIGIN, findReciter, getSurahMeta, loadLiveCatalog, normalizeDisplayNameEn, resolveBestAudioTarget } from "./api/v1/_catalog.js";
+import { API_ORIGIN, findReciter, getCatalogPipeline, getSurahMeta, loadLiveCatalog, normalizeDisplayNameEn, resolveBestAudioTarget } from "./api/v1/_catalog.js";
 
 const SITE_ORIGIN = "https://listen2quran.app";
 const SKIP_PREFIXES = ["/api/v1/", "/audio/", "/css/", "/js/", "/assets/"];
@@ -37,6 +37,7 @@ function escapeJsonLd(obj) {
 }
 
 function buildPageMeta(pathname, catalog, isAr) {
+  const pipeline = getCatalogPipeline(catalog);
   const clean = pathname.replace(/\/+$/, "") || "/";
   const segments = clean.slice(1).split("/").map((s) => {
     try { return decodeURIComponent(s); } catch (_) { return s; }
@@ -55,7 +56,7 @@ function buildPageMeta(pathname, catalog, isAr) {
         ? {
             title: `قبل وبعد: ${rec.name_ar} — سورة ${surah.name_ar} (${surah.number}) · استمع للقرآن العظيم`,
             ogTitle: `قبل وبعد: ${rec.name_ar} — سورة ${surah.name_ar}`,
-            description: `استمع للفرق بين التسجيل الأصلي والصوت المنقى بدقة 48 kHz بتقنية SAWT V6.2 Pro لسورة ${surah.name_ar} بصوت ${rec.name_ar} في نفس الثانية.`,
+            description: `استمع للفرق بين التسجيل الأصلي والصوت المنقى بدقة 48 kHz بتقنية ${pipeline} لسورة ${surah.name_ar} بصوت ${rec.name_ar} في نفس الثانية.`,
             url,
             noindex: false,
             jsonLd: null,
@@ -63,7 +64,7 @@ function buildPageMeta(pathname, catalog, isAr) {
         : {
             title: `Before & After: ${nameEn} — Surah ${surah.name_en} (${surah.number}) · Listen2Quran`,
             ogTitle: `Before & After: ${nameEn} — Surah ${surah.name_en} (${surah.name_ar})`,
-            description: `Compare the original recording vs. 48 kHz SAWT V6.2 Pro denoised recitation of Surah ${surah.name_en} by ${nameEn} (${rec.name_ar}) at the exact same second.`,
+            description: `Compare the original recording vs. 48 kHz ${pipeline} denoised recitation of Surah ${surah.name_en} by ${nameEn} (${rec.name_ar}) at the exact same second.`,
             url,
             noindex: false,
             jsonLd: null,
@@ -81,7 +82,7 @@ function buildPageMeta(pathname, catalog, isAr) {
       : {
           title: "Before & After Audio Comparison · Listen2Quran",
           ogTitle: "Before & After — Hear the 48 kHz Restoration Difference · Listen2Quran",
-          description: "Switch between original Quran recordings and 48 kHz SAWT V6.2 Pro noise-free restored audio at the exact same second.",
+          description: `Switch between original Quran recordings and 48 kHz ${pipeline} noise-free restored audio at the exact same second.`,
           url: `${SITE_ORIGIN}/compare`,
           noindex: false,
           jsonLd: null,

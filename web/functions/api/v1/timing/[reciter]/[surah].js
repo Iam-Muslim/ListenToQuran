@@ -224,6 +224,7 @@ async function _handleGet(context) {
   if (Number.isNaN(fromMs)) return jsonError(400, "invalid_parameter", "from_ms must be a non-negative integer.", { field: "from_ms" }, context.request);
   if (Number.isNaN(toMs)) return jsonError(400, "invalid_parameter", "to_ms must be a non-negative integer.", { field: "to_ms" }, context.request);
   if (Number.isNaN(atMs)) return jsonError(400, "invalid_parameter", "at_ms must be a non-negative integer.", { field: "at_ms" }, context.request);
+  if (fromMs !== null && toMs !== null && fromMs > toMs) return jsonError(400, "invalid_parameter", "from_ms must be less than or equal to to_ms.", { field: "to_ms" }, context.request);
 
   const filters = { ayahRange, fromMs, toMs, atMs };
 
@@ -263,7 +264,7 @@ async function _handleGet(context) {
     rawSchema = cfg.schema;
     const u = new URL(`${timingBase}/surahs/${num}/${cfg.path}`);
     if (ayahRaw) u.searchParams.set("ayah", ayahRaw);
-    if (includeText) u.searchParams.set("include", "text");
+    if (includeText && reqLevel === "word") u.searchParams.set("include", "text");
     if (reqLevel !== "ayah") {
       if (fromMs !== null) u.searchParams.set("from_ms", String(fromMs));
       if (toMs !== null) u.searchParams.set("to_ms", String(toMs));
@@ -292,7 +293,7 @@ async function _handleGet(context) {
   }
 
   try {
-    const needParallelText = includeText && provider !== "mp3quran_v4";
+    const needParallelText = includeText && !(provider === "mp3quran_v4" && reqLevel === "word");
     const [upstream, sideText] = await Promise.all([
       fetchWithTimeout(
         upstreamUrl,

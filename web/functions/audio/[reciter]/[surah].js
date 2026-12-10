@@ -176,18 +176,19 @@ function buildRestoredCandidates(rec, num, requestedFmt = "") {
   return candidates;
 }
 
-async function resolveWithTierFallback(rec, num, requestedFmt = "") {
+async function resolveWithTierFallback(rec, num, requestedFmt = "", asAttachment = false) {
   const candidates = buildRestoredCandidates(rec, num, requestedFmt);
   if (!candidates.length) {
     return { url: "", tier: "", format: requestedFmt, ok: false, unavailable: true };
   }
   let last = { url: candidates[0].url, tier: candidates[0].tier, format: candidates[0].format, ok: false, unavailable: false };
   for (const cand of candidates) {
-    const res = await resolveDirectCdnUrl(cand.url);
+    const candUrl = asAttachment ? withAttachmentParam(cand.url) : cand.url;
+    const res = await resolveDirectCdnUrl(candUrl);
     last = { url: res.url, tier: cand.tier, format: cand.format, ok: res.ok, unavailable: false };
     if (res.ok) return last;
     // Only fall back to the next tier on 404/410/5xx; if network timed out (status 0), keep primary URL
-    if (res.status === 0) return { url: cand.url, tier: cand.tier, format: cand.format, ok: false, unavailable: false };
+    if (res.status === 0) return { url: candUrl, tier: cand.tier, format: cand.format, ok: false, unavailable: false };
   }
   return last;
 }
@@ -307,7 +308,7 @@ async function handleAudioRedirect(context) {
   } else {
     let pending = _inFlightRedirect.get(memKey);
     if (!pending) {
-      pending = resolveWithTierFallback(rec, num, requestedFmt);
+      pending = resolveWithTierFallback(rec, num, requestedFmt, download === "1");
       _inFlightRedirect.set(memKey, pending);
     }
     try {
@@ -329,7 +330,7 @@ async function handleAudioRedirect(context) {
           context.request
         );
       }
-      targetUrl = download === "1" ? withAttachmentParam(result.url) : result.url;
+      targetUrl = result.url;
       tier = result.tier;
       format = result.format;
       cacheable = result.ok;

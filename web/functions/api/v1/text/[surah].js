@@ -41,8 +41,13 @@ async function _handleGet(context) {
   }
 
   const ayah = (reqUrl.searchParams.get("ayah") || "").trim();
-  if (ayah && !/^\d{1,3}(?:-\d{1,3})?$/.test(ayah)) {
-    return jsonError(400, "invalid_parameter", "ayah must be a number (e.g. 1) or range (e.g. 1-5).", { field: "ayah" }, context.request);
+  if (ayah) {
+    const m = ayah.match(/^(\d{1,3})(?:-(\d{1,3}))?$/);
+    const start = m ? Number(m[1]) : 0;
+    const end = m && m[2] ? Number(m[2]) : start;
+    if (!m || start < 1 || end < start) {
+      return jsonError(400, "invalid_parameter", "ayah must be a positive number (e.g. 1) or valid range (e.g. 1-5).", { field: "ayah" }, context.request);
+    }
   }
 
   const coordinates = (reqUrl.searchParams.get("coordinates") || "").trim().toLowerCase();

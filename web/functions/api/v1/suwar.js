@@ -1,4 +1,4 @@
-import { corsPreflight, jsonResponse, listAllSuwar, makeWeakEtag, withEdgeCache } from "./_catalog.js";
+import { corsPreflight, jsonResponse, listAllSuwar, makeWeakEtag, validateQueryParams, withEdgeCache } from "./_catalog.js";
 
 export function onRequestOptions() {
   return corsPreflight();
@@ -9,6 +9,8 @@ export async function onRequestHead(context) {
 }
 
 export async function onRequestGet(context) {
+  const invalid = validateQueryParams(new URL(context.request.url), [], context.request);
+  if (invalid) return invalid;
   return withEdgeCache(context, 86400, async () => {
     const suwar = listAllSuwar();
     return jsonResponse(

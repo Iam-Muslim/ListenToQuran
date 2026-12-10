@@ -8,6 +8,7 @@ import {
   loadLiveCatalog,
   makeWeakEtag,
   resolveApiOrigin,
+  validateQueryParams,
   withEdgeCache,
 } from "./_catalog.js";
 
@@ -64,6 +65,8 @@ async function buildHealthResponse(context, isLiveProbe) {
 
 export async function onRequestGet(context) {
   const url = new URL(context.request.url);
+  const invalid = validateQueryParams(url, ["live"], context.request);
+  if (invalid) return invalid;
   const isLiveProbe = url.searchParams.get("live") === "1";
   if (isLiveProbe) {
     return buildHealthResponse(context, true);

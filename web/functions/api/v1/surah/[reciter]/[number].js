@@ -10,6 +10,7 @@ import {
   loadLiveCatalog,
   makeWeakEtag,
   resolveApiOrigin,
+  validateQueryParams,
   withEdgeCache,
 } from "../../_catalog.js";
 
@@ -22,6 +23,8 @@ export async function onRequestHead(context) {
 }
 
 export async function onRequestGet(context) {
+  const invalid = validateQueryParams(new URL(context.request.url), [], context.request);
+  if (invalid) return invalid;
   return withEdgeCache(context, 600, () => _handleGet(context), []);
 }
 
