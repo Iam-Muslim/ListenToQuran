@@ -170,6 +170,7 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     master_base_url: masterBase,
     master_format: (rec.master_format || "flac").replace(/^\./, ""),
     hf_tree_url: m4aTreeUrl,
+    download_all_zip_url: rec.download_all_zip_url || null,
     timing_base_url: rec.timing_base_url || null,
     has_timing: Boolean(rec.timing_base_url),
     timing_provider: !rec.timing_base_url

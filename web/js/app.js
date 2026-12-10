@@ -1225,6 +1225,9 @@ function getDownloadUrl(rec, num) {
 }
 function getReciterDownloadAllUrl(rec) {
   if (!rec) return "#";
+  if (rec.download_all_zip_url) {
+    return withAttachmentParam(rec.download_all_zip_url);
+  }
   const tree = (rec.hf_tree_url || "").replace(/\/$/, "");
   if (tree) {
     if (tree.endsWith("/m4a")) return tree;
@@ -1232,8 +1235,379 @@ function getReciterDownloadAllUrl(rec) {
   }
   return rec.stream_base_url || "#";
 }
+function trackDownloadBeacon(rec, surah = null) {
+  try {
+    const slug = String(rec?.slug || rec?.id || "").trim().toLowerCase();
+    if (!slug) return;
+    const prev = location.pathname + location.search + location.hash;
+    const vpath = surah ? `/${slug}/${surah}/download` : `/${slug}/download`;
+    history.pushState(history.state, "", vpath);
+    setTimeout(() => history.replaceState(history.state, "", prev), 300);
+  } catch (_) {}
+}
+const bulkDownloader = (() => {
+  const MIN_VALID_BYTES = 4096;
+  const IDLE_TIMEOUT_MS = 30000;
+  const MAX_ATTEMPTS = 4;
+  const FATAL_ERRORS = new Set(["QuotaExceededError", "NotAllowedError", "SecurityError"]);
+
+  const ctx = { active: false, picking: false, reciterId: null, controller: null, lastText: "" };
+
+  const safeName = (str) =>
+    String(str || "").replace(/[<>:"/\\|?*\x00-\x1F]/g, "").trim().replace(/[. ]+$/, "");
+
+  const fmtMB = (bytes) => {
+    const mb = bytes / 1048576;
+    return mb >= 100 ? `${Math.round(mb)} MB` : `${mb.toFixed(1)} MB`;
+  };
+
+  function getConcurrency() {
+    const conn = navigator?.connection;
+    if (conn?.saveData) return 2;
+    const eff = String(conn?.effectiveType || "").toLowerCase();
+    if (eff === "slow-2g" || eff === "2g" || eff === "3g") return 2;
+    return 4;
+  }
+
+  function sleep(ms, signal) {
+    return new Promise((resolve) => {
+      if (signal?.aborted) return resolve();
+      const t = setTimeout(done, ms);
+      function done() {
+        clearTimeout(t);
+        signal?.removeEventListener("abort", done);
+        resolve();
+      }
+      signal?.addEventListener("abort", done, { once: true });
+    });
+  }
+
+  function waitForOnline(signal, onWaiting) {
+    if (typeof navigator === "undefined" || navigator.onLine !== false) return Promise.resolve();
+    onWaiting?.();
+    return new Promise((resolve) => {
+      if (signal?.aborted) return resolve();
+      function done() {
+        window.removeEventListener("online", done);
+        signal?.removeEventListener("abort", done);
+        resolve();
+      }
+      window.addEventListener("online", done, { once: true });
+      signal?.addEventListener("abort", done, { once: true });
+    });
+  }
+
+  async function openDirPickerSafe() {
+    try {
+      return await window.showDirectoryPicker({
+        id: "listen2quran-downloads",
+        mode: "readwrite",
+        startIn: "music",
+      });
+    } catch (err) {
+      if (err?.name === "TypeError") {
+        return await window.showDirectoryPicker({ mode: "readwrite" });
+      }
+      throw err;
+    }
+  }
+
+  function parseContentRangeTotal(header) {
+    const m = String(header || "").match(/bytes\s+(\d+)-\d+\/(\d+)/i);
+    return m ? { start: Number(m[1]), total: Number(m[2]) } : null;
+  }
+
+  async function streamSurahWithRangeResume(url, fileHandle, signal, onBytes, onWaiting) {
+    const writable = await fileHandle.createWritable();
+    let written = 0;
+    let expectedTotal = 0;
+
+    try {
+      for (let attempt = 0; attempt < MAX_ATTEMPTS && !signal.aborted; attempt++) {
+        await waitForOnline(signal, onWaiting);
+        if (signal.aborted) break;
+
+        const reqCtrl = new AbortController();
+        const onParentAbort = () => reqCtrl.abort();
+        signal.addEventListener("abort", onParentAbort, { once: true });
+
+        let idleTimer = setTimeout(() => reqCtrl.abort(), IDLE_TIMEOUT_MS);
+        const touch = () => {
+          clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => reqCtrl.abort(), IDLE_TIMEOUT_MS);
+        };
+
+        try {
+          const headers = written > 0 ? { Range: `bytes=${written}-` } : undefined;
+          const res = await fetch(url, { mode: "cors", headers, signal: reqCtrl.signal });
+
+          if (res.status === 416 && written > 0) {
+            written = 0;
+            expectedTotal = 0;
+            await writable.truncate(0);
+            await writable.seek(0);
+            continue;
+          }
+          if (!res.ok || !res.body) {
+            const err = new Error(`HTTP ${res.status}`);
+            err.status = res.status;
+            err.retryAfter = Number(res.headers?.get?.("retry-after") || 0) || 0;
+            throw err;
+          }
+
+          if (res.status === 206) {
+            const cr = parseContentRangeTotal(res.headers?.get?.("content-range"));
+            if (!cr || cr.start !== written) {
+              written = 0;
+              await writable.truncate(0);
+              await writable.seek(0);
+              throw new Error("Range mismatch");
+            }
+            expectedTotal = cr.total;
+          } else {
+            // Server returned 200 OK; if we had partial bytes, reset cleanly
+            if (written > 0) {
+              written = 0;
+              await writable.truncate(0);
+              await writable.seek(0);
+            }
+            expectedTotal = Number(res.headers?.get?.("content-length") || 0);
+          }
+
+          const reader = res.body.getReader();
+          while (true) {
+            touch();
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength) {
+              await writable.write(value);
+              written += value.byteLength;
+              onBytes?.(value.byteLength);
+            }
+          }
+          clearTimeout(idleTimer);
+
+          if (expectedTotal > 0 && written < expectedTotal) {
+            throw new Error("Incomplete stream");
+          }
+          await writable.close();
+          return written;
+        } catch (err) {
+          clearTimeout(idleTimer);
+          if (FATAL_ERRORS.has(err?.name) || signal.aborted) throw err;
+          if (attempt >= MAX_ATTEMPTS - 1) throw err;
+          const delayMs =
+            err?.status === 429 && err.retryAfter > 0
+              ? Math.min(10000, err.retryAfter * 1000)
+              : Math.min(8000, 1000 * Math.pow(2, attempt));
+          await sleep(delayMs, signal);
+        } finally {
+          clearTimeout(idleTimer);
+          signal.removeEventListener("abort", onParentAbort);
+        }
+      }
+      throw new Error("Aborted");
+    } catch (err) {
+      try { await writable.abort(); } catch (_) {}
+      throw err;
+    }
+  }
+
+  function triggerFallback(rec) {
+    const url = getReciterDownloadAllUrl(rec);
+    if (!url || url === "#") return;
+    if (rec.download_all_zip_url) {
+      trackDownloadBeacon(rec);
+      location.href = url;
+    } else {
+      window.open(url, "_blank", "noopener");
+    }
+  }
+
+  async function downloadToFolder(rec, onProgress) {
+    const avail = getAvailableSurahs(rec);
+    const isAr = state.lang === "ar";
+    const folderName = safeName(isAr ? rec.name_ar : rec.name_en) || rec.slug || rec.id;
+
+    ctx.picking = true;
+    let parentDir;
+    try {
+      parentDir = await openDirPickerSafe();
+    } finally {
+      ctx.picking = false;
+    }
+
+    const targetDir = await parentDir.getDirectoryHandle(folderName, { create: true });
+
+    let wakeLock = null;
+    try {
+      if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen");
+    } catch (_) {}
+
+    const onBeforeUnload = (ev) => { ev.preventDefault(); ev.returnValue = ""; };
+    window.addEventListener("beforeunload", onBeforeUnload);
+
+    const controller = new AbortController();
+    ctx.active = true;
+    ctx.reciterId = rec.id;
+    ctx.controller = controller;
+
+    let done = 0;
+    let failed = 0;
+    const newlySaved = [];
+    let totalBytes = 0;
+    let offline = false;
+    let fatalError = null;
+    let lastEmit = 0;
+    const total = avail.length;
+    const queue = [...avail];
+
+    const emit = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastEmit < 250) return;
+      lastEmit = now;
+      onProgress({ done, total, failed, totalBytes, offline });
+    };
+
+    async function worker() {
+      while (queue.length && !controller.signal.aborted) {
+        const num = queue.shift();
+        const s = SURAHS[num - 1];
+        const pad = padSurah(num);
+        const title = safeName(isAr ? s?.[1] : s?.[2]);
+        const fmt = hasStreamForSurah(rec, num) ? (rec.stream_format || "m4a") : "flac";
+        const fileName = title ? `${pad} - ${title}.${fmt}` : `${pad}.${fmt}`;
+
+        // Skip already-downloaded files (instant resume)
+        try {
+          const existing = await targetDir.getFileHandle(fileName);
+          const f = await existing.getFile();
+          if (f.size > MIN_VALID_BYTES) {
+            done++;
+            emit(true);
+            continue;
+          }
+        } catch (_) {}
+
+        let createdNew = false;
+        try {
+          const fileHandle = await targetDir.getFileHandle(fileName, { create: true });
+          createdNew = true;
+          await streamSurahWithRangeResume(
+            getDirectStreamUrl(rec, num),
+            fileHandle,
+            controller.signal,
+            (delta) => { offline = false; totalBytes += delta; emit(false); },
+            () => { offline = true; emit(true); }
+          );
+          newlySaved.push(num);
+          done++;
+          emit(true);
+        } catch (err) {
+          if (createdNew) {
+            try {
+              const check = await (await targetDir.getFileHandle(fileName)).getFile();
+              if (check.size === 0) await targetDir.removeEntry(fileName);
+            } catch (_) {}
+          }
+          if (FATAL_ERRORS.has(err?.name)) {
+            fatalError = err;
+            controller.abort();
+            break;
+          }
+          if (controller.signal.aborted) break;
+          failed++;
+          emit(true);
+        }
+      }
+    }
+
+    try {
+      const workers = Math.min(getConcurrency(), queue.length || 1);
+      await Promise.all(Array.from({ length: workers }, worker));
+    } finally {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      ctx.active = false;
+      ctx.reciterId = null;
+      ctx.controller = null;
+      ctx.lastText = "";
+      try { await wakeLock?.release(); } catch (_) {}
+    }
+
+    return { done, total, failed, totalBytes, newlySaved, aborted: controller.signal.aborted && !fatalError, fatalError };
+  }
+
+  function syncButton(btn, rec) {
+    if (!btn || !rec) return;
+    btn.href = getReciterDownloadAllUrl(rec);
+    if (rec.download_all_zip_url) {
+      btn.removeAttribute("target");
+      btn.setAttribute("download", `${rec.slug || rec.id}.zip`);
+    } else {
+      btn.setAttribute("target", "_blank");
+      btn.removeAttribute("download");
+    }
+    btn.textContent = ctx.active && ctx.reciterId === rec.id && ctx.lastText ? ctx.lastText : t("downloadAll");
+  }
+
+  async function handleClick(e, btn, rec) {
+    if (!rec) return;
+    if (!("showDirectoryPicker" in window)) {
+      if (rec.download_all_zip_url) trackDownloadBeacon(rec);
+      return;
+    }
+    e.preventDefault();
+    if (ctx.picking) return;
+    if (ctx.active) {
+      if (ctx.reciterId === rec.id) ctx.controller?.abort();
+      else showToast(state.lang === "ar" ? "يوجد تحميل جارٍ لقارئ آخر — أوقفه أولاً" : "Another download is in progress — cancel it first");
+      return;
+    }
+
+    const startedAt = Date.now();
+    try {
+      const res = await downloadToFolder(rec, ({ done, total, totalBytes, offline }) => {
+        const isAr = state.lang === "ar";
+        ctx.lastText = offline
+          ? (isAr ? `${done}/${total} · بانتظار الإنترنت...` : `${done}/${total} · Waiting for internet...`)
+          : `${done}/${total}${totalBytes > 0 ? ` · ${fmtMB(totalBytes)}` : ""} · ${isAr ? "إلغاء" : "Cancel"}`;
+        if (state.viewedReciter?.id === rec.id) btn.textContent = ctx.lastText;
+      });
+      if (res.newlySaved.length > 0) trackDownloadBeacon(rec);
+      const isAr = state.lang === "ar";
+      if (res.fatalError) {
+        const isQuota = res.fatalError.name === "QuotaExceededError";
+        showToast(
+          isQuota
+            ? (isAr ? "مساحة التخزين غير كافية على الجهاز" : "Not enough storage space on device")
+            : (isAr ? "تم رفض صلاحية الكتابة في المجلد" : "Folder write permission was denied")
+        );
+      } else if (res.aborted) {
+        showToast(isAr ? "تم إيقاف التحميل — اضغط مجدداً للاستكمال" : "Paused — tap again to resume");
+      } else if (res.failed > 0 && res.done === 0) {
+        triggerFallback(rec);
+      } else if (res.failed > 0) {
+        showToast(
+          isAr
+            ? `تم حفظ ${res.done}/${res.total} (تعذّر ${res.failed} — اضغط مجدداً للاستكمال)`
+            : `Saved ${res.done}/${res.total} (${res.failed} failed — tap again to resume)`
+        );
+      } else {
+        showToast(isAr ? `تم تحميل ${res.done} سورة في المجلد بنجاح` : `Saved all ${res.done} surahs to folder`);
+      }
+    } catch (err) {
+      if (err?.name === "AbortError" && Date.now() - startedAt > 250) return;
+      triggerFallback(rec);
+    } finally {
+      if (state.viewedReciter?.id === rec.id) btn.textContent = t("downloadAll");
+    }
+  }
+
+  return { downloadToFolder, openDirPickerSafe, syncButton, handleClick, safeName };
+})();
 function downloadSurahDirect(rec, num) {
   if (!rec || !num) return;
+  trackDownloadBeacon(rec, num);
   const url = getDownloadUrl(rec, num);
   if (url) location.href = url;
 }
@@ -1517,7 +1891,7 @@ function renderReciterHeader() {
   const _rew = isAr ? (rec.rewayah_ar || rec.rewayah || "حفص عن عاصم") : (rec.rewayah || "Hafs");
   const _parts = [_ctry, _rew, `${avail.length} ${t("surahsCount")}`].filter(Boolean);
   $("recSubtitle").innerHTML = `${_parts.join(" · ")} · <bdi dir="ltr" style="white-space:nowrap">48 kHz</bdi>`;
-  if ($("recDlAllBtn")) $("recDlAllBtn").href = getReciterDownloadAllUrl(rec);
+  bulkDownloader.syncButton($("recDlAllBtn"), rec);
   const playFirstSpan = document.querySelector("#recPlayFirst span");
   if (playFirstSpan) playFirstSpan.textContent = avail.includes(1) ? t("playFatiha") : t("playFirst");
   const [pTop, pBot] = getReciterPalette(rec);
@@ -1638,7 +2012,7 @@ function renderSurahs(force = false) {
       const card = e.target.closest(".surah-card");
       if (!card || !state.viewedReciter) return;
       const num = Number(card.dataset.surah);
-      if (e.target.closest(".dl-btn")) return;
+      if (e.target.closest(".dl-btn")) { trackDownloadBeacon(state.viewedReciter, num); return; }
       const bm = e.target.closest(".bm-btn");
       if (bm) {
         e.stopPropagation();
@@ -3649,6 +4023,7 @@ function bindEvents() {
     }
     showView("compare", { preserveCompareSelection: true });
   });
+  $("recDlAllBtn")?.addEventListener("click", (e) => bulkDownloader.handleClick(e, $("recDlAllBtn"), state.viewedReciter));
   let surahSearchTimer = 0;
   $("surahSearch").addEventListener("input", () => {
     clearTimeout(surahSearchTimer);

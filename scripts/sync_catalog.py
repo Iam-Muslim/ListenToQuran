@@ -27,6 +27,7 @@ import re
 import sys
 import time
 import urllib.request
+from urllib.parse import quote
 from pathlib import Path
 from huggingface_hub import HfApi
 
@@ -143,6 +144,12 @@ def scan_hf_tree(api: HfApi, retries: int = 3):
     return []
 
 
+def build_zip_url(master_base: str, zip_name: str | None) -> str | None:
+    if not zip_name:
+        return None
+    return f"{master_base}/{M4A_SUBFOLDER}/{quote(zip_name)}?download=true"
+
+
 def main():
     parser = argparse.ArgumentParser(description="Auto-sync Listen2Quran catalog.json on Hugging Face")
     parser.add_argument("--dry-run", action="store_true", help="Scan and preview changes without uploading")
@@ -165,7 +172,7 @@ def main():
     # 2. Scan Restored-Audios/ tree live (with retries)
     print(f"[2/4] Scanning {HF_ROOT_FOLDER}/ on Hugging Face...")
     entries = scan_hf_tree(api, retries=3)
-    flacs, refined_flacs, m4as, opuses = {}, {}, {}, {}
+    flacs, refined_flacs, m4as, opuses, m4a_zips = {}, {}, {}, {}, {}
     prefix = HF_ROOT_FOLDER.strip("/") + "/"
     for e in entries:
         p = getattr(e, "path", "")
@@ -192,6 +199,9 @@ def main():
             stem = Path(parts[2]).stem
             if stem.isdigit() and 1 <= int(stem) <= 114:
                 opuses.setdefault(folder_name, set()).add(int(stem))
+        elif len(parts) == 3 and parts[1] == M4A_SUBFOLDER and parts[2].lower().endswith(".zip") and sz >= 100_000:
+            if folder_name not in m4a_zips or parts[2] == f"{folder_name}.zip":
+                m4a_zips[folder_name] = parts[2]
 
     all_folders = set(flacs.keys()) | set(refined_flacs.keys()) | set(m4as.keys())
     if not all_folders:
@@ -268,6 +278,11 @@ def main():
         rec["stream_available_surahs"] = new_stream_avail
         rec["refined_base_url"] = new_refined_base
         rec["refined_available_surahs"] = refined_avail
+        zip_name = m4a_zips.get(folder_name)
+        new_zip_url = build_zip_url(master_base, zip_name)
+        if rec.get("download_all_zip_url") != new_zip_url:
+            changes.append(f"{rec['slug']}: zip {'SET' if new_zip_url else 'NONE'}")
+        rec["download_all_zip_url"] = new_zip_url
         updated_reciters.append(rec)
 
     # 4. Auto-add any brand-new reciter folders discovered on HF
@@ -348,7 +363,7 @@ def main():
                 else (f"{master_base}/{OPUS_SUBFOLDER}" if opus_avail else None)
             ),
             "hf_tree_url": f"https://huggingface.co/datasets/{DATASET_REPO}/tree/main/{hf_folder}",
-            "download_all_zip_url": None,
+            "download_all_zip_url": build_zip_url(master_base, m4a_zips.get(folder_name)),
             "original_source_name": orig_source,
             "original_source_page": orig_page,
             "original_base_url": orig_base,
