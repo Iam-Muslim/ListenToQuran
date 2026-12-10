@@ -18,22 +18,17 @@ typedef DiskJsonReader = String? Function(String key);
 typedef DiskJsonWriter = Future<void> Function(String key, String rawJson);
 typedef DiskJsonClearer = Future<void> Function();
 
-/// Production-grade Network & Catalog System (1-file catalog architecture matching the website).
-/// - Fetches `catalog.json` + `/api/v1/suwar` ONCE (cached in RAM & disk), so opening any
-///   of the 16 reciters or tapping Play on any reciter card is 0 ms with zero extra HTTP calls.
-/// - Automatically falls back to `/api/v1/*` endpoints if needed.
-/// - Smart `/api/v1/health` catalog freshness check + exponential backoff + offline fallback.
+/// Production-grade Network & Catalog System using the static v1 API exclusively.
+/// - Fetches `/api/v1/catalog.json` ONCE (includes all reciters + all 114 suwar), cached in RAM & disk.
+/// - Checks `/api/v1/health.json` for catalog freshness with exponential backoff + offline cache.
 class ApiSystem {
-  static const String primaryBaseUrl = 'https://listen2quran.app';
-  static const String fallbackBaseUrl = 'https://listen2quraan.pages.dev';
-  static const String baseUrl = primaryBaseUrl;
-  static const String primaryCatalogUrl = '$primaryBaseUrl/api/v1/catalog';
-  static const String fallbackCatalogUrl = '$fallbackBaseUrl/api/v1/catalog';
-  static const String hfCatalogUrl =
-      'https://huggingface.co/datasets/TheGreatQuran/Listen2Quran/resolve/main/catalog.json';
-  static const String _kCatalogVersionKey = 'catalog_updated_version';
-  static const String _kCatalogCacheKey = 'hf_catalog_v1';
-  static const String _kSuwarCacheKey = 'api_all_suwar';
+  static const String baseUrl = 'https://listen2quraan.pages.dev';
+  static const String catalogUrl = '$baseUrl/api/v1/catalog.json';
+  static const String healthUrl = '$baseUrl/api/v1/health.json';
+  static const String suwarUrl = '$baseUrl/api/v1/suwar.json';
+  static const String _kCatalogVersionKey = 'catalog_updated_version_v1';
+  static const String _kCatalogCacheKey = 'static_catalog_v1';
+  static const String _kSuwarCacheKey = 'static_suwar_v1';
 
   final http.Client _client;
   final DiskJsonReader? _readDisk;
@@ -60,22 +55,13 @@ class ApiSystem {
         _log = log,
         _baseRetryDelay = baseRetryDelay;
 
-  /// Checks `/api/v1/health`. Returns true if the remote catalog updated since last sync.
+  /// Checks `/api/v1/health.json`. Returns true if the remote catalog updated since last sync.
   Future<bool> syncCatalogVersion() async {
     try {
-      http.Response? res;
-      for (final origin in const [primaryBaseUrl, fallbackBaseUrl]) {
-        try {
-          final candidate = await _client
-              .get(Uri.parse('$origin/api/v1/health'))
-              .timeout(const Duration(seconds: 8));
-          if (candidate.statusCode == 200) {
-            res = candidate;
-            break;
-          }
-        } catch (_) {}
-      }
-      if (res == null) return false;
+      final res = await _client
+          .get(Uri.parse(healthUrl))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return false;
       final decoded = jsonDecode(utf8.decode(res.bodyBytes));
       if (decoded is! Map<String, dynamic>) return false;
 
@@ -90,7 +76,6 @@ class ApiSystem {
           if (refreshed.isFromOfflineCache) return false;
           final rawReciters = refreshed.data['reciters'];
           if (rawReciters is! List || rawReciters.isEmpty) return false;
-          // Preserve freshly fetched master catalog while clearing stale secondary caches.
           final freshCatalog = _memCache[_kCatalogCacheKey];
           final freshRaw = _readDisk?.call(_kCatalogCacheKey);
           _memCache.clear();
@@ -114,33 +99,13 @@ class ApiSystem {
     }
   }
 
-  Future<ApiResult<Map<String, dynamic>>> _fetchMasterCatalog({bool forceRefresh = false}) async {
-    for (final url in const [primaryCatalogUrl, fallbackCatalogUrl]) {
-      try {
-        final res = await _getJsonWithResilience(
-          cacheKey: _kCatalogCacheKey,
-          uri: Uri.parse(url),
-          forceRefresh: forceRefresh,
-          maxAttempts: 1,
-          requestTimeout: const Duration(seconds: 6),
-          allowOfflineFallback: false,
-        );
-        if (res.data['reciters'] is List && (res.data['reciters'] as List).isNotEmpty) {
-          return res;
-        }
-      } catch (e) {
-        _log?.warn('API', 'Catalog fetch failed on $url, trying next fallback: $e');
-      }
-    }
+  Future<ApiResult<Map<String, dynamic>>> _fetchMasterCatalog({bool forceRefresh = false}) {
     return _getJsonWithResilience(
       cacheKey: _kCatalogCacheKey,
-      uri: Uri.parse(hfCatalogUrl),
+      uri: Uri.parse(catalogUrl),
       forceRefresh: forceRefresh,
     );
   }
-
-  static String _trimSlash(String url) =>
-      url.endsWith('/') ? url.substring(0, url.length - 1) : url;
 
   static Reciter _reciterFromCatalogJson(Map<String, dynamic> raw, AppLang lang) {
     final normalized = Map<String, dynamic>.from(raw);
@@ -149,7 +114,7 @@ class ApiSystem {
         : (raw['country_en'] ?? raw['country_ar'] ?? raw['country'] ?? '');
     normalized['surah_total'] =
         raw['surah_total'] ?? raw['surah_count'] ?? (raw['available_surahs'] is List ? (raw['available_surahs'] as List).length : 0);
-    normalized['server'] = raw['server'] ?? raw['master_base_url'] ?? raw['base_url'] ?? '';
+    normalized['server'] = raw['server'] ?? '$baseUrl/audio/${raw['slug'] ?? raw['id'] ?? ''}/';
     return Reciter.fromJson(normalized);
   }
 
@@ -157,40 +122,20 @@ class ApiSystem {
     AppLang lang = AppLang.en,
     bool forceRefresh = false,
   }) async {
-    // 1. Primary: 1-file catalog.json (identical to the website — loads all 16 reciters + all 1,806 surahs in 1 fetch).
-    try {
-      final catRes = await _fetchMasterCatalog(forceRefresh: forceRefresh);
-      final raw = catRes.data['reciters'];
-      if (raw is List && raw.isNotEmpty) {
-        final list = raw
-            .whereType<Map<String, dynamic>>()
-            .where((r) => r['published'] != false)
-            .map((r) => _reciterFromCatalogJson(r, lang))
-            .toList(growable: false);
-        if (list.isNotEmpty) {
-          return ApiResult(data: list, isFromOfflineCache: catRes.isFromOfflineCache);
-        }
-      }
-    } catch (e) {
-      _log?.warn('API', 'Master catalog fetch fallback to /api/v1/reciters: $e');
+    final catRes = await _fetchMasterCatalog(forceRefresh: forceRefresh);
+    final raw = catRes.data['reciters'];
+    if (raw is! List || raw.isEmpty) {
+      throw const ApiException('Unexpected catalog reciters payload');
     }
-
-    // 2. Fallback: Cloudflare Pages /api/v1/reciters endpoint.
-    final cacheKey = 'api_reciters_${lang.name}';
-    final uri = Uri.parse('$baseUrl/api/v1/reciters?lang=${lang.name}');
-    final res = await _getJsonWithResilience(
-      cacheKey: cacheKey,
-      uri: uri,
-      forceRefresh: forceRefresh,
-    );
-    final raw = res.data['reciters'];
-    if (raw is! List) throw const ApiException('Unexpected reciters payload');
-
     final list = raw
         .whereType<Map<String, dynamic>>()
-        .map(Reciter.fromJson)
+        .where((r) => r['published'] != false)
+        .map((r) => _reciterFromCatalogJson(r, lang))
         .toList(growable: false);
-    return ApiResult(data: list, isFromOfflineCache: res.isFromOfflineCache);
+    if (list.isEmpty) {
+      throw const ApiException('No published reciters in catalog');
+    }
+    return ApiResult(data: list, isFromOfflineCache: catRes.isFromOfflineCache);
   }
 
   Future<ApiResult<List<SurahAudio>>> fetchReciterSurahs(
@@ -198,7 +143,7 @@ class ApiSystem {
     AppLang lang = AppLang.en,
     bool forceRefresh = false,
   }) async {
-    // 1. Primary: 0ms build from the single cached /api/v1/catalog (includes both reciters & suwar).
+    // 1. Primary: 0ms build from the single cached /api/v1/catalog.json (includes reciters + suwar).
     try {
       final catRes = await _fetchMasterCatalog(forceRefresh: forceRefresh);
       final embeddedSuwar = catRes.data['suwar'];
@@ -224,73 +169,21 @@ class ApiSystem {
           }
         }
         if (matched != null) {
+          final reciter = _reciterFromCatalogJson(matched, lang);
           final suwarByNum = <int, SurahInfo>{
             for (final s in suwarRes.data) s.number: s,
           };
-          final rawAvail = matched['available_surahs'];
-          final avail = rawAvail is List
-              ? rawAvail
-                  .map((e) => e is int ? e : int.tryParse('$e'))
-                  .whereType<int>()
-                  .toList(growable: false)
-              : const <int>[];
-
-          final masterBase = _trimSlash(
-            (matched['master_base_url'] ?? matched['base_url'] ?? '').toString().trim(),
-          );
-          final masterFmt = (matched['master_format'] ?? 'flac')
-              .toString()
-              .replaceAll('.', '')
-              .trim();
-          final refinedBaseRaw = (matched['refined_base_url'] ?? '').toString().trim();
-          final refinedBase = refinedBaseRaw.isNotEmpty ? _trimSlash(refinedBaseRaw) : '';
-          final rawRefinedAvail = matched['refined_available_surahs'];
-          final Set<int>? refinedAvail = rawRefinedAvail is List
-              ? rawRefinedAvail
-                  .map((e) => e is int ? e : int.tryParse('$e'))
-                  .whereType<int>()
-                  .toSet()
-              : null;
-          final streamBaseRaw = (matched['stream_base_url'] ?? '').toString().trim();
-          final streamBase = streamBaseRaw.isNotEmpty ? _trimSlash(streamBaseRaw) : '';
-          final streamFmt = (matched['stream_format'] ?? 'm4a')
-              .toString()
-              .replaceAll('.', '')
-              .trim();
-          final rawStreamAvail = matched['stream_available_surahs'];
-          final Set<int>? streamAvail = rawStreamAvail is List
-              ? rawStreamAvail
-                  .map((e) => e is int ? e : int.tryParse('$e'))
-                  .whereType<int>()
-                  .toSet()
-              : null;
-          final serverRaw = (matched['server'] ?? '').toString().trim();
-          final serverBase = serverRaw.isNotEmpty
-              ? (serverRaw.endsWith('/') ? serverRaw : '$serverRaw/')
-              : '$baseUrl/audio/$reciterSlug/';
-
-          if (avail.isNotEmpty && (streamBase.isNotEmpty || refinedBase.isNotEmpty || masterBase.isNotEmpty || serverRaw.isNotEmpty)) {
-            final list = avail.map((numVal) {
-              final pad = numVal.toString().padLeft(3, '0');
+          if (reciter.availableSurahs.isNotEmpty) {
+            final list = reciter.availableSurahs.map((numVal) {
               final info = suwarByNum[numVal];
-              final hasStream = streamBase.isNotEmpty &&
-                  (streamAvail == null || streamAvail.contains(numVal));
-              final hasRefined = refinedBase.isNotEmpty &&
-                  refinedAvail != null &&
-                  refinedAvail.contains(numVal);
-
-              // Unified 3-tier priority: M4A -> flac_refined -> raw FLAC (or edge /audio/ redirect)
-              final fallbackUrl = hasRefined
-                  ? '$refinedBase/$pad.flac'
-                  : (masterBase.isNotEmpty ? '$masterBase/$pad.$masterFmt' : '$serverBase$pad');
-              final primaryUrl = hasStream ? '$streamBase/$pad.$streamFmt' : fallbackUrl;
+              final urls = reciter.resolveAudioUrls(numVal, baseUrl: baseUrl);
               return SurahAudio(
                 number: numVal,
                 nameEn: info?.nameEn ?? 'Surah $numVal',
                 nameAr: info?.nameAr ?? '',
                 ayahs: info?.ayahs ?? 0,
-                audioUrl: primaryUrl,
-                downloadUrl: fallbackUrl,
+                audioUrl: urls.streamUrl,
+                downloadUrl: urls.fallbackUrl,
               );
             }).toList(growable: false);
             return ApiResult(
@@ -301,12 +194,14 @@ class ApiSystem {
         }
       }
     } catch (e) {
-      _log?.warn('API', 'Catalog surah build fallback for $reciterSlug: $e');
+      _log?.warn('API', 'Catalog surah build fallback to /api/v1/reciters/$reciterSlug.json: $e');
     }
 
-    // 2. Fallback: Cloudflare Pages /api/v1/reciters/<slug>.
-    final cacheKey = 'api_surahs_${reciterSlug}_${lang.name}';
-    final uri = Uri.parse('$baseUrl/api/v1/reciters/$reciterSlug?lang=${lang.name}');
+    // 2. Direct static reciter profile endpoint: /api/v1/reciters/<slug>.json.
+    final suwarRes = await fetchAllSuwar(forceRefresh: false);
+    final suwarByNum = <int, SurahInfo>{for (final s in suwarRes.data) s.number: s};
+    final cacheKey = 'static_reciter_$reciterSlug';
+    final uri = Uri.parse('$baseUrl/api/v1/reciters/$reciterSlug.json');
     final res = await _getJsonWithResilience(
       cacheKey: cacheKey,
       uri: uri,
@@ -315,10 +210,15 @@ class ApiSystem {
     final raw = res.data['audio_files'];
     if (raw is! List) throw const ApiException('Unexpected audio_files payload');
 
-    final list = raw
-        .whereType<Map<String, dynamic>>()
-        .map((e) => SurahAudio.fromJson(e, baseUrl: baseUrl, reciterSlug: reciterSlug))
-        .toList(growable: false);
+    final list = raw.whereType<Map<String, dynamic>>().map((e) {
+      final n = (e['surah'] as num?)?.toInt() ?? (e['number'] as num?)?.toInt() ?? 0;
+      return SurahAudio.fromJson(
+        e,
+        baseUrl: baseUrl,
+        reciterSlug: reciterSlug,
+        surahInfo: suwarByNum[n],
+      );
+    }).toList(growable: false);
     return ApiResult(data: list, isFromOfflineCache: res.isFromOfflineCache);
   }
 
@@ -336,10 +236,10 @@ class ApiSystem {
         }
       }
     } catch (_) {}
-    final uri = Uri.parse('$baseUrl/api/v1/suwar');
+
     final res = await _getJsonWithResilience(
       cacheKey: _kSuwarCacheKey,
-      uri: uri,
+      uri: Uri.parse(suwarUrl),
       forceRefresh: forceRefresh,
     );
     final raw = res.data['suwar'];
@@ -417,6 +317,9 @@ class ApiSystem {
           if (decoded is! Map<String, dynamic>) {
             throw const ApiException('Invalid JSON object');
           }
+          if (_memCache.length >= 20 && !_memCache.containsKey(cacheKey)) {
+            _memCache.remove(_memCache.keys.first);
+          }
           _memCache[cacheKey] = decoded;
           await _writeDisk?.call(cacheKey, rawText);
           return ApiResult(data: decoded, isFromOfflineCache: false);
@@ -427,8 +330,10 @@ class ApiSystem {
         }
         lastError = ApiException('Server error', statusCode: res.statusCode);
         _log?.warn('API', 'Transient HTTP ${res.statusCode} on $uri (attempt ${attempt + 1})');
-      } on ApiException {
-        rethrow;
+      } on ApiException catch (e) {
+        if (!allowOfflineFallback) rethrow;
+        lastError = e;
+        break;
       } catch (e) {
         lastError = e;
         _log?.warn('API', 'Network error on $uri (attempt ${attempt + 1}): $e');

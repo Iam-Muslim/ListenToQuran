@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../app/app_services.dart';
 import '../../core/models.dart';
@@ -170,10 +171,21 @@ class SettingsSheet extends StatelessWidget {
                                     ? 'إيقاف التحميل على بيانات الهاتف'
                                     : 'Pause downloads on cellular data',
                                 value: storage.wifiOnlyDownloads,
-                                onChanged: storage.setWifiOnlyDownloads,
+                                onChanged: (v) async {
+                                  await storage.setWifiOnlyDownloads(v);
+                                  if (!v) {
+                                    unawaited(downloads.resumePendingBatchIfAny());
+                                  }
+                                },
                               ),
                             ],
                           ),
+                          const SizedBox(height: 22),
+                          _SectionLabel(
+                            isAr ? 'التخزين والذاكرة المؤقتة' : 'STORAGE & CACHE',
+                          ),
+                          const SizedBox(height: 8),
+                          _StorageManagerCard(isAr: isAr),
                         ],
                       ],
                     ),
@@ -342,6 +354,160 @@ class _SwitchRow extends StatelessWidget {
           Switch.adaptive(value: value, onChanged: onChanged),
         ],
       ),
+    );
+  }
+}
+
+class _StorageManagerCard extends StatefulWidget {
+  final bool isAr;
+  const _StorageManagerCard({required this.isAr});
+
+  @override
+  State<_StorageManagerCard> createState() => _StorageManagerCardState();
+}
+
+class _StorageManagerCardState extends State<_StorageManagerCard> {
+  Future<(int, int)>? _sizesFuture;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sizesFuture ??= _loadSizes();
+  }
+
+  Future<(int, int)> _loadSizes() async {
+    final downloads = ServicesScope.of(context).downloads;
+    final res = await Future.wait<int>([
+      downloads.getOfflineBytes(),
+      downloads.getTimingCacheBytes(),
+    ]);
+    return (res[0], res[1]);
+  }
+
+  void _refresh() {
+    if (!mounted) return;
+    setState(() {
+      _sizesFuture = _loadSizes();
+    });
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 MB';
+    const kb = 1024;
+    const mb = kb * 1024;
+    const gb = mb * 1024;
+    if (bytes >= gb) return '${(bytes / gb).toStringAsFixed(2)} GB';
+    if (bytes >= mb) return '${(bytes / mb).toStringAsFixed(1)} MB';
+    return '${(bytes / kb).toStringAsFixed(0)} KB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final services = ServicesScope.of(context);
+    final downloads = services.downloads;
+    final isAr = widget.isAr;
+    final scheme = Theme.of(context).colorScheme;
+
+    return FutureBuilder<(int, int)>(
+      future: _sizesFuture,
+      builder: (context, snap) {
+        final offlineBytes = snap.data?.$1 ?? 0;
+        final cacheBytes = snap.data?.$2 ?? 0;
+        final count = downloads.totalDownloadedCount;
+
+        return _SettingsCard(
+          children: [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              leading: const _LeadingIcon(icon: Icons.offline_pin_rounded),
+              title: Text(
+                isAr ? 'التلاوات المحمّلة' : 'Offline Audio',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              subtitle: Text(
+                isAr
+                    ? '$count سورة · ${_formatBytes(offlineBytes)}'
+                    : '$count surahs · ${_formatBytes(offlineBytes)}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              trailing: (count > 0 || offlineBytes > 0)
+                  ? TextButton(
+                      onPressed: () async {
+                        final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text(
+                              isAr ? 'حذف جميع التحميلات؟' : 'Clear All Downloads?',
+                            ),
+                            content: Text(
+                              isAr
+                                  ? 'سيتم حذف $count سورة محمّلة (${_formatBytes(offlineBytes)}) من جهازك.'
+                                  : 'This will remove $count downloaded surahs (${_formatBytes(offlineBytes)}) from your device.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                              ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: scheme.error,
+                                  foregroundColor: scheme.onError,
+                                ),
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: Text(isAr ? 'حذف الكل' : 'Clear All'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirmed == true) {
+                          await downloads.deleteAllDownloads();
+                          _refresh();
+                        }
+                      },
+                      child: Text(
+                        isAr ? 'مسح' : 'Clear',
+                        style: TextStyle(color: scheme.error),
+                      ),
+                    )
+                  : null,
+            ),
+            const Divider(height: 1, indent: 56),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              leading: const _LeadingIcon(icon: Icons.cleaning_services_rounded),
+              title: Text(
+                isAr ? 'الذاكرة المؤقتة (النصوص والبيانات)' : 'API & Timing Cache',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              subtitle: Text(
+                _formatBytes(cacheBytes),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              trailing: TextButton(
+                onPressed: () async {
+                  await downloads.clearTimingCache();
+                  services.timing.clearMemoryCache();
+                  await services.storage.clearCachedApiJson();
+                  services.api.clearMemoryCache();
+                  _refresh();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        duration: const Duration(seconds: 2),
+                        content: Text(
+                          isAr ? 'تم مسح الذاكرة المؤقتة' : 'Cache cleared',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                child: Text(isAr ? 'مسح' : 'Clear'),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

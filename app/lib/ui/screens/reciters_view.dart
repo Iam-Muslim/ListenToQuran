@@ -64,6 +64,7 @@ class _RecitersViewState extends State<RecitersView> {
   }
 
   void _reload() {
+    if (!mounted) return;
     final services = ServicesScope.of(context);
     final lang = services.storage.lang;
     setState(() {
@@ -98,7 +99,11 @@ class _RecitersViewState extends State<RecitersView> {
           break;
         }
       }
-      unawaited(audio.playQueue(tracks, startIndex: startIndex));
+      unawaited(audio.playQueue(
+        tracks,
+        startIndex: startIndex,
+        resumeSavedPosition: true,
+      ));
       if (mounted) NowPlayingSheet.open(context);
     } catch (_) {
       widget.onSelectReciter(reciter);

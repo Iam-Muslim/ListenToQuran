@@ -152,15 +152,21 @@ class _IoFileStore implements FileStore {
 
   @override
   Future<void> writeTimingJson(String cacheKey, String rawJson) async {
+    File? tmp;
     try {
       final dir = await _ensureTimingDir();
       final safeKey = _safe(cacheKey);
-      final tmp = File('${dir.path}${Platform.pathSeparator}$safeKey.json.tmp');
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      tmp = File('${dir.path}${Platform.pathSeparator}$safeKey.$stamp.tmp');
       final dst = File('${dir.path}${Platform.pathSeparator}$safeKey.json');
       await tmp.writeAsString(rawJson, flush: true);
       if (await dst.exists()) await dst.delete();
       await tmp.rename(dst.path);
-    } catch (_) {}
+    } catch (_) {
+      try {
+        if (tmp != null && await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+    }
   }
 
   @override
@@ -180,14 +186,52 @@ class _IoFileStore implements FileStore {
     } catch (_) {}
   }
 
+  Future<int> _dirSizeBytes(Directory dir) async {
+    int total = 0;
+    try {
+      if (!await dir.exists()) return 0;
+      await for (final entity in dir.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          try {
+            total += await entity.length();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return total;
+  }
+
+  Future<void> _clearDir(Directory dir) async {
+    try {
+      if (!await dir.exists()) return;
+      await for (final entity in dir.list()) {
+        try {
+          await entity.delete(recursive: true);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Future<int> getOfflineBytes() async => _dirSizeBytes(await _ensureOfflineDir());
+
+  @override
+  Future<int> getTimingCacheBytes() async => _dirSizeBytes(await _ensureTimingDir());
+
+  @override
+  Future<void> clearAllOfflineFiles() async => _clearDir(await _ensureOfflineDir());
+
+  @override
+  Future<void> clearAllTimings() async => _clearDir(await _ensureTimingDir());
+
   @override
   Future<Uri?> ensureArtworkFileUri() async {
     try {
-      final dir = await getTemporaryDirectory();
+      final dir = await getApplicationSupportDirectory();
       final file = File('${dir.path}${Platform.pathSeparator}l2q_artwork.png');
-      if (!await file.exists()) {
+      if (!await file.exists() || await file.length() == 0) {
         final data = await rootBundle.load('assets/app_icon.png');
-        await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
+        await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
       }
       return Uri.file(file.path);
     } catch (_) {

@@ -51,7 +51,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
   bool _showQueue = false;
   bool _showTimeline = true;
   bool _focusMode = false;
-  double? _dragValueMs;
+  final ValueNotifier<double?> _dragValueMs = ValueNotifier<double?>(null);
   final GlobalKey _timelineKey = GlobalKey();
   String? _timingKey;
   Future<SurahTimingData?>? _timingFuture;
@@ -80,6 +80,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
 
   @override
   void dispose() {
+    _dragValueMs.dispose();
     _timingRetryTimer?.cancel();
     _connSub?.cancel();
     super.dispose();
@@ -125,6 +126,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
       )) {
         return;
       }
+      if (_timingRetryAttempt >= 4) return;
       _timingRetryAttempt++;
       final delaySec = _timingRetryAttempt == 1
           ? 15
@@ -170,8 +172,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
         }
         final screen = MediaQuery.sizeOf(context);
         final hPad = screen.width < 360 ? 18.0 : 26.0;
-        final artByW = (screen.width * 0.45).clamp(108.0, 196.0);
-        final artByH = (screen.height * 0.20).clamp(108.0, 196.0);
+        final isCompactLandscape = screen.height < 520;
+        final artByW = (screen.width * 0.45).clamp(72.0, 196.0);
+        final artByH = (screen.height * 0.20).clamp(72.0, 196.0);
         final artSize = artByW < artByH ? artByW : artByH;
 
         return PopScope(
@@ -202,6 +205,12 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                     ),
             ),
             child: SafeArea(
+              maintainBottomViewPadding: true,
+              minimum: EdgeInsets.only(
+                top: MediaQuery.viewPaddingOf(context).top,
+                left: MediaQuery.viewPaddingOf(context).left,
+                right: MediaQuery.viewPaddingOf(context).right,
+              ),
               child: Padding(
                 padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 18),
                 child: Column(
@@ -429,32 +438,34 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                         ),
                         const Spacer(),
                       ] else if (!_showQueue) ...[
-                        SizedBox(height: hasTimeline ? 8 : 20),
-                        RepaintBoundary(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(28),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.38),
-                                  blurRadius: 20,
-                                  offset: const Offset(0, 10),
+                        if (!isCompactLandscape) ...[
+                          SizedBox(height: hasTimeline ? 8 : 20),
+                          RepaintBoundary(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(28),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.38),
+                                    blurRadius: 20,
+                                    offset: const Offset(0, 10),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(28),
+                                child: Image.asset(
+                                  'assets/app_icon.png',
+                                  filterQuality: FilterQuality.medium,
+                                  isAntiAlias: true,
+                                  width: artSize,
+                                  height: artSize,
+                                  cacheWidth: 512,
                                 ),
-                              ],
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(28),
-                              child: Image.asset(
-                                'assets/app_icon.png',
-                                filterQuality: FilterQuality.medium,
-                                isAntiAlias: true,
-                                width: artSize,
-                                height: artSize,
-                                cacheWidth: 512,
                               ),
                             ),
                           ),
-                        ),
+                        ],
                         if (hasTimeline) ...[
                           const Spacer(flex: 2),
                           const SizedBox(height: 12),
@@ -656,14 +667,16 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                             children: [
                               ValueListenableBuilder<Duration>(
                                 valueListenable: audio.positionListenable,
-                                builder: (_, pos, __) {
+                                builder: (_, pos, __) => ValueListenableBuilder<double?>(
+                                  valueListenable: _dragValueMs,
+                                  builder: (_, dragMs, __) {
                                   final hasDuration = audio.duration.inMilliseconds > 0;
                                   final maxMs = hasDuration
                                       ? audio.duration.inMilliseconds.toDouble()
                                       : 1.0;
                                   final displayedMs = !hasDuration
                                       ? 0.0
-                                      : (_dragValueMs ?? pos.inMilliseconds.toDouble())
+                                      : (dragMs ?? pos.inMilliseconds.toDouble())
                                           .clamp(0.0, maxMs);
                                   final displayedPos =
                                       Duration(milliseconds: displayedMs.round());
@@ -683,12 +696,15 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                         child: Slider(
                                           value: displayedMs,
                                           max: maxMs,
-                                          onChanged: (v) =>
-                                              setState(() => _dragValueMs = v),
-                                          onChangeEnd: (v) {
-                                            setState(() => _dragValueMs = null);
-                                            audio.seek(Duration(milliseconds: v.round()));
-                                          },
+                                          onChanged: hasDuration
+                                              ? (v) => _dragValueMs.value = v
+                                              : null,
+                                          onChangeEnd: hasDuration
+                                              ? (v) {
+                                                  _dragValueMs.value = null;
+                                                  audio.seek(Duration(milliseconds: v.round()));
+                                                }
+                                              : null,
                                         ),
                                       ),
                                       Padding(
@@ -725,7 +741,8 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                       ),
                                     ],
                                   );
-                                },
+                                  },
+                                ),
                               ),
                               const SizedBox(height: 14),
                               FittedBox(
@@ -758,8 +775,8 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                       customBorder: const CircleBorder(),
                                       onTap: audio.togglePlayPause,
                                       child: SizedBox(
-                                        width: 68,
-                                        height: 62,
+                                        width: 64,
+                                        height: 64,
                                         child: audio.isBuffering
                                             ? const Center(
                                                 child: SizedBox(
@@ -927,7 +944,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                       if (!_focusMode)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
-                          child: Row(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                             children: [
                               _PlayerActionButton(
@@ -981,6 +1000,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                 }),
                               ),
                             ],
+                          ),
                           ),
                         ),
                     ],

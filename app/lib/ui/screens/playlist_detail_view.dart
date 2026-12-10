@@ -69,7 +69,12 @@ class _PlaylistDetailViewState extends State<PlaylistDetailView> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.isAr ? 'إعادة تسمية القائمة' : 'Rename Playlist'),
-        content: TextField(controller: ctrl, autofocus: true),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -82,7 +87,7 @@ class _PlaylistDetailViewState extends State<PlaylistDetailView> {
         ],
       ),
     );
-    ctrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), ctrl.dispose);
     if (updated != null && updated.trim().isNotEmpty) {
       await services.playlists.renamePlaylist(pl.id, updated);
     }
@@ -125,7 +130,18 @@ class _PlaylistDetailViewState extends State<PlaylistDetailView> {
         }
         final pl = match.first;
 
-        return Directionality(
+        final mq = MediaQuery.of(context);
+        final effectiveTop = mq.padding.top > 0 ? mq.padding.top : mq.viewPadding.top;
+        return MediaQuery(
+          data: mq.copyWith(
+            padding: mq.padding.copyWith(
+              top: effectiveTop,
+              left: mq.padding.left > 0 ? mq.padding.left : mq.viewPadding.left,
+              right: mq.padding.right > 0 ? mq.padding.right : mq.viewPadding.right,
+              bottom: mq.padding.bottom > 0 ? mq.padding.bottom : mq.viewPadding.bottom,
+            ),
+          ),
+          child: Directionality(
           textDirection: l10n.isAr ? TextDirection.rtl : TextDirection.ltr,
           child: Scaffold(
             appBar: AppBar(
@@ -323,8 +339,15 @@ class _PlaylistDetailViewState extends State<PlaylistDetailView> {
                                         ),
                                       ],
                                     ),
-                                    onTap: () =>
-                                        audio.playQueue(pl.tracks, startIndex: i),
+                                    onTap: () {
+                                      if (active) {
+                                        if (!audio.isPlaying) audio.play();
+                                        NowPlayingSheet.open(context);
+                                        return;
+                                      }
+                                      audio.playQueue(pl.tracks, startIndex: i);
+                                      NowPlayingSheet.open(context);
+                                    },
                                   ),
                                   ),
                                 );
@@ -335,6 +358,7 @@ class _PlaylistDetailViewState extends State<PlaylistDetailView> {
                 ),
               ),
             ),
+          ),
           ),
         );
       },
@@ -435,6 +459,14 @@ class _AddSurahsToPlaylistSheetState extends State<_AddSurahsToPlaylistSheet> {
                         if (snap.connectionState == ConnectionState.waiting) {
                           return const Center(child: CircularProgressIndicator());
                         }
+                        if (snap.hasError) {
+                          return Center(
+                            child: Text(
+                              isAr ? 'تعذر تحميل القراء' : 'Could not load reciters',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          );
+                        }
                         return ReciterSearchList(
                           reciters: snap.data?.data ?? const <Reciter>[],
                           favoriteSlugs: services.storage.favoriteReciterSlugs,
@@ -489,6 +521,14 @@ class _AddSurahsToPlaylistSheetState extends State<_AddSurahsToPlaylistSheet> {
                       builder: (_, snap) {
                         if (snap.connectionState == ConnectionState.waiting) {
                           return const Center(child: CircularProgressIndicator());
+                        }
+                        if (snap.hasError) {
+                          return Center(
+                            child: Text(
+                              isAr ? 'تعذر تحميل السور' : 'Could not load surahs',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          );
                         }
                         final all = snap.data?.data ?? const <SurahAudio>[];
                         final filtered = all

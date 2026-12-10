@@ -22,16 +22,39 @@ class _BySurahViewState extends State<BySurahView> {
   Future<(List<SurahInfo>, Map<int, List<Reciter>>)>? _future;
   AppLang? _loadedLang;
   String _query = '';
+  ValueNotifier<int>? _catalogNotifier;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final services = ServicesScope.of(context);
+    final nextCatalog = services.api.catalogVersionListenable;
+    if (!identical(_catalogNotifier, nextCatalog)) {
+      _catalogNotifier?.removeListener(_onCatalogUpdated);
+      _catalogNotifier = nextCatalog;
+      _catalogNotifier!.addListener(_onCatalogUpdated);
+    }
     final lang = services.storage.lang;
     if (_future == null || _loadedLang != lang) {
       _loadedLang = lang;
       _future = _loadBoth(services, lang);
     }
+  }
+
+  @override
+  void dispose() {
+    _catalogNotifier?.removeListener(_onCatalogUpdated);
+    super.dispose();
+  }
+
+  void _onCatalogUpdated() {
+    if (!mounted) return;
+    final services = ServicesScope.of(context);
+    final lang = services.storage.lang;
+    setState(() {
+      _loadedLang = lang;
+      _future = _loadBoth(services, lang);
+    });
   }
 
   Future<(List<SurahInfo>, Map<int, List<Reciter>>)> _loadBoth(
@@ -134,6 +157,9 @@ class _BySurahViewState extends State<BySurahView> {
                                 );
                                 final isDownloaded =
                                     services.downloads.isDownloaded(track.saveKey);
+                                final progress =
+                                    services.downloads.progressFor(track.saveKey);
+                                final isDownloading = progress != null;
 
                                 return ListTile(
                                   contentPadding:
@@ -165,21 +191,43 @@ class _BySurahViewState extends State<BySurahView> {
                                   ),
                                   trailing: services.downloads.supportsOfflineStorage
                                       ? IconButton(
-                                          icon: Icon(
-                                            isDownloaded
-                                                ? Icons.check_circle_rounded
-                                                : Icons.arrow_downward_rounded,
-                                            color: isDownloaded
-                                                ? scheme.primary
-                                                : scheme.onSurfaceVariant,
-                                            size: 19,
-                                          ),
-                                          onPressed: () =>
-                                              services.downloads.downloadTrack(track),
+                                          tooltip: isDownloading
+                                              ? (isAr ? 'إلغاء التحميل' : 'Cancel Download')
+                                              : isDownloaded
+                                                  ? (isAr ? 'محمّلة' : 'Downloaded')
+                                                  : (isAr ? 'تحميل' : 'Download'),
+                                          icon: isDownloading
+                                              ? SizedBox(
+                                                  width: 19,
+                                                  height: 19,
+                                                  child: CircularProgressIndicator(
+                                                    value: progress > 0 ? progress : null,
+                                                    strokeWidth: 2,
+                                                  ),
+                                                )
+                                              : Icon(
+                                                  isDownloaded
+                                                      ? Icons.check_circle_rounded
+                                                      : Icons.arrow_downward_rounded,
+                                                  color: isDownloaded
+                                                      ? scheme.primary
+                                                      : scheme.onSurfaceVariant,
+                                                  size: 19,
+                                                ),
+                                          onPressed: isDownloading
+                                              ? () => services.downloads.cancelTrack(track.saveKey)
+                                              : isDownloaded
+                                                  ? null
+                                                  : () => services.downloads.downloadTrack(track),
                                         )
                                       : null,
                                   onTap: () {
                                     Navigator.pop(ctx);
+                                    if (services.audio.currentTrack?.saveKey == track.saveKey) {
+                                      if (!services.audio.isPlaying) services.audio.play();
+                                      NowPlayingSheet.open(context);
+                                      return;
+                                    }
                                     final reciterQueue = allSuwar
                                         .where((s) => r.hasSurah(s.number))
                                         .map(
@@ -196,6 +244,7 @@ class _BySurahViewState extends State<BySurahView> {
                                     services.audio.playQueue(
                                       reciterQueue.isEmpty ? [track] : reciterQueue,
                                       startIndex: startIdx >= 0 ? startIdx : 0,
+                                      resumeSavedPosition: true,
                                     );
                                     NowPlayingSheet.open(context);
                                   },
@@ -251,7 +300,27 @@ class _BySurahViewState extends State<BySurahView> {
                     return const SurahsSkeletonList();
                   }
                   if (snap.hasError) {
-                    return Center(child: Text(isAr ? 'تعذر تحميل السور' : 'Could not load surahs'));
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.wifi_off_rounded, size: 40, color: scheme.onSurfaceVariant),
+                            const SizedBox(height: 12),
+                            Text(
+                              isAr ? 'تعذر تحميل السور' : 'Could not load surahs',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 14),
+                            FilledButton(
+                              onPressed: _onCatalogUpdated,
+                              child: Text(isAr ? 'إعادة المحاولة' : 'Try again'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
                   }
 
                   final (suwar, bySurah) = snap.data!;

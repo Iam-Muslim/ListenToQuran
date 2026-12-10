@@ -84,6 +84,12 @@ abstract class FileStore {
   Future<void> writeTimingJson(String cacheKey, String rawJson);
   Future<void> deleteTimingPrefix(String keyPrefix);
 
+  /// Storage inspection & cleanup helpers for Settings.
+  Future<int> getOfflineBytes();
+  Future<int> getTimingCacheBytes();
+  Future<void> clearAllOfflineFiles();
+  Future<void> clearAllTimings();
+
   /// Materializes bundled app_icon.png to a local file URI for OS lock-screen artwork.
   Future<Uri?> ensureArtworkFileUri();
 }

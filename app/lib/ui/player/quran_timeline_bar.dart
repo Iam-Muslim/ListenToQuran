@@ -155,6 +155,10 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
   @override
   void didUpdateWidget(covariant QuranTimelineBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.wordPositionMsListenable != widget.wordPositionMsListenable) {
+      oldWidget.wordPositionMsListenable.removeListener(_onPositionTick);
+      widget.wordPositionMsListenable.addListener(_onPositionTick);
+    }
     if (oldWidget.timingFuture != widget.timingFuture) {
       _data = null;
       _measuredWidth = 0;
@@ -273,8 +277,13 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
       _displayedAyah = _ayahByNumber.containsKey(w.ayah) ? w.ayah : fallbackAyah;
       final chunks = _chunksForAyah(_displayedAyah);
       _displayedChunkInAyah = _chunkIndexForWord(chunks, w.position);
-      _activeWordPosNotifier.value = w.position;
-      _activeWordProgressNotifier.value = _computeLetterProgress(data, w, posMs);
+      final targetPos = w.position;
+      final targetProgress = _computeLetterProgress(data, w, posMs);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !identical(_data, data)) return;
+        _activeWordPosNotifier.value = targetPos;
+        _activeWordProgressNotifier.value = targetProgress;
+      });
     } else {
       final a = TimingSystem.findActiveAyah(data.ayahs, posMs);
       _displayedAyah = (a != null && _ayahByNumber.containsKey(a)) ? a : fallbackAyah;

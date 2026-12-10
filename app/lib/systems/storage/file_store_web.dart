@@ -40,6 +40,18 @@ class _WebFileStore implements FileStore {
   Future<void> deleteTimingPrefix(String keyPrefix) async {}
 
   @override
+  Future<int> getOfflineBytes() async => 0;
+
+  @override
+  Future<int> getTimingCacheBytes() async => 0;
+
+  @override
+  Future<void> clearAllOfflineFiles() async {}
+
+  @override
+  Future<void> clearAllTimings() async {}
+
+  @override
   Future<Uri?> ensureArtworkFileUri() async => null;
 }
 

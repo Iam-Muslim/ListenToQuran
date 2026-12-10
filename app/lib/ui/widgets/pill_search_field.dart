@@ -44,6 +44,8 @@ class _PillSearchFieldState extends State<PillSearchField> {
     return TextField(
       controller: _controller,
       onChanged: widget.onChanged,
+      textInputAction: TextInputAction.search,
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       style: Theme.of(context).textTheme.bodyMedium,
       decoration: InputDecoration(
         hintText: widget.hintText,

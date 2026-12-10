@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'redirect_resolver.dart';
 
@@ -115,7 +114,10 @@ class _IoAudioRedirectResolver implements AudioRedirectResolver {
 
   bool _isTerminalSignedCdn(Uri uri) {
     final host = uri.host.toLowerCase();
-    if (host.contains('cdn.hf.co') || host.contains('cas-bridge')) {
+    if (host.contains('cdn.hf.co') ||
+        host.contains('cdn-lfs') ||
+        host.contains('cas-bridge') ||
+        host.endsWith('.hf.co')) {
       return true;
     }
     final qp = uri.queryParameters;

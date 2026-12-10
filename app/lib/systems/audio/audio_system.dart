@@ -92,6 +92,8 @@ class AudioSystem extends ChangeNotifier {
   late final StreamSubscription<PlayerException> _errSub;
   late final StreamSubscription<int?> _idxSub;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
+  AudioSession? _audioSession;
+  bool _isDucked = false;
   bool _wasPlayingBeforeInterruption = false;
   StreamSubscription<AudioInterruptionEvent>? _interruptSub;
   StreamSubscription<void>? _noisySub;
@@ -240,6 +242,7 @@ class AudioSystem extends ChangeNotifier {
 
     try {
       final session = await AudioSession.instance;
+      _audioSession = session;
       await session.configure(const AudioSessionConfiguration.music());
       _noisySub = session.becomingNoisyEventStream.listen((_) {
         if (!_disposed && isPlaying) unawaited(pause());
@@ -249,6 +252,7 @@ class AudioSystem extends ChangeNotifier {
         if (event.begin) {
           switch (event.type) {
             case AudioInterruptionType.duck:
+              _isDucked = true;
               if (!_isMuted) unawaited(_player.setVolume(0.30));
             case AudioInterruptionType.pause:
               _wasPlayingBeforeInterruption = isPlaying;
@@ -260,6 +264,7 @@ class AudioSystem extends ChangeNotifier {
         } else {
           switch (event.type) {
             case AudioInterruptionType.duck:
+              _isDucked = false;
               if (!_isMuted) unawaited(_player.setVolume(1.0));
             case AudioInterruptionType.pause:
               final shouldResume = _wasPlayingBeforeInterruption;
@@ -348,16 +353,19 @@ class AudioSystem extends ChangeNotifier {
   void _warmNextTrackRedirect() {
     final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     if (_warmedNextRedirect || isIos || _resolveStreamUrl == null) return;
-    final nextIdx = _queueSystem.currentIndex + 1;
-    final tracks = _queueSystem.tracks;
-    if (nextIdx < 0 || nextIdx >= tracks.length) return;
+    final nextTrack = _peekNextTrackForPreload();
+    if (nextTrack == null) return;
     _warmedNextRedirect = true;
-    final nextTrack = tracks[nextIdx];
     final nextUrl = nextTrack.resolveAudioUrl(
       useFallback: false,
       iosNativeOnly: false,
     );
-    unawaited(_resolveStreamUrl(nextUrl).catchError((_) => nextUrl));
+    unawaited(() async {
+      final offlinePath = await (_resolveCompletedPath?.call(nextTrack.saveKey) ??
+          Future<String?>.value(null));
+      if (_disposed || offlinePath != null) return;
+      await _resolveStreamUrl(nextUrl).catchError((_) => nextUrl);
+    }());
   }
 
   void _resetPreloadState() {
@@ -507,14 +515,16 @@ class AudioSystem extends ChangeNotifier {
     unawaited(_recordRecent?.call(preloaded));
     _triggerDeferredTimingPrefetch();
     _warmNextTrackRedirect();
-    if (_status == PlaybackStatus.playing) {
-    }
     _notify();
   }
 
 
 
-  Future<void> playQueue(List<PlaybackTrack> tracks, {int startIndex = 0}) async {
+  Future<void> playQueue(
+    List<PlaybackTrack> tracks, {
+    int startIndex = 0,
+    bool resumeSavedPosition = false,
+  }) async {
     if (tracks.isEmpty) return;
     unawaited(NotificationPermission.ensureRequestedOnce());
     final clampedIdx = startIndex.clamp(0, tracks.length - 1);
@@ -528,7 +538,14 @@ class AudioSystem extends ChangeNotifier {
 
     final track = currentTrack!;
     unawaited(_recordRecent?.call(track));
-    await _loadCurrent(resumeFrom: Duration.zero, autoPlay: true);
+    Duration startPos = Duration.zero;
+    if (resumeSavedPosition) {
+      final savedMs = _readPosition?.call(track.saveKey) ?? 0;
+      if (savedMs > 3000) {
+        startPos = Duration(milliseconds: savedMs);
+      }
+    }
+    await _loadCurrent(resumeFrom: startPos, autoPlay: true);
   }
 
   void playNext(PlaybackTrack track) {
@@ -544,6 +561,10 @@ class AudioSystem extends ChangeNotifier {
   void addToQueue(PlaybackTrack track) {
     final wasEmpty = _queueSystem.isEmpty;
     _queueSystem.addToQueue(track);
+    if (_preloadedNextTrack != null &&
+        _peekNextTrackForPreload()?.saveKey != _preloadedNextTrack?.saveKey) {
+      unawaited(_dropPreloadedNext());
+    }
     _persistSession();
     if (wasEmpty) {
       unawaited(play());
@@ -582,6 +603,22 @@ class AudioSystem extends ChangeNotifier {
     await _loadCurrent(resumeFrom: Duration.zero, autoPlay: true);
   }
 
+  /// Claims OS audio focus (Android) & activates AVAudioSession (iOS) before playback,
+  /// ensuring other media apps pause cleanly and iOS background/lock-screen audio stays active.
+  Future<void> _activateAudioSession() async {
+    if (_isDucked && !_isMuted) {
+      _isDucked = false;
+      try {
+        await _player.setVolume(1.0);
+      } catch (_) {}
+    }
+    final session = _audioSession;
+    if (session == null) return;
+    try {
+      await session.setActive(true);
+    } catch (_) {}
+  }
+
   Future<void> play() async {
     if (currentTrack == null) return;
     unawaited(NotificationPermission.ensureRequestedOnce());
@@ -610,6 +647,8 @@ class AudioSystem extends ChangeNotifier {
       await _loadCurrent(resumeFrom: startFrom, autoPlay: true);
     } else {
       final gen = _loadGeneration;
+      await _activateAudioSession();
+      if (_disposed || gen != _loadGeneration || !_wantsToPlay) return;
       _status = PlaybackStatus.playing;
       _notify();
       unawaited(
@@ -663,6 +702,9 @@ class AudioSystem extends ChangeNotifier {
     try {
       await _player.stop();
     } catch (_) {}
+    if (_audioSession != null) {
+      unawaited(_audioSession!.setActive(false).catchError((_) => false));
+    }
     _status = PlaybackStatus.idle;
     _notify();
   }
@@ -696,6 +738,16 @@ class AudioSystem extends ChangeNotifier {
       _wantsToPlay = true;
       try {
         await _player.seekToNext();
+        if (!_player.playing && !_disposed) {
+          final gen = _loadGeneration;
+          await _activateAudioSession();
+          if (_disposed || gen != _loadGeneration || !_wantsToPlay) return;
+          unawaited(
+            _player.play().catchError(
+              (Object e) => _handlePlaybackError(e, expectedGen: gen),
+            ),
+          );
+        }
         return;
       } catch (_) {
         _resetPreloadState();
@@ -829,12 +881,19 @@ class AudioSystem extends ChangeNotifier {
       if (!_isMuted) {
         for (final vol in const [0.7, 0.4, 0.15]) {
           if (_disposed || !isPlaying) break;
-          await _player.setVolume(vol);
+          try {
+            await _player.setVolume(vol);
+          } catch (_) {}
           await Future<void>.delayed(const Duration(milliseconds: 900));
         }
       }
+      if (_disposed) return;
       await pause();
-      if (!_isMuted) await _player.setVolume(1.0);
+      if (!_isMuted && !_disposed) {
+        try {
+          await _player.setVolume(1.0);
+        } catch (_) {}
+      }
     }
     _notify();
   }
@@ -929,6 +988,8 @@ class AudioSystem extends ChangeNotifier {
 
       _reconnectAttempts = 0;
       if (autoPlay && _wantsToPlay) {
+        await _activateAudioSession();
+        if (gen != _loadGeneration || _disposed || !_wantsToPlay) return;
         _status = _player.processingState == ProcessingState.ready
             ? PlaybackStatus.playing
             : PlaybackStatus.buffering;
@@ -957,6 +1018,7 @@ class AudioSystem extends ChangeNotifier {
       if (!bypassLocalFile && _isPlayingOffline) {
         _log?.warn('AUDIO', 'Corrupt local file for ${track.saveKey}; falling back to stream');
         await _evictCorruptLocal?.call(track.saveKey);
+        if (gen != _loadGeneration || _disposed) return;
         await _loadCurrent(
           resumeFrom: resumeFrom,
           autoPlay: autoPlay,
@@ -964,7 +1026,10 @@ class AudioSystem extends ChangeNotifier {
         );
         return;
       }
-      final fallbackMasterUrl = track.downloadUrl.trim();
+      final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+      final fallbackMasterUrl = track
+          .resolveAudioUrl(useFallback: true, iosNativeOnly: isIos)
+          .trim();
       final triedDifferentStream =
           !forceFallback &&
           !_isPlayingOffline &&
@@ -1220,6 +1285,25 @@ class AudioSystem extends ChangeNotifier {
       }
       if (repeatMode == PlaybackRepeatMode.one) {
         _wantsToPlay = true;
+        if (_player.audioSource != null) {
+          try {
+            _position = Duration.zero;
+            _lastNotifiedSec = 0;
+            positionListenable.value = Duration.zero;
+            if (wordPositionMsListenable.hasListeners) {
+              wordPositionMsListenable.value = 0;
+            }
+            await _player.seek(Duration.zero);
+            _status = PlaybackStatus.playing;
+            _notify();
+            unawaited(
+              _player.play().catchError(
+                (Object e) => _handlePlaybackError(e, expectedGen: gen),
+              ),
+            );
+            return;
+          } catch (_) {}
+        }
         await _loadCurrent(resumeFrom: Duration.zero, autoPlay: true);
       } else if (hasNext) {
         await next();
@@ -1233,8 +1317,10 @@ class AudioSystem extends ChangeNotifier {
         }
         _status = PlaybackStatus.completed;
         _notify();
-        await _player.pause();
-        await _player.seek(Duration.zero);
+        try {
+          await _player.pause();
+          await _player.seek(Duration.zero);
+        } catch (_) {}
       }
     } finally {
       if (gen == _loadGeneration) {

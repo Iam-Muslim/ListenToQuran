@@ -101,11 +101,13 @@ class _SurahsViewState extends State<SurahsView> {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(ctx).height * 0.60,
         ),
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -456,6 +458,38 @@ class _SurahsViewState extends State<SurahsView> {
                                     ),
                                     if (isBatchForThis) ...[
                                       const SizedBox(height: 12),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              batch.pausedForWifi
+                                                  ? (l10n.isAr
+                                                      ? 'متوقف — بانتظار الواي فاي'
+                                                      : 'Paused — waiting for Wi-Fi')
+                                                  : (l10n.isAr
+                                                      ? 'جاري التحميل...'
+                                                      : 'Downloading...'),
+                                              style: TextStyle(
+                                                color: Colors.white.withValues(alpha: 0.85),
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          Text(
+                                            '${batch.completed} / ${batch.total}',
+                                            style: const TextStyle(
+                                              color: Color(0xFFE5C16C),
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              fontFeatures: [FontFeature.tabularFigures()],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
                                       ClipRRect(
                                         borderRadius: BorderRadius.circular(99),
                                         child: LinearProgressIndicator(
@@ -490,7 +524,11 @@ class _SurahsViewState extends State<SurahsView> {
                                                 break;
                                               }
                                             }
-                                            audio.playQueue(allTracks, startIndex: startIndex);
+                                            audio.playQueue(
+                                              allTracks,
+                                              startIndex: startIndex,
+                                              resumeSavedPosition: true,
+                                            );
                                             NowPlayingSheet.open(context);
                                           },
                                         icon: const Icon(
@@ -699,6 +737,11 @@ class _SurahsViewState extends State<SurahsView> {
                                     borderRadius: BorderRadius.circular(14),
                                   ),
                                   onTap: () {
+                                    if (isCurrent) {
+                                      if (!audio.isPlaying) audio.play();
+                                      NowPlayingSheet.open(context);
+                                      return;
+                                    }
                                     audio.playQueue(tracks, startIndex: i);
                                     NowPlayingSheet.open(context);
                                   },

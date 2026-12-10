@@ -158,12 +158,14 @@ class MediaSessionBridge extends BaseAudioHandler with SeekHandler {
     playbackState.add(
       PlaybackState(
         controls: controls,
-        systemActions: const {
+        systemActions: {
           MediaAction.seek,
           MediaAction.seekForward,
           MediaAction.seekBackward,
           MediaAction.playPause,
           MediaAction.stop,
+          if (hasNext) MediaAction.skipToNext,
+          if (hasPrev) MediaAction.skipToPrevious,
         },
         androidCompactActionIndices: const [0, 1, 2],
         processingState: _mapStatus(status),
@@ -217,7 +219,7 @@ class MediaSessionBridge extends BaseAudioHandler with SeekHandler {
     final recent = _readRecent?.call() ?? const <PlaybackTrack>[];
     final idx = recent.indexWhere((t) => t.saveKey == mediaId);
     if (idx >= 0) {
-      await _audio.playQueue(recent, startIndex: idx);
+      await _audio.playQueue(recent, startIndex: idx, resumeSavedPosition: true);
     }
   }
 

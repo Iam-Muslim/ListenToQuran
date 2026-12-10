@@ -36,7 +36,7 @@ class PlaylistSystem extends ChangeNotifier {
     if (byId >= 0) return byId;
     return _playlists.indexWhere((p) {
       final n = p.name.trim().toLowerCase();
-      return n == 'my favorites' || n == 'favorites' || n == 'المفضلة';
+      return n == 'my favorites' || n == 'favorites' || n == 'المفضلة' || n == 'مفضلتي';
     });
   }
 

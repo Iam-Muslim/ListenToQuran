@@ -1,12 +1,12 @@
 {
-    "name": "listen2quran",
-    "short_name": "listen2quran",
+    "name": "Listen2Quran",
+    "short_name": "Listen2Quran",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#EDD9B8",
     "theme_color": "#B88A3B",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "description": "Clean, natural Quran recitations — free of echo, noise, and audio effects.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

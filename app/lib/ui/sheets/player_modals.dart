@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../app/app_services.dart';
 import '../../core/models.dart';
@@ -37,6 +36,17 @@ Future<void> openReciterSwitcherSheet(
                   return const SizedBox(
                     height: 180,
                     child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (snap.hasError) {
+                  return Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: Text(
+                        isAr ? 'تعذر تحميل القراء' : 'Could not load reciters',
+                        style: Theme.of(ctx).textTheme.bodyMedium,
+                      ),
+                    ),
                   );
                 }
                 final reciters = (snap.data?.data ?? const <Reciter>[])
@@ -204,12 +214,15 @@ Future<void> openSleepTimerSheet(BuildContext context) async {
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
+    useSafeArea: true,
     builder: (ctx) {
       return ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(ctx).height * 0.60,
         ),
-        child: StatefulBuilder(
+        child: ListenableBuilder(
+        listenable: Listenable.merge([audio, audio.sleepRemainingListenable]),
+        builder: (ctx, _) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final scheme = Theme.of(ctx).colorScheme;
           final rem = audio.sleepRemaining;
@@ -244,8 +257,7 @@ Future<void> openSleepTimerSheet(BuildContext context) async {
             textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
             child: SafeArea(
               top: false,
-              bottom: false,
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -364,6 +376,7 @@ Future<void> openSleepTimerSheet(BuildContext context) async {
             ),
           );
         },
+      ),
       ),
       );
     },

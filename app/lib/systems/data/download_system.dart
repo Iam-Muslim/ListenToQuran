@@ -177,20 +177,34 @@ class DownloadSystem extends ChangeNotifier {
           final streamed =
               await _client.send(req).timeout(const Duration(seconds: 20));
 
+          final contentType = (streamed.headers['content-type'] ?? '').toLowerCase();
+          final resolvedUri = streamed.request?.url ?? uri;
           final detectedExt = FileStore.detectExtension(
             contentType: streamed.headers['content-type'],
             contentDisposition: streamed.headers['content-disposition'],
-            resolvedUri: streamed.request?.url ?? uri,
+            resolvedUri: resolvedUri,
           );
 
           if (streamed.statusCode == 416 && existing > 0) {
-            await _store.commitPartial(key, extension: detectedExt);
+            unawaited(streamed.stream.drain<void>().catchError((_) {}));
+            final cr = streamed.headers['content-range'] ?? '';
+            final slash = cr.lastIndexOf('/');
+            final remoteTotal =
+                slash >= 0 ? (int.tryParse(cr.substring(slash + 1).trim()) ?? 0) : 0;
+            if (remoteTotal > 0 && existing != remoteTotal) {
+              _log?.warn('DL', 'Stale .part ($existing != $remoteTotal) for $key; restarting');
+              await _store.deleteAllForKey(key);
+              continue;
+            }
+            final extFromUrl = FileStore.detectExtension(resolvedUri: resolvedUri);
+            await _store.commitPartial(key, extension: extFromUrl);
             _downloadedKeys.add(key);
             await _prefetchTimingSafe(track);
             return true;
           }
 
           if (streamed.statusCode != 200 && streamed.statusCode != 206) {
+            unawaited(streamed.stream.drain<void>().catchError((_) {}));
             if (streamed.statusCode >= 400 && streamed.statusCode < 500) {
               if (!switchedToFallback && fallbackUrl.isNotEmpty && fallbackUrl != currentUrl) {
                 _log?.warn('DL', 'HTTP ${streamed.statusCode} on M4A for $key; falling back to $fallbackUrl');
@@ -203,6 +217,18 @@ class DownloadSystem extends ChangeNotifier {
               return false;
             }
             throw Exception('HTTP ${streamed.statusCode}');
+          }
+
+          if (contentType.contains('text/html')) {
+            unawaited(streamed.stream.drain<void>().catchError((_) {}));
+            if (!switchedToFallback && fallbackUrl.isNotEmpty && fallbackUrl != currentUrl) {
+              _log?.warn('DL', 'Unexpected HTML response on primary URL for $key; falling back to $fallbackUrl');
+              switchedToFallback = true;
+              currentUrl = fallbackUrl;
+              await _store.deleteAllForKey(key);
+              continue;
+            }
+            throw Exception('Unexpected HTML response instead of audio');
           }
 
           final isResume = streamed.statusCode == 206 && existing > 0;
@@ -234,6 +260,9 @@ class DownloadSystem extends ChangeNotifier {
             },
           );
 
+          if (finalWritten <= 0) {
+            throw Exception('Empty audio response (0 bytes)');
+          }
           if (totalBytes > 0 && finalWritten < totalBytes) {
             throw Exception('Truncated transfer ($finalWritten/$totalBytes bytes)');
           }
@@ -266,6 +295,7 @@ class DownloadSystem extends ChangeNotifier {
     List<PlaybackTrack> tracks,
   ) async {
     if (!_store.supportsLocalFiles || tracks.isEmpty || _batchRunning) return;
+    if (tracks.every((t) => _downloadedKeys.contains(t.saveKey))) return;
     await _writePendingBatch?.call(reciterSlug, tracks);
     await _runBatch(reciterSlug, tracks);
   }
@@ -307,6 +337,7 @@ class DownloadSystem extends ChangeNotifier {
         }
 
         final ok = await downloadTrack(track);
+        if (_cancelBatchRequested || pausedForWifi) return;
         if (ok) done++;
         _batchProgress = BatchDownloadProgress(
           reciterSlug: reciterSlug,
@@ -338,6 +369,9 @@ class DownloadSystem extends ChangeNotifier {
       await _writePendingBatch?.call(null, const []);
       _batchProgress = null;
     } finally {
+      if (_cancelBatchRequested) {
+        _batchProgress = null;
+      }
       _batchRunning = false;
       _cancelBatchRequested = false;
       _notify();
@@ -380,6 +414,22 @@ class DownloadSystem extends ChangeNotifier {
     await _store.deleteAllForKey(saveKey);
     _downloadedKeys.remove(saveKey);
     _notify();
+  }
+
+  int get totalDownloadedCount => _downloadedKeys.length;
+
+  Future<int> getOfflineBytes() => _store.getOfflineBytes();
+  Future<int> getTimingCacheBytes() => _store.getTimingCacheBytes();
+
+  Future<void> deleteAllDownloads() async {
+    cancelBatchDownload();
+    await _store.clearAllOfflineFiles();
+    _downloadedKeys.clear();
+    _notify();
+  }
+
+  Future<void> clearTimingCache() async {
+    await _store.clearAllTimings();
   }
 
 

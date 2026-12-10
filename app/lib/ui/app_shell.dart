@@ -7,7 +7,6 @@ import 'screens/by_surah_view.dart';
 import 'screens/library_view.dart';
 import 'screens/reciters_view.dart';
 import 'screens/surahs_view.dart';
-import 'theme.dart';
 import 'player/player_bar.dart';
 import 'sheets/settings_sheet.dart';
 
@@ -247,7 +246,9 @@ class _AppShellState extends State<AppShell> {
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
           statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
-          systemNavigationBarColor: isDark ? AppTheme.darkBg : AppTheme.lightBg,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarContrastEnforced: false,
           systemNavigationBarIconBrightness:
               isDark ? Brightness.light : Brightness.dark,
         );
@@ -264,7 +265,7 @@ class _AppShellState extends State<AppShell> {
             canPop: canExitApp,
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) return;
-              if (_selectedReciter != null) {
+              if (_tabIndex == 0 && _selectedReciter != null) {
                 setState(() => _selectedReciter = null);
               } else if (_tabIndex != 0) {
                 setState(() => _tabIndex = 0);
@@ -405,11 +406,17 @@ class _AppShellState extends State<AppShell> {
 
                       // Mobile-first layout: floating glass player + floating pill bottom bar
                       return Scaffold(
+                        resizeToAvoidBottomInset: false,
                         body: Stack(
                           children: [
                             Positioned.fill(
                               child: SafeArea(
                                 bottom: false,
+                                minimum: EdgeInsets.only(
+                                  top: MediaQuery.viewPaddingOf(context).top,
+                                  left: MediaQuery.viewPaddingOf(context).left,
+                                  right: MediaQuery.viewPaddingOf(context).right,
+                                ),
                                 child: animatedPage,
                               ),
                             ),
@@ -419,6 +426,7 @@ class _AppShellState extends State<AppShell> {
                               bottom: 0,
                               child: SafeArea(
                                 top: false,
+                                maintainBottomViewPadding: true,
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [

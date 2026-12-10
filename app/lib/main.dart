@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'app/app_services.dart';
 import 'core/models.dart';
 import 'ui/app_shell.dart';
 import 'ui/theme.dart';
+
+Timer? _fullscreenRestoreTimer;
 
 void _applyMobileFullScreen() {
   if (!kIsWeb &&
@@ -19,6 +22,19 @@ void _applyMobileFullScreen() {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _applyMobileFullScreen();
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)) {
+    SystemChrome.setSystemUIChangeCallback((systemOverlaysAreVisible) async {
+      if (systemOverlaysAreVisible) {
+        _fullscreenRestoreTimer?.cancel();
+        _fullscreenRestoreTimer = Timer(
+          const Duration(milliseconds: 1800),
+          _applyMobileFullScreen,
+        );
+      }
+    });
+  }
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
     JustAudioMediaKit.title = 'Listen2Quran';
     JustAudioMediaKit.pitch = false;
@@ -83,6 +99,8 @@ class _Listen2QuranAppState extends State<Listen2QuranApp>
 
   @override
   void dispose() {
+    _fullscreenRestoreTimer?.cancel();
+    _fullscreenRestoreTimer = null;
     widget.services.storage.removeListener(_onStorageChanged);
     WidgetsBinding.instance.removeObserver(this);
     widget.services.audio.persistNow();

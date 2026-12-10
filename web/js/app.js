@@ -99,7 +99,16 @@ const AB_LOOKAHEAD_SEC = (AB_LIVE_INCOMING * AB_LIVE_MS) / 1000;
 class QuranAudioEngine {
   constructor() {
     this.audio = new Audio();
-    this.audio.preload = "metadata";
+    this.audio.preload = "auto";
+    this.audio.playsInline = true;
+    this.audio.setAttribute("playsinline", "");
+    this.audio.setAttribute("webkit-playsinline", "");
+    this.audio.style.display = "none";
+    const attachAudioEl = () => {
+      if (document.body && !this.audio.isConnected) document.body.appendChild(this.audio);
+    };
+    if (document.body) attachAudioEl();
+    else document.addEventListener("DOMContentLoaded", attachAudioEl, { once: true });
 
     // Dual-deck synchronized A/B engine (equal-power Web Audio crossfade + dual analysers + level match)
     this.abRestored = new Audio();
@@ -434,20 +443,29 @@ class QuranAudioEngine {
       this.audio.removeEventListener("loadedmetadata", this._pendingSeekHandler);
       this._pendingSeekHandler = null;
     }
-    if (this.audio.src !== url) this.audio.src = url;
-    if (startAt > 0) {
-      const seekOnce = () => {
-        this._pendingSeekHandler = null;
-        if (this.audio.duration && startAt < this.audio.duration - 2) this.audio.currentTime = startAt;
-        this.audio.removeEventListener("loadedmetadata", seekOnce);
-      };
-      if (this.audio.readyState >= 1) seekOnce();
-      else {
-        this._pendingSeekHandler = seekOnce;
-        this.audio.addEventListener("loadedmetadata", seekOnce);
+    const resolvedHref = new URL(url, location.href).href;
+    this._isSwitchingTrack = true;
+    try {
+      if (this.audio.src !== resolvedHref) {
+        this.audio.src = url;
+        this.audio.load();
       }
+      if (startAt > 0) {
+        const seekOnce = () => {
+          this._pendingSeekHandler = null;
+          if (this.audio.duration && startAt < this.audio.duration - 2) this.audio.currentTime = startAt;
+          this.audio.removeEventListener("loadedmetadata", seekOnce);
+        };
+        if (this.audio.readyState >= 1) seekOnce();
+        else {
+          this._pendingSeekHandler = seekOnce;
+          this.audio.addEventListener("loadedmetadata", seekOnce);
+        }
+      }
+      return await this.audio.play();
+    } finally {
+      this._isSwitchingTrack = false;
     }
-    return this.audio.play();
   }
 
   togglePlay() {
@@ -1204,6 +1222,9 @@ function getFallbackAudioUrl(rec, num, forDownload = false) {
   return getDirectStreamUrl(rec, num);
 }
 function getStreamUrl(rec, num) {
+  if (!hasStreamForSurah(rec, num)) {
+    return getDirectStreamUrl(rec, num);
+  }
   const slug = rec.slug || rec.id;
   if (isHostedEdgeOrigin()) {
     return `/audio/${slug}/${padSurah(num)}`;
@@ -2089,24 +2110,46 @@ function renderPlayerUI() {
   $("loopBtn").classList.toggle("is-active", state.loop);
   if (state.view === "home") renderReciters();
   // Sync phone lock-screen / Bluetooth / OS media controls & browser tab title
-  if (rec && num) {
-    const s = SURAHS[num - 1];
-    const surahTitle = `${num}. ${isAr ? s[1] : s[2]}`;
-    const recName = isAr ? rec.name_ar : rec.name_en;
-    document.title = isPlaying ? `▶ ${surahTitle} · ${recName}` : (isAr ? "استمع للقرآن - استمع إلى القرآن العظيم" : "Listen2Quran - Listen to the Great Quran");
-    if ("mediaSession" in navigator) {
-      try {
+  syncMediaSession(rec, num, isPlaying);
+
+}
+
+let _lastMediaSessionKey = "";
+function syncMediaSession(rec, num, isPlaying) {
+  if (!rec || !num) return;
+  const isAr = state.lang === "ar";
+  const s = SURAHS[num - 1];
+  const surahTitle = `${num}. ${isAr ? s[1] : s[2]}`;
+  const recName = isAr ? rec.name_ar : rec.name_en;
+  document.title = isPlaying
+    ? `▶ ${surahTitle} · ${recName}`
+    : (isAr ? "استمع للقرآن - استمع إلى القرآن العظيم" : "Listen2Quran - Listen to the Great Quran");
+  if ("mediaSession" in navigator) {
+    try {
+      const metaKey = `${rec.id}:${num}:${state.lang}`;
+      if (metaKey !== _lastMediaSessionKey) {
+        _lastMediaSessionKey = metaKey;
         navigator.mediaSession.metadata = new MediaMetadata({
           title: surahTitle,
           artist: recName,
           album: "Listen2Quran · 48 kHz Restored",
-          artwork: [{ src: "/assets/logo.png?v=36", sizes: "192x192", type: "image/png" }],
+          artwork: [{ src: "/assets/logo.png?v=71", sizes: "192x192", type: "image/png" }],
         });
-        navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
-      } catch (_) {}
-    }
+      }
+      navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
+      if (typeof navigator.mediaSession.setPositionState === "function") {
+        const dur = player.audio.duration;
+        const pos = player.audio.currentTime || 0;
+        if (Number.isFinite(dur) && dur > 0 && pos >= 0 && pos <= dur) {
+          navigator.mediaSession.setPositionState({
+            duration: dur,
+            playbackRate: 1.0,
+            position: pos,
+          });
+        }
+      }
+    } catch (_) {}
   }
-
 }
 
 async function playSurah(rec, num, startAt = 0, opts = {}) {
@@ -2117,29 +2160,47 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   state.currentSurah = num;
   state.compareReciterId = rec.id;
   state.compareSurah = num;
-  if (state.view === "compare") {
-    openCompareView();
-    syncUrl(buildRoutePath("compare", { reciter: rec, surah: num }), { replace: true });
-  } else if (state.view === "reciter" && state.viewedReciter?.id === rec.id) {
-    syncUrl(buildRoutePath("reciter", { reciter: rec, surah: num, includeSurah: true }), {
-      replace: Boolean(opts.replaceHistory || opts.autoplay),
-    });
-  }
-  renderPlayerUI();
-  syncSurahPlayingCards();
-  quranTimeline.syncTrack(rec, num);
+
+  // CRITICAL FOR MOBILE SCREEN-OFF / MINIMIZED CONTINUITY:
+  // Reassign audio.src and call audio.play() SYNCHRONOUSLY BEFORE any DOM, history, or fetch work
+  // so Android Chrome & iOS Safari keep the active hardware audio session & wake lock unbroken.
   const streamUrl = getStreamUrl(rec, num);
   const fallbackUrl = getFallbackAudioUrl(rec, num, false);
-  try {
-    await player.playTrack(streamUrl, startAt);
-    state.pendingAutoplay = false;
+  const playPromise = player.playTrack(streamUrl, startAt);
+  syncMediaSession(rec, num, true);
+
+  if (document.hidden) {
+    // Defer heavy DOM/canvas/timing work until the user wakes the screen or returns to the tab.
+    state._needsUiSyncOnVisible = true;
+  } else {
+    state._needsUiSyncOnVisible = false;
+    if (state.view === "compare") {
+      openCompareView();
+      syncUrl(buildRoutePath("compare", { reciter: rec, surah: num }), { replace: true });
+    } else if (state.view === "reciter" && state.viewedReciter?.id === rec.id) {
+      syncUrl(buildRoutePath("reciter", { reciter: rec, surah: num, includeSurah: true }), {
+        replace: Boolean(opts.replaceHistory || opts.autoplay),
+      });
+    }
     renderPlayerUI();
     syncSurahPlayingCards();
+    quranTimeline.syncTrack(rec, num);
+  }
+
+  try {
+    await playPromise;
+    state.pendingAutoplay = false;
+    state._pendingBgResume = false;
+    syncMediaSession(rec, num, true);
+    if (!document.hidden) {
+      renderPlayerUI();
+      syncSurahPlayingCards();
+    }
   } catch (err) {
     if ((err && err.name === "AbortError") || state.currentSurah !== num || state.playingReciter !== rec) return;
     if (err && err.name === "NotAllowedError" && opts.autoplay) {
       state.pendingAutoplay = true;
-      renderPlayerUI();
+      if (!document.hidden) renderPlayerUI();
       const unlockAutoplay = (ev) => {
         document.removeEventListener("pointerdown", unlockAutoplay, true);
         document.removeEventListener("keydown", unlockAutoplay, true);
@@ -2157,19 +2218,36 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
       try {
         await player.playTrack(fallbackUrl, startAt);
         state.pendingAutoplay = false;
-        renderPlayerUI();
-        renderSurahs();
+        state._pendingBgResume = false;
+        syncMediaSession(rec, num, true);
+        if (!document.hidden) {
+          renderPlayerUI();
+          renderSurahs();
+        }
         return;
       } catch (fallbackErr) {
         if ((fallbackErr && fallbackErr.name === "AbortError") || state.currentSurah !== num || state.playingReciter !== rec) return;
         if (fallbackErr && fallbackErr.name === "NotAllowedError" && opts.autoplay) {
           state.pendingAutoplay = true;
-          renderPlayerUI();
+          if (!document.hidden) renderPlayerUI();
           return;
         }
       }
     }
-    if (!opts.autoplay) showToast(t("audioError"));
+    if (document.hidden && opts.fromEnded) {
+      // Transient background network/autoplay hiccup: retry once on canplay or when visible.
+      state._pendingBgResume = true;
+      const retryOnReady = () => {
+        if (!state._pendingBgResume || state.currentSurah !== num || state.playingReciter !== rec) return;
+        player.audio.play().then(() => {
+          state._pendingBgResume = false;
+          syncMediaSession(rec, num, true);
+        }).catch(() => {});
+      };
+      player.audio.addEventListener("canplay", retryOnReady, { once: true });
+      return;
+    }
+    if (!opts.autoplay && !document.hidden) showToast(t("audioError"));
   }
 }
 
@@ -4127,18 +4205,41 @@ function bindEvents() {
   let lastWarmedNextKey = "";
   let lastSavedSec = -1;
   let lastTimeStr = "";
+  let lastAutoAdvancedTrack = "";
+  let lastAutoAdvancedAt = 0;
   const timeReadoutEl = $("timeReadout");
+
+  const advanceOnTrackEnd = () => {
+    if (state.loop || !state.playingReciter || !state.currentSurah) return;
+    const key = `${state.playingReciter.id}:${state.currentSurah}`;
+    const now = Date.now();
+    if (lastAutoAdvancedTrack === key && (now - lastAutoAdvancedAt) < 3000) return;
+    lastAutoAdvancedTrack = key;
+    lastAutoAdvancedAt = now;
+    stepSurah(1, { replaceHistory: true, fromEnded: true });
+  };
+
   player.audio.addEventListener("timeupdate", () => {
     const cur = player.audio.currentTime || 0;
     const dur = player.audio.duration || 0;
     const curSec = Math.floor(cur);
-    const timeStr = `${formatTime(cur)} / ${formatTime(dur)}`;
-    if (timeStr !== lastTimeStr) {
-      lastTimeStr = timeStr;
-      timeReadoutEl.textContent = timeStr;
+
+    // Background / screen-off seamless handoff: advance 0.25s before audio goes dry so
+    // mobile Chrome & Safari never tear down the active audio wake lock before `ended` fires.
+    if (document.hidden && !state.loop && !player.audio.paused && dur > 3 && cur > 1 && (dur - cur) <= 0.25) {
+      advanceOnTrackEnd();
+      return;
     }
-    if (dur > 0) seekEl.value = String(Math.round((cur / dur) * 1000));
-    syncSeekFill();
+
+    if (!document.hidden) {
+      const timeStr = `${formatTime(cur)} / ${formatTime(dur)}`;
+      if (timeStr !== lastTimeStr) {
+        lastTimeStr = timeStr;
+        timeReadoutEl.textContent = timeStr;
+      }
+      if (dur > 0) seekEl.value = String(Math.round((cur / dur) * 1000));
+      syncSeekFill();
+    }
     if (state.playingReciter && state.currentSurah && curSec > 3 && curSec % 5 === 0 && curSec !== lastSavedSec) {
       lastSavedSec = curSec;
       safeSet("l2q_last", JSON.stringify({ recId: state.playingReciter.id, num: state.currentSurah, time: curSec }));
@@ -4158,21 +4259,68 @@ function bindEvents() {
       }
     }
   });
-  player.audio.addEventListener("progress", syncSeekFill);
-  player.audio.addEventListener("loadedmetadata", syncSeekFill);
-  player.audio.addEventListener("waiting", () => setBuffering(true));
-  player.audio.addEventListener("playing", () => { setBuffering(false); if (state.view === "reciter") renderSurahs(); quranTimeline.startLoop(); });
-  player.audio.addEventListener("canplay", () => setBuffering(false));
-  player.audio.addEventListener("pause", () => { setBuffering(false); if (state.view === "reciter") renderSurahs(); quranTimeline.stopLoop(); });
-  player.audio.addEventListener("seeked", () => quranTimeline.tick(performance.now()));
-  player.audio.addEventListener("error", () => setBuffering(false));
-  player.audio.addEventListener("ended", () => { if (!state.loop) stepSurah(1, { replaceHistory: true }); });
+  player.audio.addEventListener("progress", () => { if (!document.hidden) syncSeekFill(); });
+  player.audio.addEventListener("loadedmetadata", () => {
+    if (!document.hidden) syncSeekFill();
+    syncMediaSession(state.playingReciter, state.currentSurah, !player.audio.paused);
+  });
+  player.audio.addEventListener("waiting", () => { if (!document.hidden) setBuffering(true); });
+  player.audio.addEventListener("playing", () => {
+    syncMediaSession(state.playingReciter, state.currentSurah, true);
+    if (!document.hidden) {
+      setBuffering(false);
+      if (state.view === "reciter") renderSurahs();
+      quranTimeline.startLoop();
+    }
+  });
+  player.audio.addEventListener("canplay", () => { if (!document.hidden) setBuffering(false); });
+  player.audio.addEventListener("pause", () => {
+    if (player._isSwitchingTrack) return;
+    syncMediaSession(state.playingReciter, state.currentSurah, false);
+    if (!document.hidden) {
+      setBuffering(false);
+      if (state.view === "reciter") renderSurahs();
+      quranTimeline.stopLoop();
+    }
+  });
+  player.audio.addEventListener("seeked", () => {
+    syncMediaSession(state.playingReciter, state.currentSurah, !player.audio.paused);
+    if (!document.hidden) quranTimeline.tick(performance.now());
+  });
+  player.audio.addEventListener("error", () => { if (!document.hidden) setBuffering(false); });
+  player.audio.addEventListener("ended", advanceOnTrackEnd);
   if ("mediaSession" in navigator) {
     try {
-      navigator.mediaSession.setActionHandler("play", () => playBtn.click());
-      navigator.mediaSession.setActionHandler("pause", () => playBtn.click());
-      navigator.mediaSession.setActionHandler("previoustrack", () => stepSurah(-1));
-      navigator.mediaSession.setActionHandler("nexttrack", () => stepSurah(1));
+      navigator.mediaSession.setActionHandler("play", () => {
+        if (player.audio.paused) {
+          player.togglePlay().then(() => {
+            syncMediaSession(state.playingReciter, state.currentSurah, true);
+            if (!document.hidden) renderPlayerUI();
+          }).catch(() => {});
+        }
+      });
+      navigator.mediaSession.setActionHandler("pause", () => {
+        if (!player.audio.paused) {
+          player.togglePlay().then(() => {
+            syncMediaSession(state.playingReciter, state.currentSurah, false);
+            if (!document.hidden) renderPlayerUI();
+          }).catch(() => {});
+        }
+      });
+      navigator.mediaSession.setActionHandler("previoustrack", () => stepSurah(-1, { replaceHistory: true }));
+      navigator.mediaSession.setActionHandler("nexttrack", () => stepSurah(1, { replaceHistory: true }));
+      navigator.mediaSession.setActionHandler("seekbackward", (d) => {
+        const offset = (d && d.seekOffset) || 10;
+        player.seek(Math.max(0, (player.audio.currentTime || 0) - offset));
+      });
+      navigator.mediaSession.setActionHandler("seekforward", (d) => {
+        const offset = (d && d.seekOffset) || 10;
+        const dur = player.audio.duration || 0;
+        if (dur > 0) player.seek(Math.min(dur - 0.5, (player.audio.currentTime || 0) + offset));
+      });
+      navigator.mediaSession.setActionHandler("seekto", (d) => {
+        if (d && Number.isFinite(d.seekTime)) player.seek(d.seekTime);
+      });
     } catch (_) {}
   }
 
@@ -4205,6 +4353,21 @@ function bindEvents() {
       if (state.view === "compare") {
         drawABOverview(true);
         startABVisualizer();
+      }
+      if (state._pendingBgResume && state.playingReciter && state.currentSurah && player.audio.paused) {
+        state._pendingBgResume = false;
+        player.audio.play().catch(() => {});
+      } else if (!state.loop && state.playerActive && player.audio.ended) {
+        advanceOnTrackEnd();
+      }
+      if (state._needsUiSyncOnVisible && state.playingReciter && state.currentSurah) {
+        state._needsUiSyncOnVisible = false;
+        if (state.view === "reciter" && state.viewedReciter?.id === state.playingReciter.id) {
+          syncUrl(buildRoutePath("reciter", { reciter: state.playingReciter, surah: state.currentSurah, includeSurah: true }), { replace: true });
+        }
+        renderPlayerUI();
+        syncSurahPlayingCards();
+        quranTimeline.syncTrack(state.playingReciter, state.currentSurah);
       }
       if (state.playerActive && state.ayahStripOpen && !player.audio.paused) {
         quranTimeline.startLoop();

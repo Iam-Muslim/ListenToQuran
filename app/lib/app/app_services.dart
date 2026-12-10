@@ -24,6 +24,7 @@ class AppServices {
   MediaSessionBridge? mediaSession;
   final AudioRedirectResolver redirectResolver;
   final TimingSystem timing;
+  VoidCallback? _langListener;
 
   AppServices({
     required this.log,
@@ -109,12 +110,14 @@ class AppServices {
     );
 
     var lastNotifLang = storage.lang;
-    storage.addListener(() {
+    void onLangChanged() {
       if (storage.lang != lastNotifLang) {
         lastNotifLang = storage.lang;
         services.mediaSession?.refreshMetadata();
       }
-    });
+    }
+    services._langListener = onLangChanged;
+    storage.addListener(onLangChanged);
 
     // Defer disk scans, background cache init, audio session, artwork copy, and OS media service
     // so Flutter paints Frame 1 immediately with zero startup stall.
@@ -141,6 +144,10 @@ class AppServices {
   }
 
   void dispose() {
+    if (_langListener != null) {
+      storage.removeListener(_langListener!);
+      _langListener = null;
+    }
     mediaSession?.detach();
     redirectResolver.dispose();
     timing.dispose();

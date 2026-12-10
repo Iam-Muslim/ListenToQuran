@@ -39,6 +39,8 @@ class _LibraryViewState extends State<LibraryView> {
         content: TextField(
           controller: controller,
           autofocus: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (v) => Navigator.pop(ctx, v),
           decoration: InputDecoration(
             hintText: l10n.isAr ? 'مثال: سور الصباح' : 'e.g. Friday Surahs',
           ),
@@ -55,7 +57,7 @@ class _LibraryViewState extends State<LibraryView> {
         ],
       ),
     );
-    controller.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), controller.dispose);
     if (name != null && name.trim().isNotEmpty) {
       final created = await services.playlists.createPlaylist(name);
       if (context.mounted) {
@@ -262,7 +264,16 @@ class _LibraryViewState extends State<LibraryView> {
                         ],
                       ),
                       onTap: () {
-                          audio.playQueue(recent, startIndex: i);
+                          if (audio.currentTrack?.saveKey == recent[i].saveKey) {
+                            if (!audio.isPlaying) audio.play();
+                            NowPlayingSheet.open(context);
+                            return;
+                          }
+                          audio.playQueue(
+                            recent,
+                            startIndex: i,
+                            resumeSavedPosition: true,
+                          );
                           NowPlayingSheet.open(context);
                         },
                     ),
