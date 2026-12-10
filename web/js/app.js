@@ -1552,8 +1552,13 @@ const bulkDownloader = (() => {
 
   async function handleClick(e, btn, rec) {
     if (!rec) return;
+    // Primary (1-click, 100% automated on all devices): direct pre-built ZIP download
+    if (rec.download_all_zip_url) {
+      trackDownloadBeacon(rec);
+      return;
+    }
+    // Fallback when reciter has no ZIP yet: direct folder streaming (Chrome/Edge/Android) or HF folder
     if (!("showDirectoryPicker" in window)) {
-      if (rec.download_all_zip_url) trackDownloadBeacon(rec);
       return;
     }
     e.preventDefault();
@@ -1563,6 +1568,12 @@ const bulkDownloader = (() => {
       else showToast(state.lang === "ar" ? "يوجد تحميل جارٍ لقارئ آخر — أوقفه أولاً" : "Another download is in progress — cancel it first");
       return;
     }
+
+    showToast(
+      state.lang === "ar"
+        ? "اختر أو أنشئ مجلداً فرعياً (مثل Quran) — المتصفح يمنع اختيار Downloads أو Music مباشرة"
+        : "Pick or create a subfolder (e.g. Quran) — browsers block selecting Downloads or Music directly"
+    );
 
     const startedAt = Date.now();
     try {
