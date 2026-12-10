@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "include": [
+    "/*"
+  ],
+  "exclude": [
+    "/css/*",
+    "/js/*",
+    "/assets/*",
+    "/sw.js",
+    "/robots.txt",
+    "/manifest.webmanifest",
+    "/llms.txt",
+    "/llms-full.txt",
+    "/docs.html",
+    "/privacy-policy.html",
+    "/api/v1/reciters.json"
+  ]
+}

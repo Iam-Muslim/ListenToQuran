@@ -1,7 +1,24 @@
-import { API_CORS, SOURCE_DATASET, buildSurahPayload, corsPreflight, findReciter, loadLiveCatalog, resolveApiOrigin, withEdgeCache } from "../../_catalog.js";
+import {
+  SOURCE_DATASET,
+  buildSurahPayload,
+  corsPreflight,
+  findReciter,
+  getCatalogUpdated,
+  getCatalogVersion,
+  jsonError,
+  jsonResponse,
+  loadLiveCatalog,
+  makeWeakEtag,
+  resolveApiOrigin,
+  withEdgeCache,
+} from "../../_catalog.js";
 
 export function onRequestOptions() {
   return corsPreflight();
+}
+
+export async function onRequestHead(context) {
+  return onRequestGet(context);
 }
 
 export async function onRequestGet(context) {
@@ -11,20 +28,33 @@ export async function onRequestGet(context) {
 async function _handleGet(context) {
   const num = Number(context.params.number);
   if (!Number.isInteger(num) || num < 1 || num > 114) {
-    return new Response(JSON.stringify({ error: "Surah number must be an integer between 1 and 114" }), { status: 400, headers: API_CORS });
+    return jsonError(400, "invalid_surah", "Surah number must be an integer between 1 and 114.", {}, context.request);
   }
   const origin = resolveApiOrigin(context);
   const { catalog, source } = await loadLiveCatalog(context);
   const rec = findReciter(catalog, context.params.reciter);
   if (!rec) {
-    return new Response(JSON.stringify({ error: "Reciter not found" }), { status: 404, headers: API_CORS });
+    return jsonError(404, "reciter_not_found", "Unknown reciter slug or id.", {}, context.request);
   }
   const avail = Array.isArray(rec.available_surahs) && rec.available_surahs.length ? rec.available_surahs : null;
   if (avail && !avail.includes(num)) {
-    return new Response(JSON.stringify({ error: "Surah not available for this reciter yet" }), { status: 404, headers: API_CORS });
+    return jsonError(404, "surah_unavailable", "Surah not available for this reciter yet.", { reciter: rec.slug || rec.id, surah: num }, context.request);
   }
-  return new Response(
-    JSON.stringify({ ...buildSurahPayload(rec, num, origin), base_url: origin, source_dataset: SOURCE_DATASET }, null, 2),
-    { status: 200, headers: { ...API_CORS, "X-Catalog-Source": source } }
+  const payload = buildSurahPayload(rec, num, origin);
+  const etag = makeWeakEtag(
+    "surah",
+    payload.reciter_slug,
+    num,
+    getCatalogVersion(catalog),
+    getCatalogUpdated(catalog)
+  );
+  return jsonResponse(
+    { ...payload, base_url: origin, source_dataset: SOURCE_DATASET },
+    {
+      cacheControl: "public, max-age=300, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400",
+      etag,
+      headers: { "X-Catalog-Source": source },
+      request: context.request,
+    }
   );
 }

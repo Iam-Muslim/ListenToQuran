@@ -10,9 +10,10 @@ What it does automatically:
    - Tier 1 (Default stream & download): `<Reciter>/m4a/<001>.m4a` -> `stream_base_url`, `stream_available_surahs`
    - Tier 2 (Fallback 1): `<Reciter>/flac_refined/<001>.flac` -> `refined_base_url`, `refined_available_surahs`
    - Tier 3 (Fallback 2): `<Reciter>/<001>.flac` -> `master_base_url`
-4. Auto-discovers brand-new reciter folders (ignoring EXCLUDED_FOLDERS), reads ATTRIBUTION.txt for
+4. Migrates any legacy `api-staging.mp3quran.net` timing URLs to production `api.mp3quran.net`.
+5. Auto-discovers brand-new reciter folders (ignoring EXCLUDED_FOLDERS), reads ATTRIBUTION.txt for
    BOTH MP3Quran and Quran.com sources, and resolves `original_base_url`, `timing_base_url`, and Arabic name.
-5. Auto-bumps `version` (e.g. 1.7 -> 1.8) & `updated` date, and uploads in-memory ONLY if something changed.
+6. Auto-bumps `version` (e.g. 1.13 -> 1.14) & `updated` date, and uploads in-memory ONLY if something changed.
 
 Usage:
   python sync_catalog.py --dry-run          # preview changes without uploading
@@ -37,12 +38,14 @@ HF_ROOT_FOLDER = "Restored-Audios"
 M4A_SUBFOLDER = "m4a"
 REFINED_SUBFOLDER = "flac_refined"
 OPUS_SUBFOLDER = "opus"
+MP3QURAN_API_BASE = "https://api.mp3quran.net"
 EXCLUDED_FOLDERS = {
     "AbdulBaset_AbdulSamad_Murattal",
 }
 # ==================================================================
 
-UA = "Mozilla/5.0 (compatible; Listen2Quran-CatalogSync/2.1)"
+UA = "Mozilla/5.0 (compatible; Listen2Quran-CatalogSync/2.2)"
+_MP3QURAN_RECITATIONS_CACHE = None
 
 
 def load_hf_token() -> str:
@@ -57,9 +60,15 @@ def load_hf_token() -> str:
 
 
 def http_get_text(url: str, timeout: int = 20) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json, text/plain, */*"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8")
+
+
+def normalize_mp3quran_url(url: str | None) -> str | None:
+    if not url:
+        return url
+    return re.sub(r"^https?://api-staging\.mp3quran\.net\b", MP3QURAN_API_BASE, str(url).strip(), flags=re.IGNORECASE)
 
 
 def bump_minor_version(ver: str) -> str:
@@ -81,29 +90,32 @@ def human_name_from_folder(folder_name: str) -> str:
     return re.sub(r"[_-]+", " ", cleaned).strip()
 
 
+def load_mp3quran_recitations() -> list:
+    """Fetches all MP3Quran v4 recitations once via ?all=true and caches them in memory."""
+    global _MP3QURAN_RECITATIONS_CACHE
+    if _MP3QURAN_RECITATIONS_CACHE is not None:
+        return _MP3QURAN_RECITATIONS_CACHE
+    try:
+        data = json.loads(http_get_text(f"{MP3QURAN_API_BASE}/v4/recitations?all=true", timeout=20))
+        _MP3QURAN_RECITATIONS_CACHE = data.get("data", []) or []
+    except Exception:
+        _MP3QURAN_RECITATIONS_CACHE = []
+    return _MP3QURAN_RECITATIONS_CACHE
+
+
 def lookup_mp3quran_v4_by_server(server_url: str):
     """Finds matching MP3Quran v4 timing URL + Arabic name from a server URL like .../audio/maher-muaiqly/r1."""
-    m = re.search(r"/audio/([^/]+/[^/?#]+)", server_url or "")
-    if not m:
-        return None, None
-    target_code = m.group(1).lower().rstrip("/")
-    base = "https://api-staging.mp3quran.net"
-    url = f"{base}/v4/recitations"
-    try:
-        for _ in range(15):
-            if not url:
-                break
-            if url.startswith("/"):
-                url = base + url
-            data = json.loads(http_get_text(url, timeout=15))
-            for item in data.get("data", []):
-                if str(item.get("code", "")).lower().rstrip("/") == target_code:
-                    timing_url = f"{base}/v4/recitations/{item['id']}" if item.get("has_ayah_timings") else None
-                    name_ar = (item.get("reciter") or {}).get("name")
-                    return timing_url, name_ar
-            url = (data.get("links") or {}).get("next")
-    except Exception:
-        pass
+    norm_server = (server_url or "").strip().rstrip("/").lower()
+    m = re.search(r"/audio/([^/]+/[^/?#]+)", norm_server)
+    target_code = m.group(1).lower().rstrip("/") if m else None
+    for item in load_mp3quran_recitations():
+        item_code = str(item.get("code", "")).lower().rstrip("/")
+        audio_base = str((item.get("audio") or {}).get("base", "")).strip().rstrip("/").lower()
+        if (target_code and item_code == target_code) or (norm_server and audio_base == norm_server):
+            rec_ref = item.get("code") or item.get("id")
+            timing_url = f"{MP3QURAN_API_BASE}/v4/recitations/{rec_ref}" if item.get("has_ayah_timings") else None
+            name_ar = (item.get("reciter") or {}).get("name")
+            return timing_url, name_ar
     return None, None
 
 
@@ -203,7 +215,7 @@ def main():
             if folder_name not in m4a_zips or parts[2] == f"{folder_name}.zip":
                 m4a_zips[folder_name] = parts[2]
 
-    all_folders = set(flacs.keys()) | set(refined_flacs.keys()) | set(m4as.keys())
+    all_folders = set(flacs.keys()) | set(refined_flacs.keys()) | set(m4as.keys()) | set(opuses.keys())
     if not all_folders:
         raise RuntimeError("Safety abort: HF scan returned 0 reciter folders — refusing to wipe catalog.json!")
 
@@ -229,12 +241,19 @@ def main():
         r_set = refined_flacs.get(folder_name, set())
         m_set = m4as.get(folder_name, set())
         o_set = opuses.get(folder_name, set())
-        avail_set = f_set | r_set | m_set
+        avail_set = f_set | r_set | m_set | o_set
         avail = sorted(avail_set)
         m4a_avail = sorted(avail_set & m_set)
         opus_avail = sorted(avail_set & o_set)
         refined_avail = sorted(avail_set & r_set)
         master_base = rec["master_base_url"].rstrip("/")
+
+        # Migrate any legacy api-staging.mp3quran.net URLs to production api.mp3quran.net
+        old_timing = rec.get("timing_base_url")
+        new_timing = normalize_mp3quran_url(old_timing)
+        if old_timing != new_timing:
+            changes.append(f"{rec['slug']}: timing_base_url migrated to production api.mp3quran.net")
+            rec["timing_base_url"] = new_timing
 
         if rec.get("available_surahs") != avail:
             changes.append(f"{rec['slug']}: surahs {len(rec.get('available_surahs', []))} -> {len(avail)}")
@@ -293,7 +312,7 @@ def main():
         r_set = refined_flacs.get(folder_name, set())
         m_set = m4as.get(folder_name, set())
         o_set = opuses.get(folder_name, set())
-        avail_set = f_set | r_set | m_set
+        avail_set = f_set | r_set | m_set | o_set
         avail = sorted(avail_set)
         m4a_avail = sorted(avail_set & m_set)
         opus_avail = sorted(avail_set & o_set)

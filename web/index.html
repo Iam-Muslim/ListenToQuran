@@ -304,7 +304,11 @@
               <span class="api-meta-sep" aria-hidden="true">·</span>
               <span>HTTP 206</span>
               <span class="api-meta-sep" aria-hidden="true">·</span>
-              <a href="https://listen2quraan.pages.dev/openapi.json" target="_blank" rel="noopener">OpenAPI 3</a>
+              <span>ETag / 304</span>
+              <span class="api-meta-sep" aria-hidden="true">·</span>
+              <a href="https://listen2quraan.pages.dev/openapi.json" target="_blank" rel="noopener">OpenAPI 3.1</a>
+              <span class="api-meta-sep" aria-hidden="true">·</span>
+              <a href="/docs.html" target="_blank" rel="noopener">Interactive Docs</a>
             </div>
           </div>
 
@@ -398,7 +402,7 @@
             </div>
           </div>
         </div>
-        <div class="api-foot"><strong>Errors:</strong> <code>400</code> invalid surah/level · <code>404</code> not found or <code>timing_unavailable</code>. <strong>Source:</strong> <a href="https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text" target="_blank" rel="noopener">Hugging Face archive</a> — always route via <code>/api/v1/</code> &amp; <code>/audio/</code>.</div>
+        <div class="api-foot"><strong>Errors (<code>no-store</code>):</strong> <code>400</code> invalid/<code>unknown_parameter</code> · <code>404</code> not found, <code>format_unavailable</code>, or <code>timing_unavailable</code> · <code>502</code> upstream error. <strong>Docs:</strong> <a href="/docs.html" target="_blank" rel="noopener">/docs.html</a> · <a href="/llms-full.txt" target="_blank" rel="noopener">/llms-full.txt</a> — always route via <code>/api/v1/</code> &amp; <code>/audio/</code>.</div>
       </div>
 
       <div id="apiPromptModal" class="api-modal-backdrop" role="dialog" aria-modal="true" aria-label="Prompt Preview">
@@ -486,6 +490,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=109"></script>
+  <script defer src="/js/app.js?v=110"></script>
 </body>
 </html>

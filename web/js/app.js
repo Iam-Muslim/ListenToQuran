@@ -2775,32 +2775,35 @@ function buildApiAiPrompt(scope) {
   const ver = state.catalog?.version || "";
   const top = `# Listen2Quran Open API
 Base URL: ${base}
-Auth & CORS: Free, keyless, Access-Control-Allow-Origin: *, HTTP 206 byte-range seeking.
-Docs index: ${base}/llms.txt
+Auth & CORS: Free, keyless, Access-Control-Allow-Origin: *, GET/HEAD/OPTIONS, ETag (If-None-Match -> 304), HTTP 206 byte-range seeking.
+Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${base}/llms-full.txt
 
 ## Integration Rules
 - Always use ${base} as the permanent API base URL in production apps.
 - Never hardcode Hugging Face URLs (${SOURCE_DATASET_URL}); always route through /api/v1/ and /audio/.
-- Bootstrap once via GET /api/v1/catalog (~15 KB gzipped) and cache locally; poll GET /api/v1/health to check \`version\` (currently ${ver}).
-- Always check \`reciter.available_surahs\` before requesting a surah.`;
+- Bootstrap once via GET /api/v1/catalog (~4 KB gzipped) and cache locally; send ETag in If-None-Match for 304, or poll GET /api/v1/health to check \`version\` (currently ${ver}).
+- Always check \`reciter.available_surahs\` before requesting a surah; language falls back to Accept-Language when ?lang= is omitted.
+- Errors always return Cache-Control: no-store and \`{ error, message, status, request_id, field? }\` (unknown query params return 400 \`unknown_parameter\`).`;
 
   const audio = `
-## Audio Endpoints (${totalRecs} reciters)
+## Audio & Catalog Endpoints (${totalRecs} reciters)
+- GET /api/v1 — Self-describing API index and endpoint directory.
 - GET /api/v1/catalog (?lang=en|ar) — All reciters, url_templates, and all 114 suwar in 1 call.
-- GET /api/v1/reciters (?lang=en|ar&recommended=true&rewayah=hafs) — Reciter list with \`slug\`, \`available_surahs\`, \`stream_available_surahs\`, \`has_timing\`, \`timing_provider\`.
+- GET /api/v1/reciters (?lang=en|ar&recommended=true&rewayah=hafs&has=timing|original&country=&surah=1..114&q=) — Filterable reciter list (diacritic-tolerant Arabic/English search).
 - GET /api/v1/reciters/{slug} — Reciter profile + \`audio_files[]\`.
 - GET /api/v1/suwar — All 114 surahs (number, name_ar, name_en, ayahs).
-- GET /api/v1/surah/{slug}/{surah} — Returns \`audio_url\`, \`stream_url\` (fast-start M4A), \`download_url\`, \`timing_url\`.
-- GET|HEAD /audio/{slug}/{surah} — HTTP 302 redirect to fast-start .m4a (append .flac for lossless 48 kHz master, or ?download=1).
-- GET /api/v1/health — \`{ status, version, updated, total_reciters, total_surahs }\`.`;
+- GET /api/v1/surah/{slug}/{surah} — Returns \`audio_url\`, \`master_audio_url\`, \`stream_url\`, \`download_url\`, \`timing_url\`.
+- GET|HEAD /audio/{slug}/{surah} — HTTP 302 redirect to fast-start .m4a (append .flac for lossless 48 kHz master, ?download=1 for attachment, or ?source=original).
+- GET /api/v1/health (?live=1) — \`{ status: "ok"|"degraded"|"unavailable", version, updated, total_reciters, total_surahs }\`.`;
 
   const timing = `
 ## Timing & Sync Endpoints
 - Always guard with \`reciter.has_timing\` before calling timing endpoints; unavailable reciters return HTTP 404 \`{ error: "timing_unavailable", has_timing: false }\`.
-- GET /api/v1/timing/{slug}/{surah}?level=letter|word|ayah
-  - \`mp3quran_v4\` -> \`data.letters[] = [ayah, word_idx, letter_idx, start_ms, end_ms, aligned, conf]\`
-  - \`quran_com_v4\` -> \`data.timestamps[].segments[] = [word_idx, start_ms, end_ms]\`
-- GET /api/v1/text/{surah} — Official Hafs Uthmani text (\`data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]\`) aligned 1-to-1 with timing indices.`;
+- GET /api/v1/timing/{slug}/{surah}?level=letter|word|ayah|phoneme&format=canonical|raw&include=text&ayah=1-3&from_ms=&to_ms=&at_ms=
+  - Pass \`?format=canonical\` for ONE unified integer-ms schema across both \`mp3quran_v4\` and \`quran_com_v4\` (\`data.words[] = [ayah, word_idx, start_ms, end_ms]\`, \`data.ayahs[] = [ayah, start_ms, end_ms]\`, \`data.letters[]\`).
+  - Pass \`?include=text\` to embed aligned Uthmani Quran text in the same 1 HTTP request.
+  - Keep repeated words in playback order (do not collapse into a Map) and clear highlight during pauses.
+- GET /api/v1/text/{surah}?riwayah=hafs&ayah=1-3&coordinates=own|hafs — Official Uthmani text (\`data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]\`) aligned 1-to-1 with timing indices.`;
 
   if (scope === "audio") return `${top}\n${audio}`;
   if (scope === "timing") return `${top}\n${timing}`;
@@ -2823,7 +2826,7 @@ function getApiEndpoints() {
       id: "catalog", group: "core", method: "GET", badge: "",
       pathHtml: "/api/v1/catalog",
       title: "Catalog",
-      note: "All reciters, url_templates & 114 suwar in one ~15 KB call.",
+      note: "All reciters, url_templates & 114 suwar in one ~4 KB gzipped call (ETag/304).",
       desc: "Fetch once on app startup and cache locally for 0 ms navigation. Poll /api/v1/health to check catalog version updates.",
       params: ["lang"],
       buildUrl: (p) => `${base}/api/v1/catalog${p.lang === "ar" ? "?lang=ar" : ""}`,
@@ -2861,7 +2864,7 @@ function getApiEndpoints() {
       pathHtml: "/api/v1/timing/<em>{slug}</em>/<em>{surah}</em>",
       title: "Timing",
       note: "Millisecond timestamps synced 1-to-1 with /api/v1/text/{surah}.",
-      desc: "Unified timing over MP3Quran v4 (letter/word/ayah) and Quran.com v4 (word). Guard with reciter.has_timing; returns 404 { has_timing: false } if unavailable.",
+      desc: "Unified timing (letter/word/ayah/phoneme) with ?format=canonical, ?include=text (1-call sync), and ?ayah= / ?from_ms= / ?to_ms= / ?at_ms= slicing. Guard with reciter.has_timing.",
       params: ["reciter", "surah", "level"],
       schema: (rec) => {
         const ti = getApiReciterTimingInfo(rec);
@@ -2886,7 +2889,7 @@ function getApiEndpoints() {
       pathHtml: "/api/v1/text/<em>{surah}</em>",
       title: "Surah Text",
       note: "1-indexed ayah & word arrays matching /api/v1/timing/.",
-      desc: "Official Hafs Uthmani surah text aligned 1-to-1 with timing tuples. Edge-cached for 7 days.",
+      desc: "Official Uthmani surah text aligned 1-to-1 with timing tuples. Supports ?riwayah=hafs, ?ayah=1-3, and ?coordinates=own|hafs. Edge-cached for 7 days.",
       params: ["surah"],
       schema: () => `data.ayahs[] = [ayah_num, [[word_idx, uthmani, clean, global_id], ...]]`,
       buildUrl: (p) => `${base}/api/v1/text/${p.surah}`,
@@ -2899,7 +2902,7 @@ function getApiEndpoints() {
       id: "reciters", group: "ref", method: "GET", badge: "",
       pathHtml: "/api/v1/reciters",
       title: "Reciters",
-      note: "Filter by ?lang=ar, ?recommended=true, or ?rewayah=hafs.",
+      note: "Filter by ?has=timing|original, ?country=, ?surah=, ?q=, ?recommended=true, ?rewayah=.",
       desc: "Returns all published reciters with slugs, available_surahs, and timing flags.",
       params: ["lang", "recommended"],
       buildUrl: (p) => {
@@ -2967,7 +2970,7 @@ function getApiEndpoints() {
       pathHtml: "/api/v1/health",
       title: "Health",
       note: "Lightweight version check for local cache invalidation.",
-      desc: "Compare version against your cached /api/v1/catalog to refresh only when the catalog updates.",
+      desc: "Returns ok/degraded/503 status and catalog version for cache invalidation. Pass ?live=1 to bypass edge cache.",
       params: [],
       buildUrl: () => `${base}/api/v1/health`,
       sample: () => ({

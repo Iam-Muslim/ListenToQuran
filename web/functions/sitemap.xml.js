@@ -1,4 +1,4 @@
-import { loadLiveCatalog, withEdgeCache } from "./api/v1/_catalog.js";
+import { getCatalogUpdated, getPublishedReciters, loadLiveCatalog, withEdgeCache } from "./api/v1/_catalog.js";
 
 const SITE_ORIGIN = "https://listen2quran.app";
 
@@ -15,10 +15,14 @@ function urlEntry(loc, lastmod, priority) {
   return `  <url><loc>${escapeXml(loc)}</loc>${lastmod ? `<lastmod>${escapeXml(lastmod)}</lastmod>` : ""}<priority>${priority}</priority></url>`;
 }
 
+export async function onRequestHead(context) {
+  return onRequestGet(context);
+}
+
 export async function onRequestGet(context) {
   return withEdgeCache(context, 3600, async () => {
     const { catalog } = await loadLiveCatalog(context);
-    const updatedRaw = catalog?.updated || catalog?.updated_at || "";
+    const updatedRaw = getCatalogUpdated(catalog);
     const lastmod = /^\d{4}-\d{2}-\d{2}/.test(updatedRaw) ? updatedRaw.slice(0, 10) : "";
 
     const entries = [
@@ -27,8 +31,7 @@ export async function onRequestGet(context) {
       urlEntry(`${SITE_ORIGIN}/api`, lastmod, "0.9"),
     ];
 
-    for (const rec of (catalog?.reciters || [])) {
-      if (rec.published === false) continue;
+    for (const rec of getPublishedReciters(catalog)) {
       const slug = rec.slug || rec.id;
       if (!slug) continue;
       entries.push(urlEntry(`${SITE_ORIGIN}/${encodeURIComponent(slug)}`, lastmod, "0.8"));
@@ -40,6 +43,7 @@ export async function onRequestGet(context) {
       headers: {
         "Content-Type": "application/xml; charset=utf-8",
         "Cache-Control": "public, max-age=3600, s-maxage=3600",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   });

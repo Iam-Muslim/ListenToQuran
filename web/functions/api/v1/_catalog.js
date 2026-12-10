@@ -1,6 +1,13 @@
 const HF_CATALOG_URL = "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/catalog.json";
 export const API_ORIGIN = "https://listen2quraan.pages.dev";
 export const SOURCE_DATASET = "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text";
+export const MP3QURAN_API_ORIGIN = "https://api.mp3quran.net";
+
+export function normalizeTimingBaseUrl(url) {
+  const s = String(url || "").trim().replace(/\/$/, "");
+  if (!s) return "";
+  return s.replace(/^https?:\/\/api-staging\.mp3quran\.net\b/i, MP3QURAN_API_ORIGIN);
+}
 
 export function resolveApiOrigin(context) {
   try {
@@ -12,16 +19,152 @@ export function resolveApiOrigin(context) {
   return API_ORIGIN;
 }
 
+export function resolveLang(request) {
+  try {
+    const url = new URL(request.url);
+    const param = (url.searchParams.get("lang") || "").trim().toLowerCase();
+    if (param === "ar" || param.startsWith("ar-")) return "ar";
+    if (param === "en" || param.startsWith("en-")) return "en";
+  } catch (_) {}
+  const header = (request?.headers?.get("accept-language") || "").toLowerCase();
+  if (!header) return "en";
+  let arQ = -1;
+  let enQ = -1;
+  for (const part of header.split(",")) {
+    const [tagRaw, ...params] = part.trim().split(";");
+    const tag = (tagRaw || "").trim();
+    if (!tag) continue;
+    let q = 1;
+    for (const p of params) {
+      const m = p.trim().match(/^q=([0-9.]+)$/);
+      if (m) q = Number(m[1]);
+    }
+    if ((tag === "ar" || tag.startsWith("ar-")) && q > arQ) arQ = q;
+    if ((tag === "en" || tag.startsWith("en-")) && q > enQ) enQ = q;
+  }
+  return arQ > 0 && arQ >= enQ ? "ar" : "en";
+}
+
+export function validateQueryParams(url, allowedParams, request = null) {
+  const allowed = new Set(allowedParams);
+  for (const key of url.searchParams.keys()) {
+    if (!allowed.has(key)) {
+      return jsonError(
+        400,
+        "unknown_parameter",
+        `Unknown query parameter: ${key}`,
+        { field: key, allowed_parameters: [...allowed] },
+        request
+      );
+    }
+  }
+  return null;
+}
+
+export function normalizeSearchText(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function getRequestId(request) {
+  const cfRay = request?.headers?.get("cf-ray");
+  if (cfRay) return cfRay;
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// Pure CORS + security headers (intentionally excludes Cache-Control so errors are never cached publicly)
 export const API_CORS = {
   "Content-Type": "application/json; charset=utf-8",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Accept, Range",
-  "Cache-Control": "public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400",
+  "Access-Control-Allow-Headers": "Content-Type, Accept, Range, If-None-Match",
+  "Access-Control-Expose-Headers": "ETag, X-Catalog-Source, X-Edge-Cache, X-Request-Id, X-Timing-Provider, X-Timing-Level, X-Timing-Format",
+  "X-Content-Type-Options": "nosniff",
 };
 
+export const API_DEFAULT_CACHE = "public, max-age=300, stale-while-revalidate=3600, stale-if-error=86400";
+
 export function corsPreflight() {
-  return new Response(null, { status: 204, headers: API_CORS });
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...API_CORS,
+      "Access-Control-Max-Age": "86400",
+    },
+  });
+}
+
+export function jsonResponse(body, { status = 200, cacheControl = API_DEFAULT_CACHE, etag = null, headers = {}, request = null } = {}) {
+  const outHeaders = {
+    ...API_CORS,
+    "Cache-Control": cacheControl,
+    ...headers,
+  };
+  if (etag) outHeaders["ETag"] = etag;
+  if (request) outHeaders["X-Request-Id"] = getRequestId(request);
+  const payload = typeof body === "string" ? body : JSON.stringify(body);
+  return new Response(payload, { status, headers: outHeaders });
+}
+
+export function jsonError(status, code, message, extra = {}, request = null) {
+  const requestId = request ? getRequestId(request) : undefined;
+  return new Response(
+    JSON.stringify({
+      error: code,
+      message,
+      status,
+      ...(requestId ? { request_id: requestId } : {}),
+      ...extra,
+    }),
+    {
+      status,
+      headers: {
+        ...API_CORS,
+        "Cache-Control": "no-store",
+        ...(requestId ? { "X-Request-Id": requestId } : {}),
+      },
+    }
+  );
+}
+
+export async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: ctrl ? ctrl.signal : options.signal,
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function makeWeakEtag(...parts) {
+  const raw = parts.map((p) => String(p ?? "")).join("|");
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `W/"${(hash >>> 0).toString(16)}-${raw.length}"`;
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (!ifNoneMatch || !etag) return false;
+  if (ifNoneMatch.trim() === "*") return true;
+  const norm = (s) => s.trim().replace(/^W\//i, "");
+  const target = norm(etag);
+  return ifNoneMatch.split(",").some((tag) => norm(tag) === target);
 }
 
 const SURAHS = [
@@ -75,15 +218,35 @@ export function listAllSuwar() {
   return SURAHS.map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs }));
 }
 
+export function getPublishedReciters(catalog) {
+  return (catalog?.reciters || []).filter((r) => r && r.published !== false);
+}
+
+export function getCatalogVersion(catalog) {
+  return String(catalog?.version || catalog?.api_version || "");
+}
+
+export function getCatalogUpdated(catalog) {
+  return String(catalog?.updated || catalog?.updated_at || "");
+}
+
+export function getCatalogPipeline(catalog) {
+  if (catalog?.pipeline) return String(catalog.pipeline);
+  const firstEngine = getPublishedReciters(catalog).find((r) => r.restoration_engine)?.restoration_engine;
+  return firstEngine ? String(firstEngine) : "";
+}
+
 export function findReciter(catalog, idOrSlug) {
   const key = String(idOrSlug || "").trim().toLowerCase();
   if (!key) return null;
-  return (catalog.reciters || []).find(
+  const list = getPublishedReciters(catalog);
+  const exact = list.find(
     (r) =>
-      r.id.toLowerCase() === key ||
-      (r.slug && r.slug.toLowerCase() === key) ||
-      r.id.toLowerCase().startsWith(key + "-")
-  ) || null;
+      String(r.id || "").toLowerCase() === key ||
+      (r.slug && String(r.slug).toLowerCase() === key)
+  );
+  if (exact) return exact;
+  return list.find((r) => String(r.id || "").toLowerCase().startsWith(key + "-")) || null;
 }
 
 export function hasStreamForSurah(rec, num) {
@@ -104,27 +267,21 @@ export function hasRefinedForSurah(rec, num) {
   return false;
 }
 
-/**
- * Unified 3-tier audio resolution for BOTH streaming and downloading:
- *   1. Fast-start M4A (`m4a/001.m4a`) whenever available
- *   2. Refined FLAC (`flac_refined/001.flac`) if M4A is missing
- *   3. Raw FLAC (`001.flac`) if both M4A and refined FLAC are missing
- */
 export function resolveBestAudioTarget(rec, num) {
   const pad = String(num).padStart(3, "0");
   const streamBase = (rec?.stream_base_url || "").trim().replace(/\/$/, "");
   const refinedBase = (rec?.refined_base_url || "").trim().replace(/\/$/, "");
   const masterBase = (rec?.master_base_url || rec?.base_url || "").trim().replace(/\/$/, "");
+  const masterFmt = (rec?.master_format || "flac").replace(/^\./, "").toLowerCase();
 
   if (hasStreamForSurah(rec, num) && streamBase) {
-    const fmt = (rec.stream_format || "m4a").replace(/^\./, "");
-    return { url: `${streamBase}/${pad}.${fmt}`, format: fmt, tier: "m4a" };
+    const fmt = (rec.stream_format || "m4a").replace(/^\./, "").toLowerCase();
+    return { url: `${streamBase}/${pad}.${fmt}`, format: fmt, tier: fmt };
   }
   if (hasRefinedForSurah(rec, num) && refinedBase) {
-    return { url: `${refinedBase}/${pad}.flac`, format: "flac", tier: "flac_refined" };
+    return { url: `${refinedBase}/${pad}.${masterFmt}`, format: masterFmt, tier: `${masterFmt}_refined` };
   }
-  const masterFmt = (rec?.master_format || "flac").replace(/^\./, "");
-  return { url: `${masterBase}/${pad}.${masterFmt}`, format: masterFmt, tier: "flac" };
+  return { url: `${masterBase}/${pad}.${masterFmt}`, format: masterFmt, tier: masterFmt };
 }
 
 export function normalizeDisplayNameEn(name) {
@@ -139,14 +296,17 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     ? rec.available_surahs
     : Array.from({ length: 114 }, (_, i) => i + 1);
   const slug = rec.slug || rec.id;
-  const rewayahEn = rec.rewayah || rec.rewaya_en || "Hafs";
-  const rewayahAr = rec.rewayah_ar || rec.rewaya_ar || "حفص عن عاصم";
-  const styleVal = rec.style || rec.style_en || "Murattal";
+  const rewayahEn = rec.rewayah || rec.rewaya_en || "";
+  const rewayahAr = rec.rewayah_ar || rec.rewaya_ar || "";
+  const styleVal = rec.style || rec.style_en || "";
   const streamBase = (rec.stream_base_url || "").replace(/\/$/, "");
   const refinedBase = (rec.refined_base_url || "").replace(/\/$/, "");
   const masterBase = (rec.master_base_url || rec.base_url || "").replace(/\/$/, "");
   const hfTree = (rec.hf_tree_url || "").replace(/\/$/, "");
-  const m4aTreeUrl = streamBase && hfTree ? `${hfTree}/m4a` : hfTree;
+  const streamFmt = (rec.stream_format || "m4a").replace(/^\./, "").toLowerCase();
+  const masterFmt = (rec.master_format || "flac").replace(/^\./, "").toLowerCase();
+  const m4aTreeUrl = streamBase && hfTree ? `${hfTree}/${streamFmt}` : hfTree;
+  const timingBase = normalizeTimingBaseUrl(rec.timing_base_url);
 
   return {
     id: rec.id,
@@ -168,23 +328,23 @@ export function formatReciterSummary(rec, origin = API_ORIGIN, lang = "en") {
     refined_base_url: refinedBase || null,
     refined_available_surahs: Array.isArray(rec.refined_available_surahs) ? rec.refined_available_surahs : [],
     master_base_url: masterBase,
-    master_format: (rec.master_format || "flac").replace(/^\./, ""),
+    master_format: masterFmt,
     hf_tree_url: m4aTreeUrl,
     download_all_zip_url: rec.download_all_zip_url || null,
-    timing_base_url: rec.timing_base_url || null,
-    has_timing: Boolean(rec.timing_base_url),
-    timing_provider: !rec.timing_base_url
+    timing_base_url: timingBase || null,
+    has_timing: Boolean(timingBase),
+    timing_provider: !timingBase
       ? null
-      : (rec.timing_base_url.includes("mp3quran.net")
+      : (timingBase.includes("mp3quran.net")
           ? "mp3quran_v4"
-          : (rec.timing_base_url.includes("quran.com") ? "quran_com_v4" : "custom")),
+          : (timingBase.includes("quran.com") ? "quran_com_v4" : "custom")),
     surah_total: avail.length,
     surah_list: avail.join(","),
     available_surahs: avail,
     stream_available_surahs: Array.isArray(rec.stream_available_surahs)
       ? rec.stream_available_surahs
       : (streamBase ? avail : []),
-    stream_format: streamBase ? (rec.stream_format || "m4a") : "m4a",
+    stream_format: streamFmt,
     sample_rate_hz: rec.sample_rate_hz || 48000,
     channels: rec.channels || 1,
     original_source_name: rec.original_source_name || null,
@@ -200,10 +360,12 @@ export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
   const slug = rec.slug || rec.id;
   const streamBase = (rec.stream_base_url || "").replace(/\/$/, "");
   const hasStream = hasStreamForSurah(rec, num);
-  const streamFmt = (rec.stream_format || "m4a").replace(/^\./, "");
+  const streamFmt = (rec.stream_format || "m4a").replace(/^\./, "").toLowerCase();
+  const masterFmt = (rec.master_format || "flac").replace(/^\./, "").toLowerCase();
   const audioEndpoint = `${origin}/audio/${slug}/${pad}`;
   const streamUrl = hasStream && streamBase ? `${streamBase}/${pad}.${streamFmt}` : audioEndpoint;
   const meta = getSurahMeta(num);
+  const timingBase = normalizeTimingBaseUrl(rec.timing_base_url);
   return {
     reciter_id: rec.id,
     reciter_slug: slug,
@@ -212,17 +374,20 @@ export function buildSurahPayload(rec, num, origin = API_ORIGIN) {
     surah_number: num,
     surah: meta,
     audio_url: audioEndpoint,
+    master_audio_url: `${audioEndpoint}.${masterFmt}`,
     download_url: `${audioEndpoint}?download=1`,
     stream_url: streamUrl,
-    has_timing: Boolean(rec.timing_base_url),
-    timing_url: rec.timing_base_url ? `${origin}/api/v1/timing/${slug}/${num}` : null,
+    has_timing: Boolean(timingBase),
+    timing_url: timingBase ? `${origin}/api/v1/timing/${slug}/${num}` : null,
     stream_format: streamFmt,
+    master_format: masterFmt,
     sample_rate_hz: rec.sample_rate_hz || 48000,
     channels: rec.channels || 1,
   };
 }
 
 const CATALOG_MEM_TTL_MS = 300_000;
+const CATALOG_FETCH_TIMEOUT_MS = 5000;
 let _memCatalog = null;
 let _inFlightCatalog = null;
 
@@ -237,15 +402,23 @@ export async function loadLiveCatalog(context) {
 
   _inFlightCatalog = (async () => {
     try {
-      const res = await fetch(HF_CATALOG_URL, { cf: { cacheTtl: 300, cacheEverything: true } });
+      const res = await fetchWithTimeout(
+        HF_CATALOG_URL,
+        { cf: { cacheTtl: 300, cacheEverything: true } },
+        CATALOG_FETCH_TIMEOUT_MS
+      );
       if (res.ok) {
         const data = await res.json();
         if (data && Array.isArray(data.reciters) && data.reciters.length > 0) {
           _memCatalog = { catalog: data, source: "huggingface-live", expiresAt: Date.now() + CATALOG_MEM_TTL_MS };
           return { catalog: data, source: "huggingface-live" };
         }
+      } else {
+        console.warn("[listen2quran] HF catalog fetch non-OK", { status: res.status });
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn("[listen2quran] HF catalog fetch failed", { error: err?.message || String(err) });
+    }
 
     if (_memCatalog) {
       return { catalog: _memCatalog.catalog, source: `${_memCatalog.source}-stale` };
@@ -259,7 +432,9 @@ export async function loadLiveCatalog(context) {
         _memCatalog = { catalog: data, source: "bundled-fallback", expiresAt: Date.now() + 60_000 };
         return { catalog: data, source: "bundled-fallback" };
       }
-    } catch (_) {}
+    } catch (err) {
+      console.error("[listen2quran] Bundled fallback catalog failed", { error: err?.message || String(err) });
+    }
 
     return { catalog: { version: "", updated: "", reciters: [] }, source: "empty" };
   })();
@@ -271,27 +446,53 @@ export async function loadLiveCatalog(context) {
   }
 }
 
-export async function withEdgeCache(context, sMaxAge, producer, allowedParams = []) {
+export async function withEdgeCache(context, sMaxAge, producer, allowedParams = [], { varyLang = false } = {}) {
   const req = context.request;
-  if (req.method !== "GET" || typeof caches === "undefined" || !caches.default) {
-    return producer();
+  const isHead = req.method === "HEAD";
+  const ifNoneMatch = req.headers.get("if-none-match");
+  const reqId = getRequestId(req);
+
+  const finalize = (res, cacheStatus) => {
+    const headers = new Headers(res.headers);
+    if (cacheStatus) headers.set("X-Edge-Cache", cacheStatus);
+    if (!headers.has("X-Request-Id")) headers.set("X-Request-Id", reqId);
+    if (varyLang && !headers.has("Vary")) headers.set("Vary", "Accept-Language");
+
+    const etag = headers.get("ETag");
+    if (res.status === 200 && etag && etagMatches(ifNoneMatch, etag)) {
+      return new Response(null, { status: 304, headers });
+    }
+    if (isHead) {
+      return new Response(null, { status: res.status, headers });
+    }
+    return new Response(res.body, { status: res.status, headers });
+  };
+
+  if ((req.method !== "GET" && !isHead) || typeof caches === "undefined" || !caches.default) {
+    const fresh = await producer();
+    return finalize(fresh, "BYPASS");
   }
+
   const url = new URL(req.url);
   const cleanUrl = new URL(url.origin + url.pathname);
   for (const key of allowedParams) {
     const val = url.searchParams.get(key);
     if (val !== null && val !== "") cleanUrl.searchParams.set(key, val);
   }
+  if (varyLang && !cleanUrl.searchParams.has("lang")) {
+    cleanUrl.searchParams.set("_lang", resolveLang(req));
+  }
   const cache = caches.default;
   const cacheKey = new Request(cleanUrl.toString(), { method: "GET" });
+
   try {
     const cached = await cache.match(cacheKey);
     if (cached) {
-      const hit = new Response(cached.body, cached);
-      hit.headers.set("X-Edge-Cache", "HIT");
-      return hit;
+      return finalize(cached, "HIT");
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn("[listen2quran] Edge cache match failed", { path: url.pathname, error: err?.message });
+  }
 
   const fresh = await producer();
   if (fresh && fresh.status === 200) {
@@ -302,13 +503,16 @@ export async function withEdgeCache(context, sMaxAge, producer, allowedParams = 
     headers.set("X-Edge-Cache", "MISS");
     const wrapped = new Response(fresh.body, { status: fresh.status, headers });
     try {
+      const toStore = wrapped.clone();
       if (typeof context.waitUntil === "function") {
-        context.waitUntil(cache.put(cacheKey, wrapped.clone()));
+        context.waitUntil(cache.put(cacheKey, toStore));
       } else {
-        await cache.put(cacheKey, wrapped.clone());
+        await cache.put(cacheKey, toStore);
       }
-    } catch (_) {}
-    return wrapped;
+    } catch (err) {
+      console.warn("[listen2quran] Edge cache put failed", { path: url.pathname, error: err?.message });
+    }
+    return finalize(wrapped, "MISS");
   }
-  return fresh;
+  return finalize(fresh, "BYPASS");
 }
