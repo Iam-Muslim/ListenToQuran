@@ -50,15 +50,31 @@ def load_hf_token() -> str:
     return os.environ.get("HF_TOKEN", "").strip()
 
 
-def http_get_json(url: str, timeout: int = 20):
+import time, urllib.error
+
+def http_get_json(url: str, timeout: int = 25, retries: int = 5):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if resp.status != 200:
+    for attempt in range(retries):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if resp.status != 200:
+                    return None
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
                 return None
-            return json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        return None
+            if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
+                ra = e.headers.get("Retry-After") if e.headers else None
+                wait_s = float(ra) if (ra and ra.isdigit()) else min(20.0, 2.0 * (attempt + 1))
+                time.sleep(wait_s)
+                continue
+            return None
+        except Exception:
+            if attempt < retries - 1:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            return None
+    return None
 
 
 def normalize_mp3quran_timing(surah_num: int, word_json: dict, letter_json: dict | None) -> dict | None:
@@ -127,7 +143,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Preview what would be synced without uploading")
     parser.add_argument("--reciter", type=str, default="", help="Only sync a single reciter slug")
     parser.add_argument("--force", action="store_true", help="Overwrite existing timing files on HF")
-    parser.add_argument("--workers", type=int, default=6, help="Concurrent upstream fetches per reciter (default: 6)")
+    parser.add_argument("--workers", type=int, default=4, help="Concurrent upstream fetches per reciter (default: 4)")
     args, _ = parser.parse_known_args()
 
     token = load_hf_token()
@@ -135,6 +151,7 @@ def main():
         print("ERROR: Set HF_TOKEN environment variable (or attach HF_TOKEN secret in Kaggle).", file=sys.stderr)
         sys.exit(1)
 
+    print("[1/3] Loading catalog.json from Hugging Face...", flush=True)
     cat_url = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/catalog.json"
     cat = http_get_json(cat_url)
     if not cat or not isinstance(cat.get("reciters"), list):
@@ -148,6 +165,7 @@ def main():
     if not args.force:
         try:
             from huggingface_hub import HfApi
+            print("[2/3] Scanning existing timing/ files on Hugging Face (may take 15-30s)...", flush=True)
             api = HfApi(token=token or None)
             prefix = HF_ROOT_FOLDER.strip("/") + "/"
             for e in api.list_repo_tree(repo_id=DATASET_REPO, path_in_repo=HF_ROOT_FOLDER, repo_type="dataset", recursive=True):
@@ -189,33 +207,37 @@ def main():
             print(f"[SKIP] {slug}: all {len(avail)} timing files already synced")
             continue
 
-        print(f"[SYNC] {slug}: fetching {len(missing)} surah timing(s) from {r['timing_base_url']}...")
+        print(f"[SYNC] {slug}: fetching {len(missing)} surah timing(s)...", flush=True)
         ops = []
+        done_cnt = 0
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
             futs = {pool.submit(fetch_unified_surah_timing, r["timing_base_url"], n): n for n in missing}
             for fut in concurrent.futures.as_completed(futs):
                 n = futs[fut]
+                done_cnt += 1
                 unified = fut.result()
-                if not unified:
-                    continue
-                payload = json.dumps(unified, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-                ops.append(
-                    CommitOperationAdd(
-                        path_in_repo=f"{HF_ROOT_FOLDER}/{folder}/{TIMING_SUBFOLDER}/{n:03d}.json",
-                        path_or_fileobj=io.BytesIO(payload),
+                if unified:
+                    payload = json.dumps(unified, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                    ops.append(
+                        CommitOperationAdd(
+                            path_in_repo=f"{HF_ROOT_FOLDER}/{folder}/{TIMING_SUBFOLDER}/{n:03d}.json",
+                            path_or_fileobj=io.BytesIO(payload),
+                        )
                     )
-                )
+                if done_cnt % 20 == 0 or done_cnt == len(missing):
+                    print(f"  -> {slug}: fetched {done_cnt}/{len(missing)} ({len(ops)} valid)", flush=True)
 
         if ops:
+            print(f"  -> {slug}: uploading {len(ops)} file(s) to Hugging Face...", flush=True)
             api.create_commit(
                 repo_id=DATASET_REPO,
                 repo_type="dataset",
                 operations=ops,
                 commit_message=f"Sync {len(ops)} unified timing JSON(s) for {slug}",
             )
-            print(f"[DONE] {slug}: uploaded {len(ops)} timing file(s)")
+            print(f"[DONE] {slug}: uploaded {len(ops)} timing file(s)", flush=True)
         else:
-            print(f"[WARN] {slug}: upstream returned 0 timing files")
+            print(f"[WARN] {slug}: upstream returned 0 timing files", flush=True)
 
     print("All timing syncs complete! Next: run `python scripts/sync_catalog.py` so catalog.json records timing_available_surahs.")
 
