@@ -163,6 +163,73 @@ def build_zip_url(master_base: str, zip_name: str | None) -> str | None:
 
 
 
+def _render_seo_html(template: str, *, title: str, og_title: str, description: str, canonical: str) -> str:
+    import html as _html
+    t_esc = _html.escape(title, quote=False)
+    og_t_esc = _html.escape(og_title, quote=True)
+    d_esc = _html.escape(description, quote=True)
+    u_esc = _html.escape(canonical, quote=True)
+    out = re.sub(r"<title>[^<]*</title>", f"<title>{t_esc}</title>", template, count=1)
+    out = re.sub(r'<meta name="description" content="[^"]*"\s*/?>', f'<meta name="description" content="{d_esc}" />', out, count=1)
+    out = re.sub(r'<meta property="og:title" content="[^"]*"\s*/?>', f'<meta property="og:title" content="{og_t_esc}" />', out, count=1)
+    out = re.sub(r'<meta property="og:description" content="[^"]*"\s*/?>', f'<meta property="og:description" content="{d_esc}" />', out, count=1)
+    out = re.sub(r'<meta property="og:url" content="[^"]*"\s*/?>', f'<meta property="og:url" content="{u_esc}" />', out, count=1)
+    out = re.sub(r'<link rel="canonical" href="[^"]*"\s*/?>', f'<link rel="canonical" href="{u_esc}" />', out, count=1)
+    return out
+
+
+def write_static_seo_pages(summaries: list, web_root: Path, pipeline: str = "48 kHz"):
+    """Pre-generates static HTML entry pages for every reciter, /compare, and /api (0 Workers usage)."""
+    index_path = web_root / "index.html"
+    if not index_path.is_file():
+        return
+    template = index_path.read_text(encoding="utf-8")
+    site = "https://listen2quran.app"
+    written = 0
+
+    for r in summaries:
+        slug = str(r.get("slug") or r.get("id") or "").strip()
+        if not slug or "/" in slug or slug in ("api", "audio", "timing", "css", "js", "assets", "compare"):
+            continue
+        name_en = r.get("name_en") or slug
+        name_ar = r.get("name_ar") or ""
+        total = int(r.get("surah_total") or 0)
+        title = f"{name_en} ({name_ar}) — {total} Restored Surahs · Listen2Quran" if name_ar else f"{name_en} — {total} Restored Surahs · Listen2Quran"
+        og_title = f"{name_en} ({name_ar}) · Listen2Quran" if name_ar else f"{name_en} · Listen2Quran"
+        desc = f"Listen to {total} pure 48 kHz noise-free Quran recitations by {name_en} ({name_ar}) — instant streaming and download." if name_ar else f"Listen to {total} pure 48 kHz noise-free Quran recitations by {name_en} — instant streaming and download."
+        page_dir = web_root / slug
+        page_dir.mkdir(parents=True, exist_ok=True)
+        (page_dir / "index.html").write_text(
+            _render_seo_html(template, title=title, og_title=og_title, description=desc, canonical=f"{site}/{slug}"),
+            encoding="utf-8",
+        )
+        written += 1
+
+    # Static /compare/index.html & /api/index.html
+    for sub, title, og_title, desc in [
+        (
+            "compare",
+            "Before & After Audio Comparison · Listen2Quran",
+            "Before & After — Hear the 48 kHz Restoration Difference · Listen2Quran",
+            f"Switch between original Quran recordings and 48 kHz {pipeline} noise-free restored audio at the exact same second.",
+        ),
+        (
+            "api",
+            "Developer API — Free 48 kHz Clean Quran Audio · Listen2Quran",
+            "Listen2Quran Open API — Free 48 kHz Clean Quran Audio",
+            "Free, keyless, zero-quota CDN API for 48 kHz denoised Quran audio and reciter catalog.",
+        ),
+    ]:
+        sub_dir = web_root / sub
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        (sub_dir / "index.html").write_text(
+            _render_seo_html(template, title=title, og_title=og_title, description=desc, canonical=f"{site}/{sub}"),
+            encoding="utf-8",
+        )
+        written += 1
+    print(f"Generated {written} static SEO HTML pages (0% Workers quota).")
+
+
 def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://listen2quraan.pages.dev"):
     """Regenerates all pre-static JSON files in web/api/v1/ so catalog, health, and reciters stay 100% in sync."""
     suwar_path = static_dir / "suwar.json"
@@ -486,6 +553,9 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
         xml_lines.append(f"  <url><loc>{u}</loc><lastmod>{updated}</lastmod></url>")
     xml_lines.append("</urlset>")
     (web_root / "sitemap.xml").write_text("\n".join(xml_lines) + "\n", encoding="utf-8")
+
+    # Generate static per-reciter & section HTML pages (0% Workers quota, full WhatsApp/SEO previews)
+    write_static_seo_pages(summaries, web_root, pipeline or "48 kHz")
 
     print(f"Synced static API: catalog.json, health.json, {len(summaries)} reciters/*.json, openapi.json, sitemap.xml")
 

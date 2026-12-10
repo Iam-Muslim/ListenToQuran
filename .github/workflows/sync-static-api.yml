@@ -26,13 +26,13 @@ jobs:
 
       - name: Commit & push if catalog changed
         run: |
-          if git diff --quiet web/api/v1/ web/openapi.json web/sitemap.xml && [ -z "$(git status --porcelain web/api/v1/)" ]; then
+          if git diff --quiet web/ && [ -z "$(git status --porcelain web/)" ]; then
             echo "No catalog changes detected."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/api/v1/ web/openapi.json web/sitemap.xml
+          git add web/
           VER=$(python3 -c 'import json; print(json.load(open("web/api/v1/health.json"))["version"])')
           git commit -m "chore(api): auto-sync static API to catalog v${VER}"
           git push
