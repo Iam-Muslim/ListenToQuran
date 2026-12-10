@@ -67,7 +67,7 @@ export async function onRequestGet(context) {
           suwar,
         },
         {
-          cacheControl: "public, max-age=300, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400",
+          cacheControl: "public, max-age=60, s-maxage=120, stale-while-revalidate=3600, stale-if-error=86400",
           etag,
           headers: { "X-Catalog-Source": source },
           request: context.request,

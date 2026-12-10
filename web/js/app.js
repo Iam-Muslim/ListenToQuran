@@ -4651,7 +4651,7 @@ async function fetchLiveCatalog() {
     : [CANONICAL_API_BASE + "/api/v1/catalog", UPSTREAM_CATALOG_URL];
   for (const catalogUrl of urls) {
     try {
-      const res = await fetch(catalogUrl);
+      const res = await fetch(catalogUrl, { cache: "no-cache" });
       if (res.ok) {
         const live = await res.json();
         if (live && Array.isArray(live.reciters) && live.reciters.length) {
