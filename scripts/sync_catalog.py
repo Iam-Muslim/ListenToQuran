@@ -32,7 +32,7 @@ from urllib.parse import quote
 from pathlib import Path
 
 # ============================= CONFIG =============================
-DATASET_REPO = "TheGreatQuran/Quran-recite2text"
+DATASET_REPO = "TheGreatQuran/Listen2Quran"
 HF_ROOT_FOLDER = "Restored-Audios"
 M4A_SUBFOLDER = "m4a"
 REFINED_SUBFOLDER = "flac_refined"
@@ -514,6 +514,8 @@ def main():
     from huggingface_hub import HfApi
     api = HfApi(token=token or None)
     old_snapshot = json.dumps(cat, sort_keys=True, ensure_ascii=False)
+    if cat.get("catalog_source") != cat_url:
+        cat["catalog_source"] = cat_url
 
     # 2. Scan Restored-Audios/ tree live (with retries)
     print(f"[2/4] Scanning {HF_ROOT_FOLDER}/ on Hugging Face...")
@@ -584,7 +586,19 @@ def main():
         m4a_avail = sorted(avail_set & m_set)
         opus_avail = sorted(avail_set & o_set)
         refined_avail = sorted(avail_set & r_set)
-        master_base = rec["master_base_url"].rstrip("/")
+        hf_folder = f"{HF_ROOT_FOLDER}/{folder_name}"
+        master_base = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/{hf_folder}"
+        hf_tree_url = f"https://huggingface.co/datasets/{DATASET_REPO}/tree/main/{hf_folder}"
+        if (
+            rec.get("master_base_url") != master_base
+            or rec.get("base_url") != master_base
+            or rec.get("hf_tree_url") != hf_tree_url
+        ):
+            changes.append(f"{rec['slug']}: dataset URLs updated to {DATASET_REPO}")
+        rec["hf_folder"] = hf_folder
+        rec["master_base_url"] = master_base
+        rec["base_url"] = master_base
+        rec["hf_tree_url"] = hf_tree_url
 
         # Migrate any legacy api-staging.mp3quran.net URLs to production api.mp3quran.net
         old_timing = rec.get("timing_base_url")

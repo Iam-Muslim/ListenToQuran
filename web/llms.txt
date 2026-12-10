@@ -7,7 +7,7 @@ Website: https://listen2quran.app
 Interactive Docs: https://listen2quraan.pages.dev/docs.html
 OpenAPI 3.1: https://listen2quraan.pages.dev/openapi.json
 Full Copy-Paste Recipes (JS, Flutter, Python, Binary Search): https://listen2quraan.pages.dev/llms-full.txt
-Dataset: https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text
+Dataset: https://huggingface.co/datasets/TheGreatQuran/Listen2Quran
 
 ## 60-Second Integration Rules (Read First)
 - **Permanent Base URL:** Always use `https://listen2quraan.pages.dev` (keyless, CORS `*`).

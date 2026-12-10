@@ -18,7 +18,7 @@
   <meta name="twitter:image" content="https://listen2quran.app/assets/og-preview.jpg?v=2" />
   <link rel="canonical" href="https://listen2quran.app/" />
   <meta id="themeColorMeta" name="theme-color" content="#f6f4ef" />
-  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/reciters", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text", "isAccessibleForFree": true}]}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/catalog.json", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Listen2Quran", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=71" />
   <link rel="apple-touch-icon" href="/assets/logo.png?v=71" />
@@ -346,9 +346,9 @@
         <div id="apiMobileRail" class="api-mobile-rail" dir="ltr" role="tablist" aria-label="API Endpoints"></div>
         <div class="api-workbench">
           <div class="api-dir-panel">
-            <div class="api-dir-sec"><span data-i18n="apiSecCore">Core</span><span>4</span></div>
+            <div class="api-dir-sec"><span data-i18n="apiSecCore">Core</span><span id="apiCoreCount">4</span></div>
             <div id="apiCoreEpList"></div>
-            <div class="api-dir-sec"><span data-i18n="apiSecMore">More</span><span>5</span></div>
+            <div class="api-dir-sec"><span data-i18n="apiSecMore">More</span><span id="apiRefCount">3</span></div>
             <div id="apiRefEpList"></div>
           </div>
 
@@ -402,7 +402,7 @@
             </div>
           </div>
         </div>
-        <div class="api-foot"><strong>Errors (<code>no-store</code>):</strong> <code>400</code> invalid/<code>unknown_parameter</code> · <code>404</code> not found, <code>format_unavailable</code>, or <code>timing_unavailable</code> · <code>502</code> upstream error. <strong>Docs:</strong> <a href="/docs.html" target="_blank" rel="noopener">/docs.html</a> · <a href="/llms-full.txt" target="_blank" rel="noopener">/llms-full.txt</a> — always route via <code>/api/v1/</code> &amp; <code>/audio/</code>.</div>
+        <div class="api-foot"><strong>Static CDN Rules:</strong> No query params (filter <code>catalog.json</code> locally) · Always 3-digit pad <code>/audio/*</code> &amp; <code>/timing/*</code> (<code>001</code>–<code>114</code>) · Standard HTTP <code>404</code> on missing files. <strong>Docs:</strong> <a href="/docs.html" target="_blank" rel="noopener">/docs.html</a> · <a href="/llms.txt" target="_blank" rel="noopener">/llms.txt</a> · <a href="/llms-full.txt" target="_blank" rel="noopener">/llms-full.txt</a>.</div>
       </div>
 
       <div id="apiPromptModal" class="api-modal-backdrop" role="dialog" aria-modal="true" aria-label="Prompt Preview">
@@ -437,7 +437,7 @@
           <button type="button" data-nav="home" data-i18n="navReciters">Reciters</button>
           <button type="button" data-nav="compare" data-i18n="navCompare">Before &amp; After</button>
           <button type="button" data-nav="api" data-i18n="navApi">API</button>
-          <a href="https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text" target="_blank" rel="noopener">Hugging Face</a>
+          <a href="https://huggingface.co/datasets/TheGreatQuran/Listen2Quran" target="_blank" rel="noopener">Hugging Face</a>
         </nav>
       </div>
       <div class="footer-meta">
@@ -490,6 +490,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/reciters">/api/v1/reciters</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=111"></script>
+  <script defer src="/js/app.js?v=113"></script>
 </body>
 </html>

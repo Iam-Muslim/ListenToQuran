@@ -697,7 +697,7 @@ function formatTime(sec) {
 }
 
 const CANONICAL_API_BASE = "https://listen2quraan.pages.dev";
-const SOURCE_DATASET_URL = "https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text";
+const SOURCE_DATASET_URL = "https://huggingface.co/datasets/TheGreatQuran/Listen2Quran";
 const SVG_PLAY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
 const SVG_PAUSE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
 const SVG_DL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
@@ -2795,7 +2795,7 @@ Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${ba
 - GET|HEAD /audio/download/{slug}/{001} — HTTP 302 redirect to .m4a attachment download.`;
 
   const timing = `
-## Optional Text & Unified Timing Sync (0 Quota, One Schema)
+## Optional Text & Unified Timing Sync (One Schema)
 - GET /api/v1/text/{surah}.json — Pre-static Uthmani Quran text (unpadded 1–114; \`data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]\`).
 - GET /timing/{slug}/{001} — HTTP 302 redirect to unified normalized word & letter timing JSON (3-digit padded 001–114; attributed to MP3Quran & Quran.com):
   - Schema: \`{ "surah": 1, "provider": "mp3quran_v4" | "quran_com_v4" | "custom", "words": [[ayah, word_idx, start_ms, end_ms, occ], ...], "letters"?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ], ...] }\``;
@@ -2830,7 +2830,7 @@ function getApiEndpoints() {
       id: "catalog", group: "core", method: "GET", badge: "",
       pathHtml: "/api/v1/catalog.json",
       title: "Catalog",
-      note: "Primary bootstrap: all reciters, audio URLs & 114 suwar (~5 KB Brotli, 0 quota).",
+      note: "Primary bootstrap: all reciters, audio URLs & 114 suwar (~5 KB Brotli).",
       desc: "Fetch once on app startup and cache locally for 0 ms navigation. Poll /api/v1/health.json to check for catalog updates.",
       params: [],
       buildUrl: () => `${base}/api/v1/catalog.json`,
@@ -2850,7 +2850,7 @@ function getApiEndpoints() {
       id: "audio", group: "core", method: "AUDIO", badge: "is-audio",
       pathHtml: "/audio/<em>{slug}</em>/<em>{001}</em>",
       title: "Audio Stream",
-      note: "Zero-Function CDN HTTP 302 redirect to fast-start M4A (or /audio/flac/ and /audio/download/).",
+      note: "Direct CDN HTTP 302 redirect to fast-start M4A (or /audio/flac/ and /audio/download/).",
       desc: "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Always use 3-digit padded surah numbers (001–114).",
       params: ["reciter", "surah", "format"],
       buildUrl: (p) => {
@@ -2869,7 +2869,7 @@ function getApiEndpoints() {
       id: "text", group: "core", method: "TEXT", badge: "is-timing",
       pathHtml: "/api/v1/text/<em>{surah}</em>.json",
       title: "Surah Text (Optional)",
-      note: "Pre-static Uthmani Quran text aligned 1-to-1 with timing indices (0 quota).",
+      note: "Static Uthmani Quran text aligned 1-to-1 with timing indices.",
       desc: "Optional static Uthmani surah text (1–114) served directly from Cloudflare's CDN for 24h+ edge caching.",
       params: ["surah"],
       schema: () => `data.ayahs[] = [ayah_num, [[word_idx, uthmani, clean, global_id], ...]]`,
@@ -2882,7 +2882,7 @@ function getApiEndpoints() {
       id: "timing", group: "core", method: "TIMING", badge: "is-timing",
       pathHtml: "/timing/<em>{slug}</em>/<em>{001}</em>",
       title: "Unified Timing (Optional)",
-      note: "Zero-Function CDN HTTP 302 redirect to normalized word & letter timing JSON (0 quota).",
+      note: "Direct CDN HTTP 302 redirect to normalized word & letter timing JSON.",
       desc: "One unified timing endpoint and schema for every timed reciter (3-digit padded 001–114; data attributed to MP3Quran & Quran.com).",
       params: ["reciter", "surah"],
       schema: (rec) => {
@@ -2915,16 +2915,6 @@ function getApiEndpoints() {
           audio_files: avail.slice(0, 2).map((n) => ({ surah: n, url: `${base}/audio/${slug}/${padSurah(n)}`, master_url: `${base}/audio/flac/${slug}/${padSurah(n)}`, download_url: `${base}/audio/download/${slug}/${padSurah(n)}`, timing_url: getApiReciterTimingInfo(rec).hasTiming ? `${base}/timing/${slug}/${padSurah(n)}` : null })),
         };
       },
-    },
-    {
-      id: "suwar", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/suwar.json",
-      title: "Suwar",
-      note: "Static 114-surah Arabic/English reference list.",
-      desc: "Pre-static 114-surah metadata with Arabic names, English names, and ayah counts.",
-      params: [],
-      buildUrl: () => `${base}/api/v1/suwar.json`,
-      sample: () => ({ total: 114, suwar: SURAHS.slice(0, 3).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })) }),
     },
     {
       id: "suwar", group: "ref", method: "GET", badge: "",
@@ -3034,12 +3024,16 @@ function renderApi(keepParams = false) {
         </div>
       </button>
     `).join("");
+    const coreEps = endpoints.filter((e) => e.group === "core");
+    const refEps = endpoints.filter((e) => e.group === "ref");
+    if ($("apiCoreCount")) $("apiCoreCount").textContent = String(coreEps.length);
+    if ($("apiRefCount")) $("apiRefCount").textContent = String(refEps.length);
     coreEl.innerHTML = renderGrp("core");
     if ($("apiRefEpList")) $("apiRefEpList").innerHTML = renderGrp("ref");
     if ($("apiMobileRail")) {
       const shortName = {
         catalog: "/catalog", audio: "/audio", timing: "/timing", text: "/text",
-        reciters: "/reciters", reciter: "/reciters/{slug}", suwar: "/suwar", surah: "/surah", health: "/health"
+        reciter: "/reciters/{slug}", suwar: "/suwar", health: "/health"
       };
       $("apiMobileRail").innerHTML = endpoints.map((item) => `
         <button type="button" class="api-rail-chip ${item.badge}" dir="ltr" data-api-ep="${item.id}" role="tab" aria-selected="false">

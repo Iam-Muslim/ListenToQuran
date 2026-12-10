@@ -30,7 +30,7 @@ import sys
 import urllib.request
 from urllib.parse import quote
 
-DATASET_REPO = "TheGreatQuran/Quran-recite2text"
+DATASET_REPO = "TheGreatQuran/Listen2Quran"
 HF_ROOT_FOLDER = "Restored-Audios"
 EXCLUDED_FOLDERS = {
     "AbdulBaset_AbdulSamad_Murattal",

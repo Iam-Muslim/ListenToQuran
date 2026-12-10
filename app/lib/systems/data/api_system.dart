@@ -30,7 +30,7 @@ class ApiSystem {
   static const String primaryCatalogUrl = '$primaryBaseUrl/api/v1/catalog';
   static const String fallbackCatalogUrl = '$fallbackBaseUrl/api/v1/catalog';
   static const String hfCatalogUrl =
-      'https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text/resolve/main/catalog.json';
+      'https://huggingface.co/datasets/TheGreatQuran/Listen2Quran/resolve/main/catalog.json';
   static const String _kCatalogVersionKey = 'catalog_updated_version';
   static const String _kCatalogCacheKey = 'hf_catalog_v1';
   static const String _kSuwarCacheKey = 'api_all_suwar';

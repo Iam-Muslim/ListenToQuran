@@ -33,7 +33,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-DATASET_REPO = "TheGreatQuran/Quran-recite2text"
+DATASET_REPO = "TheGreatQuran/Listen2Quran"
 HF_ROOT_FOLDER = "Restored-Audios"
 TIMING_SUBFOLDER = "timing"
 UA = "Mozilla/5.0 (compatible; Listen2Quran-TimingSync/1.0)"
