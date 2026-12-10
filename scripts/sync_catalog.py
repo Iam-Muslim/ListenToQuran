@@ -30,7 +30,6 @@ import time
 import urllib.request
 from urllib.parse import quote
 from pathlib import Path
-from huggingface_hub import HfApi
 
 # ============================= CONFIG =============================
 DATASET_REPO = "TheGreatQuran/Quran-recite2text"
@@ -38,6 +37,7 @@ HF_ROOT_FOLDER = "Restored-Audios"
 M4A_SUBFOLDER = "m4a"
 REFINED_SUBFOLDER = "flac_refined"
 OPUS_SUBFOLDER = "opus"
+TIMING_SUBFOLDER = "timing"
 MP3QURAN_API_BASE = "https://api.mp3quran.net"
 EXCLUDED_FOLDERS = {
     "AbdulBaset_AbdulSamad_Murattal",
@@ -138,7 +138,7 @@ def lookup_quran_com_metadata(reciter_id: str):
     return orig_base, orig_pad, timing_url
 
 
-def scan_hf_tree(api: HfApi, retries: int = 3):
+def scan_hf_tree(api, retries: int = 3):
     for attempt in range(1, retries + 1):
         try:
             return list(
@@ -162,29 +162,363 @@ def build_zip_url(master_base: str, zip_name: str | None) -> str | None:
     return f"{master_base}/{M4A_SUBFOLDER}/{quote(zip_name)}?download=true"
 
 
+
+def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://listen2quraan.pages.dev"):
+    """Regenerates all pre-static JSON files in web/api/v1/ so catalog, health, and reciters stay 100% in sync."""
+    suwar_path = static_dir / "suwar.json"
+    suwar = json.loads(suwar_path.read_text(encoding="utf-8")).get("suwar", []) if suwar_path.is_file() else []
+    reciters_dir = static_dir / "reciters"
+    reciters_dir.mkdir(parents=True, exist_ok=True)
+
+
+    published = [r for r in (cat.get("reciters") or []) if r and r.get("published") is not False]
+    summaries = []
+    for r in published:
+        avail = r.get("available_surahs") or list(range(1, 115))
+        slug = r.get("slug") or r["id"]
+        stream_base = (r.get("stream_base_url") or "").rstrip("/")
+        refined_base = (r.get("refined_base_url") or "").rstrip("/")
+        master_base = (r.get("master_base_url") or r.get("base_url") or "").rstrip("/")
+        stream_fmt = (r.get("stream_format") or "m4a").lstrip(".").lower()
+        master_fmt = (r.get("master_format") or "flac").lstrip(".").lower()
+        hf_tree = (r.get("hf_tree_url") or "").rstrip("/")
+        timing_base = normalize_mp3quran_url(r.get("timing_base_url")) or None
+        timing_avail = r.get("timing_available_surahs") if isinstance(r.get("timing_available_surahs"), list) else []
+        has_timing = bool(timing_avail or timing_base)
+        timing_provider = (
+            None if not has_timing else (
+                "mp3quran_v4" if (timing_base and "mp3quran.net" in timing_base) else (
+                    "quran_com_v4" if (timing_base and "quran.com" in timing_base) else "custom"
+                )
+            )
+        )
+        summary = {
+            "id": r["id"],
+            "slug": slug,
+            "name": r.get("name_en", ""),
+            "name_en": r.get("name_en", ""),
+            "name_ar": r.get("name_ar", ""),
+            "country": r.get("country_en") or r.get("country_ar") or "",
+            "country_en": r.get("country_en") or "",
+            "country_ar": r.get("country_ar") or "",
+            "rewayah": r.get("rewayah") or r.get("rewaya_en") or "",
+            "rewayah_ar": r.get("rewayah_ar") or r.get("rewaya_ar") or "",
+            "style": r.get("style") or r.get("style_en") or "",
+            "theme": r.get("theme") or r.get("tone") or "emerald",
+            "recommended": bool(r.get("recommended")),
+            "is_default": bool(r.get("is_default")),
+            "server": f"{origin}/audio/{slug}/",
+            "stream_base_url": stream_base,
+            "refined_base_url": refined_base or None,
+            "refined_available_surahs": r.get("refined_available_surahs") or [],
+            "master_base_url": master_base,
+            "master_format": master_fmt,
+            "hf_tree_url": f"{hf_tree}/{stream_fmt}" if (stream_base and hf_tree) else hf_tree,
+            "download_all_zip_url": r.get("download_all_zip_url"),
+            "has_timing": has_timing,
+            "timing_provider": timing_provider,
+            "timing_available_surahs": timing_avail,
+            "surah_total": len(avail),
+            "surah_list": ",".join(str(x) for x in avail),
+            "available_surahs": avail,
+            "stream_available_surahs": r.get("stream_available_surahs") if isinstance(r.get("stream_available_surahs"), list) else (avail if stream_base else []),
+            "stream_format": stream_fmt,
+            "sample_rate_hz": r.get("sample_rate_hz") or 48000,
+            "channels": r.get("channels") or 1,
+            "original_source_name": r.get("original_source_name"),
+            "original_source_page": r.get("original_source_page"),
+            "original_base_url": r.get("original_base_url"),
+            "original_format": r.get("original_format") or "mp3",
+            "original_pad": r.get("original_pad", 3),
+        }
+        summaries.append(summary)
+        audio_files = [
+            {
+                "surah": n,
+                "url": f"{origin}/audio/{slug}/{n:03d}",
+                "stream_url": f"{stream_base}/{n:03d}.{stream_fmt}" if (stream_base and n in summary["stream_available_surahs"]) else f"{origin}/audio/{slug}/{n:03d}",
+                "master_url": f"{origin}/audio/flac/{slug}/{n:03d}",
+                "download_url": f"{origin}/audio/download/{slug}/{n:03d}",
+                "timing_url": f"{origin}/timing/{slug}/{n:03d}" if (has_timing and (not timing_avail or n in timing_avail)) else None,
+            }
+            for n in avail
+        ]
+        profile = {**summary, "audio_files": audio_files}
+        (reciters_dir / f"{slug}.json").write_bytes(json.dumps(profile, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+    version = str(cat.get("version") or cat.get("api_version") or "")
+    updated = str(cat.get("updated") or cat.get("updated_at") or "")
+    pipeline = str(cat.get("pipeline") or next((r.get("restoration_engine") for r in published if r.get("restoration_engine")), ""))
+    total_surahs = sum(s["surah_total"] for s in summaries)
+
+    catalog_obj = {
+        "version": version,
+        "updated": updated,
+        "pipeline": pipeline,
+        "base_url": origin,
+        "source_dataset": f"https://huggingface.co/datasets/{DATASET_REPO}",
+        "catalog_source": "static-edge",
+        "total_reciters": len(summaries),
+        "total_surahs": total_surahs,
+        "url_templates": {
+            "stream": "{stream_base_url}/{surah_padded}.{stream_format}",
+            "audio": f"{origin}/audio/{{slug}}/{{surah_padded}}",
+            "master_audio": f"{origin}/audio/flac/{{slug}}/{{surah_padded}}",
+            "download": f"{origin}/audio/download/{{slug}}/{{surah_padded}}",
+            "timing": f"{origin}/timing/{{slug}}/{{surah_padded}}",
+            "text": f"{origin}/api/v1/text/{{surah}}.json",
+        },
+        "reciters": summaries,
+        "suwar": suwar,
+    }
+    health_obj = {
+        "status": "ok",
+        "base_url": origin,
+        "version": version,
+        "updated": updated,
+        "catalog_source": "static-edge",
+        "total_reciters": len(summaries),
+        "total_surahs": total_surahs,
+        "source_dataset": f"https://huggingface.co/datasets/{DATASET_REPO}",
+    }
+    (static_dir / "catalog.json").write_bytes(json.dumps(catalog_obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    (static_dir / "health.json").write_bytes(json.dumps(health_obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+    # Generate static web/openapi.json and web/sitemap.xml (0 Function quota)
+    web_root = static_dir.parent.parent
+    sample_rec = summaries[0] if summaries else {"slug": "yasser-al-dosari", "name_en": "Yasser Al-Dosari", "name_ar": "ياسر الدوسري", "surah_total": 114, "stream_format": "m4a", "has_timing": True, "timing_provider": "mp3quran_v4"}
+    openapi_spec = {
+        "openapi": "3.1.0",
+        "info": {
+            "title": "Listen2Quran Clean 48 kHz Quran Audio API",
+            "version": version or "1.0",
+            "description": (
+                f"Free, keyless, CORS-enabled, 100% static CDN API serving denoised 48 kHz Quran audio "
+                f"({len(summaries)} reciters, {total_surahs} surahs, {pipeline}), Uthmani text, and unified word/letter timing. "
+                f"Quickstart: (1) Fetch GET /api/v1/catalog.json once (~5 KB Brotli) and filter locally (no query params). "
+                f"(2) Stream audio via /audio/{{slug}}/{{001}} (always 3-digit padded 001-114). "
+                f"(3) Optional sync: fetch /api/v1/text/{{1}}.json (unpadded 1-114) + /timing/{{slug}}/{{001}} (padded 001-114). "
+                f"Updated: {updated}."
+            ),
+        },
+        "servers": [{"url": origin, "description": "Production Global CDN"}],
+        "tags": [
+            {"name": "Catalog", "description": "Static JSON bootstrap & metadata (0 ms client-side filtering)"},
+            {"name": "Audio", "description": "Direct HTTP 302 CDN redirects with HTTP 206 byte-range seeking"},
+            {"name": "Text & Timing", "description": "Optional Uthmani text and unified word/letter timing sync"},
+        ],
+        "paths": {
+            "/api/v1/catalog.json": {
+                "get": {
+                    "tags": ["Catalog"],
+                    "summary": "Bootstrap catalog (all reciters, url_templates, and 114 suwar)",
+                    "description": "Download once on app startup (~5 KB Brotli), cache locally, and filter/search in memory. Poll /api/v1/health.json and re-fetch only when `version` changes.",
+                    "responses": {
+                        "200": {
+                            "description": "Complete catalog JSON",
+                            "content": {"application/json": {"example": {
+                                "version": version,
+                                "updated": updated,
+                                "base_url": origin,
+                                "total_reciters": len(summaries),
+                                "total_surahs": total_surahs,
+                                "url_templates": catalog_obj["url_templates"],
+                                "reciters": [{
+                                    "slug": sample_rec["slug"],
+                                    "name_en": sample_rec["name_en"],
+                                    "name_ar": sample_rec["name_ar"],
+                                    "rewayah": sample_rec.get("rewayah", ""),
+                                    "surah_total": sample_rec["surah_total"],
+                                    "stream_format": "m4a",
+                                    "available_surahs": [1, 2, 3],
+                                    "stream_available_surahs": [1, 2, 3],
+                                    "has_timing": sample_rec["has_timing"],
+                                    "timing_provider": sample_rec["timing_provider"],
+                                    "timing_available_surahs": [1, 2, 3],
+                                }],
+                                "suwar": suwar[:2],
+                            }}},
+                        }
+                    },
+                }
+            },
+            "/api/v1/reciters/{slug}.json": {
+                "get": {
+                    "tags": ["Catalog"],
+                    "summary": "Single reciter profile and per-surah audio_files manifest",
+                    "parameters": [{"name": "slug", "in": "path", "required": True, "schema": {"type": "string", "example": "yasser-al-dosari"}}],
+                    "responses": {
+                        "200": {
+                            "description": "Reciter profile JSON with audio_files[]",
+                            "content": {"application/json": {"example": {
+                                "slug": "yasser-al-dosari",
+                                "name_en": "Yasser Al-Dosari",
+                                "name_ar": "ياسر الدوسري",
+                                "surah_total": 114,
+                                "has_timing": True,
+                                "audio_files": [{
+                                    "surah": 1,
+                                    "url": f"{origin}/audio/yasser-al-dosari/001",
+                                    "master_url": f"{origin}/audio/flac/yasser-al-dosari/001",
+                                    "download_url": f"{origin}/audio/download/yasser-al-dosari/001",
+                                    "timing_url": f"{origin}/timing/yasser-al-dosari/001",
+                                }],
+                            }}},
+                        },
+                        "404": {"description": "Reciter slug not found"},
+                    },
+                }
+            },
+            "/api/v1/suwar.json": {
+                "get": {
+                    "tags": ["Catalog"],
+                    "summary": "All 114 surahs with Arabic/English names and ayah counts",
+                    "responses": {
+                        "200": {
+                            "description": "Suwar list JSON",
+                            "content": {"application/json": {"example": {"suwar": suwar[:2]}}},
+                        }
+                    },
+                }
+            },
+            "/api/v1/health.json": {
+                "get": {
+                    "tags": ["Catalog"],
+                    "summary": "Lightweight version check for local cache invalidation",
+                    "description": "Poll on app startup; re-fetch /api/v1/catalog.json only when `version` changes.",
+                    "responses": {
+                        "200": {
+                            "description": "Health & version JSON",
+                            "content": {"application/json": {"example": health_obj}},
+                        }
+                    },
+                }
+            },
+            "/audio/{slug}/{surah_padded}": {
+                "get": {
+                    "tags": ["Audio"],
+                    "summary": "Stream fast-start .m4a audio (HTTP 302 -> HTTP 206 seeking)",
+                    "description": "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Always zero-pad surah to 3 digits (001-114) and verify surah is in `reciter.stream_available_surahs`.",
+                    "parameters": [
+                        {"name": "slug", "in": "path", "required": True, "schema": {"type": "string", "example": "yasser-al-dosari"}},
+                        {"name": "surah_padded", "in": "path", "required": True, "schema": {"type": "string", "pattern": "^[0-9]{3}$", "example": "001"}},
+                    ],
+                    "responses": {"302": {"description": "Redirect to CDN .m4a audio file"}, "404": {"description": "Surah not available for reciter"}},
+                }
+            },
+            "/audio/flac/{slug}/{surah_padded}": {
+                "get": {
+                    "tags": ["Audio"],
+                    "summary": "Stream or download lossless 48 kHz .flac master",
+                    "parameters": [
+                        {"name": "slug", "in": "path", "required": True, "schema": {"type": "string", "example": "yasser-al-dosari"}},
+                        {"name": "surah_padded", "in": "path", "required": True, "schema": {"type": "string", "pattern": "^[0-9]{3}$", "example": "001"}},
+                    ],
+                    "responses": {"302": {"description": "Redirect to CDN .flac master"}, "404": {"description": "Surah not available"}},
+                }
+            },
+            "/audio/download/{slug}/{surah_padded}": {
+                "get": {
+                    "tags": ["Audio"],
+                    "summary": "Download .m4a with Content-Disposition: attachment",
+                    "parameters": [
+                        {"name": "slug", "in": "path", "required": True, "schema": {"type": "string", "example": "yasser-al-dosari"}},
+                        {"name": "surah_padded", "in": "path", "required": True, "schema": {"type": "string", "pattern": "^[0-9]{3}$", "example": "001"}},
+                    ],
+                    "responses": {"302": {"description": "Redirect to attachment .m4a"}, "404": {"description": "Surah not available"}},
+                }
+            },
+            "/api/v1/text/{surah}.json": {
+                "get": {
+                    "tags": ["Text & Timing"],
+                    "summary": "Optional Uthmani surah text (unpadded 1-114) aligned 1-to-1 with timing indices",
+                    "parameters": [{"name": "surah", "in": "path", "required": True, "schema": {"type": "integer", "minimum": 1, "maximum": 114, "example": 1}}],
+                    "responses": {
+                        "200": {
+                            "description": "Uthmani surah text JSON",
+                            "content": {"application/json": {"example": {
+                                "data": {
+                                    "surah": 1,
+                                    "edition": "hafs",
+                                    "ayahs": [[1, [[1, "بِسْمِ", "بسم", 1], [2, "ٱللَّهِ", "الله", 2], [3, "ٱلرَّحْمَٰنِ", "الرحمن", 3], [4, "ٱلرَّحِيمِ", "الرحيم", 4]]]],
+                                }
+                            }}},
+                        }
+                    },
+                }
+            },
+            "/timing/{slug}/{surah_padded}": {
+                "get": {
+                    "tags": ["Text & Timing"],
+                    "summary": "Optional unified word & letter timing JSON (padded 001-114)",
+                    "description": "HTTP 302 redirect to normalized timing JSON (follows automatically in fetch/Dio/requests; use `curl -L`). Same schema for every timed reciter; `letters` is included when available.",
+                    "parameters": [
+                        {"name": "slug", "in": "path", "required": True, "schema": {"type": "string", "example": "yasser-al-dosari"}},
+                        {"name": "surah_padded", "in": "path", "required": True, "schema": {"type": "string", "pattern": "^[0-9]{3}$", "example": "001"}},
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Unified timing JSON (after following 302 redirect)",
+                            "content": {"application/json": {"example": {
+                                "surah": 1,
+                                "provider": "mp3quran_v4",
+                                "words": [[1, 1, 120, 940, 1], [1, 2, 940, 2110, 1]],
+                                "letters": [[1, 1, 1, 120, 380, 1], [1, 1, 2, 380, 660, 1]],
+                            }}},
+                        },
+                        "404": {"description": "Timing not available for this reciter/surah"},
+                    },
+                }
+            },
+        },
+    }
+    (web_root / "openapi.json").write_bytes(json.dumps(openapi_spec, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+    site_origin = "https://listen2quran.app"
+    urls = [
+        f"{site_origin}/",
+        f"{site_origin}/compare",
+        f"{site_origin}/api",
+        f"{site_origin}/docs.html",
+    ] + [f"{site_origin}/{s['slug']}" for s in summaries]
+    xml_lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for u in urls:
+        xml_lines.append(f"  <url><loc>{u}</loc><lastmod>{updated}</lastmod></url>")
+    xml_lines.append("</urlset>")
+    (web_root / "sitemap.xml").write_text("\n".join(xml_lines) + "\n", encoding="utf-8")
+
+    print(f"Synced static API: catalog.json, health.json, {len(summaries)} reciters/*.json, openapi.json, sitemap.xml")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Auto-sync Listen2Quran catalog.json on Hugging Face")
     parser.add_argument("--dry-run", action="store_true", help="Scan and preview changes without uploading")
+    parser.add_argument("--sync-static", action="store_true", help="Refresh local web/api/v1/*.json from live HF catalog.json without uploading")
     # parse_known_args() prevents crashes when run inside Kaggle / Jupyter notebooks
     args, _ = parser.parse_known_args()
 
     token = load_hf_token()
-    if not args.dry_run and not token:
+    if not args.dry_run and not args.sync_static and not token:
         print("ERROR: Set HF_TOKEN environment variable (or attach HF_TOKEN secret in Kaggle).", file=sys.stderr)
         return
-
-    api = HfApi(token=token or None)
 
     # 1. Load live catalog.json
     print(f"[1/4] Fetching current catalog.json from {DATASET_REPO}...")
     cat_url = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/catalog.json"
     cat = json.loads(http_get_text(cat_url))
+    if args.sync_static:
+        static_dir = Path(__file__).resolve().parent.parent / "web" / "api" / "v1"
+        write_static_api_files(cat, static_dir)
+        return
+
+    from huggingface_hub import HfApi
+    api = HfApi(token=token or None)
     old_snapshot = json.dumps(cat, sort_keys=True, ensure_ascii=False)
 
     # 2. Scan Restored-Audios/ tree live (with retries)
     print(f"[2/4] Scanning {HF_ROOT_FOLDER}/ on Hugging Face...")
     entries = scan_hf_tree(api, retries=3)
-    flacs, refined_flacs, m4as, opuses, m4a_zips = {}, {}, {}, {}, {}
+    flacs, refined_flacs, m4as, opuses, m4a_zips, timings = {}, {}, {}, {}, {}, {}
     prefix = HF_ROOT_FOLDER.strip("/") + "/"
     for e in entries:
         p = getattr(e, "path", "")
@@ -214,6 +548,10 @@ def main():
         elif len(parts) == 3 and parts[1] == M4A_SUBFOLDER and parts[2].lower().endswith(".zip") and sz >= 100_000:
             if folder_name not in m4a_zips or parts[2] == f"{folder_name}.zip":
                 m4a_zips[folder_name] = parts[2]
+        elif len(parts) == 3 and parts[1] == TIMING_SUBFOLDER and parts[2].lower().endswith(".json") and sz >= 50:
+            stem = Path(parts[2]).stem
+            if stem.isdigit() and 1 <= int(stem) <= 114:
+                timings.setdefault(folder_name, set()).add(int(stem))
 
     all_folders = set(flacs.keys()) | set(refined_flacs.keys()) | set(m4as.keys()) | set(opuses.keys())
     if not all_folders:
@@ -302,6 +640,10 @@ def main():
         if rec.get("download_all_zip_url") != new_zip_url:
             changes.append(f"{rec['slug']}: zip {'SET' if new_zip_url else 'NONE'}")
         rec["download_all_zip_url"] = new_zip_url
+        timing_avail = sorted(avail_set & timings.get(folder_name, set()))
+        if rec.get("timing_available_surahs") != timing_avail:
+            changes.append(f"{rec['slug']}: timing_files {len(rec.get('timing_available_surahs') or [])} -> {len(timing_avail)}/{len(avail)}")
+        rec["timing_available_surahs"] = timing_avail
         updated_reciters.append(rec)
 
     # 4. Auto-add any brand-new reciter folders discovered on HF
@@ -389,6 +731,7 @@ def main():
             "original_format": "mp3",
             "original_pad": orig_pad,
             "timing_base_url": timing_url,
+            "timing_available_surahs": sorted(avail_set & timings.get(folder_name, set())),
             "slug": slug,
             "rewayah": "Hafs 'an 'Asim",
             "rewayah_ar": "حفص عن عاصم",
@@ -426,7 +769,13 @@ def main():
         print("\n[DRY RUN] No upload performed.")
         return
 
-    payload = (json.dumps(cat, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    # Minified JSON cuts Hugging Face catalog.json size by ~54% (180 KB -> ~83 KB raw, ~3.6 KB Brotli)
+    payload = json.dumps(cat, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    # If run inside the repo, also refresh all pre-static web/api/v1/*.json files atomically
+    static_dir = Path(__file__).resolve().parent.parent / "web" / "api" / "v1"
+    if static_dir.is_dir():
+        write_static_api_files(cat, static_dir)
     info = api.upload_file(
         path_or_fileobj=io.BytesIO(payload),
         path_in_repo="catalog.json",
@@ -435,6 +784,32 @@ def main():
         commit_message=f"Auto-sync catalog.json to v{next_ver}: " + "; ".join(changes[:5]),
     )
     print(f"\n[4/4] UPLOADED v{next_ver} -> {info.commit_url}")
+
+    # Optional: instantly trigger GitHub Action to sync static Cloudflare Pages API if GITHUB_TOKEN is set
+    gh_tok = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not gh_tok:
+        try:
+            from kaggle_secrets import UserSecretsClient
+            gh_tok = UserSecretsClient().get_secret("GITHUB_TOKEN") or ""
+        except Exception:
+            gh_tok = ""
+    if gh_tok:
+        try:
+            req = urllib.request.Request(
+                "https://api.github.com/repos/Iam-Muslim/ListenToQuran/actions/workflows/sync-static-api.yml/dispatches",
+                data=json.dumps({"ref": "main"}).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {gh_tok}",
+                    "Accept": "application/vnd.github+json",
+                    "Content-Type": "application/json",
+                    "User-Agent": UA,
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                print(f"[GH] Triggered sync-static-api workflow (HTTP {r.status}) — Pages will auto-deploy in ~30s!")
+        except Exception as e:
+            print(f"[GH] Note: could not auto-trigger workflow ({e}); 6h schedule will sync automatically.")
 
 
 if __name__ == "__main__":

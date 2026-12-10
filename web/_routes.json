@@ -4,6 +4,13 @@
     "/*"
   ],
   "exclude": [
+    "/",
+    "/index.html",
+    "/api/*",
+    "/audio/*",
+    "/timing/*",
+    "/openapi.json",
+    "/sitemap.xml",
     "/css/*",
     "/js/*",
     "/assets/*",
@@ -13,7 +20,6 @@
     "/llms.txt",
     "/llms-full.txt",
     "/docs.html",
-    "/privacy-policy.html",
-    "/api/v1/reciters.json"
+    "/privacy-policy.html"
   ]
 }

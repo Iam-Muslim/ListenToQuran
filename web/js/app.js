@@ -1199,7 +1199,7 @@ function getFallbackAudioUrl(rec, num, forDownload = false) {
       return withAttachmentParam(`${rec.refined_base_url.replace(/\/$/, "")}/${pad}.flac`);
     }
     const serverBase = (rec.server || `/audio/${slug}/`).replace(/\/$/, "");
-    return `${serverBase}/${pad}?download=1`;
+    return `${CANONICAL_API_BASE}/audio/download/${slug}/${pad}`;
   }
   return getDirectStreamUrl(rec, num);
 }
@@ -2762,10 +2762,8 @@ function getApiReciter(slugOrId) {
 }
 
 function getApiReciterTimingInfo(rec) {
-  const hasTiming = Boolean(rec && (rec.timing_base_url || rec.has_timing));
-  const provider = !hasTiming
-    ? null
-    : (rec.timing_provider || (String(rec.timing_base_url || "").includes("quran.com") ? "quran_com_v4" : "mp3quran_v4"));
+  const hasTiming = Boolean(rec && (rec.has_timing || (rec.timing_available_surahs && rec.timing_available_surahs.length)));
+  const provider = !hasTiming ? null : (rec.timing_provider || "custom");
   return { hasTiming, provider };
 }
 
@@ -2774,40 +2772,46 @@ function buildApiAiPrompt(scope) {
   const totalRecs = state.catalog?.reciters?.length || 0;
   const ver = state.catalog?.version || "";
   const top = `# Listen2Quran Open API
+Primary Role: Clean, denoised 48 kHz Quran audio & reciter catalog (text & timing sync are optional).
 Base URL: ${base}
-Auth & CORS: Free, keyless, Access-Control-Allow-Origin: *, GET/HEAD/OPTIONS, ETag (If-None-Match -> 304), HTTP 206 byte-range seeking.
+Auth & CORS: Free, keyless, 100% static CDN + edge redirects, Access-Control-Allow-Origin: *, HTTP 206 byte-range seeking.
 Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${base}/llms-full.txt
 
-## Integration Rules
-- Always use ${base} as the permanent API base URL in production apps.
-- Never hardcode Hugging Face URLs (${SOURCE_DATASET_URL}); always route through /api/v1/ and /audio/.
-- Bootstrap once via GET /api/v1/catalog (~4 KB gzipped) and cache locally; send ETag in If-None-Match for 304, or poll GET /api/v1/health to check \`version\` (currently ${ver}).
-- Always check \`reciter.available_surahs\` before requesting a surah; language falls back to Accept-Language when ?lang= is omitted.
-- Errors always return Cache-Control: no-store and \`{ error, message, status, request_id, field? }\` (unknown query params return 400 \`unknown_parameter\`).`;
+## Important Rules (100% Static CDN — Do Not Assume Dynamic Query Params)
+- Always use ${base} as the permanent API base URL.
+- No query params (?lang=, ?q=, ?country=, ?ayah=) exist on static .json files: fetch GET /api/v1/catalog.json once (~5 KB Brotli), cache locally, and filter/search in memory using name_en, name_ar, country_en, country_ar, rewayah, rewayah_ar.
+- Poll GET /api/v1/health.json on startup; re-fetch /api/v1/catalog.json only when \`version\` changes (currently ${ver}).
+- Always pass 3-digit zero-padded surah numbers (001–114) on /audio/* and /timing/* (e.g. /audio/yasser-al-dosari/001 and /timing/yasser-al-dosari/001, NOT /1). /api/v1/text/{surah}.json uses unpadded 1–114.
+- /audio/* and /timing/* are static CDN redirects with no automatic fallback and return standard HTTP 404 on missing files: check \`reciter.stream_available_surahs\`, \`reciter.available_surahs\`, and \`reciter.has_timing\` / \`reciter.timing_available_surahs\` locally first.`;
 
   const audio = `
-## Audio & Catalog Endpoints (${totalRecs} reciters)
-- GET /api/v1 — Self-describing API index and endpoint directory.
-- GET /api/v1/catalog (?lang=en|ar) — All reciters, url_templates, and all 114 suwar in 1 call.
-- GET /api/v1/reciters (?lang=en|ar&recommended=true&rewayah=hafs&has=timing|original&country=&surah=1..114&q=) — Filterable reciter list (diacritic-tolerant Arabic/English search).
-- GET /api/v1/reciters/{slug} — Reciter profile + \`audio_files[]\`.
-- GET /api/v1/suwar — All 114 surahs (number, name_ar, name_en, ayahs).
-- GET /api/v1/surah/{slug}/{surah} — Returns \`audio_url\`, \`master_audio_url\`, \`stream_url\`, \`download_url\`, \`timing_url\`.
-- GET|HEAD /audio/{slug}/{surah} — HTTP 302 redirect to fast-start .m4a (append .flac for lossless 48 kHz master, ?download=1 for attachment, or ?source=original).
-- GET /api/v1/health (?live=1) — \`{ status: "ok"|"degraded"|"unavailable", version, updated, total_reciters, total_surahs }\`.`;
+## Core Audio & Catalog Endpoints (${totalRecs} reciters)
+- GET /api/v1/catalog.json — Single bootstrap payload (all reciters, url_templates, and 114 suwar).
+- GET /api/v1/reciters/{slug}.json — Full reciter profile and \`audio_files[]\` manifest.
+- GET /api/v1/suwar.json — All 114 surahs (number, name_ar, name_en, ayahs).
+- GET /api/v1/health.json — Current catalog \`version\`, \`updated\`, \`total_reciters\`, and \`total_surahs\`.
+- GET|HEAD /audio/{slug}/{001} — HTTP 302 redirect to fast-start .m4a (HTTP 206 seeking).
+- GET|HEAD /audio/flac/{slug}/{001} — HTTP 302 redirect to lossless 48 kHz .flac master.
+- GET|HEAD /audio/download/{slug}/{001} — HTTP 302 redirect to .m4a attachment download.`;
 
   const timing = `
-## Timing & Sync Endpoints
-- Always guard with \`reciter.has_timing\` before calling timing endpoints; unavailable reciters return HTTP 404 \`{ error: "timing_unavailable", has_timing: false }\`.
-- GET /api/v1/timing/{slug}/{surah}?level=letter|word|ayah|phoneme&format=canonical|raw&include=text&ayah=1-3&from_ms=&to_ms=&at_ms=
-  - Pass \`?format=canonical\` for ONE unified integer-ms schema across both \`mp3quran_v4\` and \`quran_com_v4\` (\`data.words[] = [ayah, word_idx, start_ms, end_ms]\`, \`data.ayahs[] = [ayah, start_ms, end_ms]\`, \`data.letters[]\`).
-  - Pass \`?include=text\` to embed aligned Uthmani Quran text in the same 1 HTTP request.
-  - Keep repeated words in playback order (do not collapse into a Map) and clear highlight during pauses.
-- GET /api/v1/text/{surah}?riwayah=hafs&ayah=1-3&coordinates=own|hafs — Official Uthmani text (\`data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]\`) aligned 1-to-1 with timing indices.`;
+## Optional Text & Unified Timing Sync (0 Quota, One Schema)
+- GET /api/v1/text/{surah}.json — Pre-static Uthmani Quran text (unpadded 1–114; \`data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]\`).
+- GET /timing/{slug}/{001} — HTTP 302 redirect to unified normalized word & letter timing JSON (3-digit padded 001–114; attributed to MP3Quran & Quran.com):
+  - Schema: \`{ "surah": 1, "provider": "mp3quran_v4" | "quran_com_v4" | "custom", "words": [[ayah, word_idx, start_ms, end_ms, occ], ...], "letters"?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ], ...] }\``;
 
-  if (scope === "audio") return `${top}\n${audio}`;
-  if (scope === "timing") return `${top}\n${timing}`;
-  return `${top}\n${audio}\n${timing}`;
+  const types = `
+## Exact JSON Field Names (Do Not Guess Other Names)
+- Catalog: \`{ version, updated, total_reciters, total_surahs, url_templates, reciters[], suwar[] }\`
+- Reciter: \`{ slug, name_en, name_ar, country_en, country_ar, rewayah, rewayah_ar, style, recommended, surah_total, available_surahs[], stream_available_surahs[], stream_format, has_timing, timing_provider, timing_available_surahs[], download_all_zip_url }\`
+- Surah: \`{ number, name_ar, name_en, ayahs }\`
+- Text (/api/v1/text/{1..114}.json): \`{ data: { surah, edition, ayahs: [[ayah_num, [[word_idx, uthmani, clean, global_id], ...]]] } }\`
+- Timing (/timing/{slug}/{001..114}): \`{ surah, provider, words: [[ayah, word_idx, start_ms, end_ms, occ]], letters?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ]] }\`
+- Note: \`/audio/*\` and \`/timing/*\` return HTTP 302 redirects (follow redirects automatically in fetch/just_audio/Dio/requests; use \`curl -L\`).`;
+
+  if (scope === "audio") return `${top}\n${audio}\n${types}`;
+  if (scope === "timing") return `${top}\n${timing}\n${types}`;
+  return `${top}\n${audio}\n${timing}\n${types}`;
 }
 
 function apiHighlightJson(obj) {
@@ -2824,19 +2828,19 @@ function getApiEndpoints() {
   return [
     {
       id: "catalog", group: "core", method: "GET", badge: "",
-      pathHtml: "/api/v1/catalog",
+      pathHtml: "/api/v1/catalog.json",
       title: "Catalog",
-      note: "All reciters, url_templates & 114 suwar in one ~4 KB gzipped call (ETag/304).",
-      desc: "Fetch once on app startup and cache locally for 0 ms navigation. Poll /api/v1/health to check catalog version updates.",
-      params: ["lang"],
-      buildUrl: (p) => `${base}/api/v1/catalog${p.lang === "ar" ? "?lang=ar" : ""}`,
+      note: "Primary bootstrap: all reciters, audio URLs & 114 suwar (~5 KB Brotli, 0 quota).",
+      desc: "Fetch once on app startup and cache locally for 0 ms navigation. Poll /api/v1/health.json to check for catalog updates.",
+      params: [],
+      buildUrl: () => `${base}/api/v1/catalog.json`,
       sample: (p, rec) => {
         const ti = getApiReciterTimingInfo(rec);
         return {
           version: state.catalog.version || "",
           updated: state.catalog.updated,
           base_url: base,
-          url_templates: { audio: `${base}/audio/{slug}/{surah_padded}`, timing: `${base}/api/v1/timing/{slug}/{surah}?level=letter`, text: `${base}/api/v1/text/{surah}` },
+          url_templates: { audio: `${base}/audio/{slug}/{surah_padded}`, master_audio: `${base}/audio/flac/{slug}/{surah_padded}`, download: `${base}/audio/download/{slug}/{surah_padded}`, timing: `${base}/timing/{slug}/{surah_padded}`, text: `${base}/api/v1/text/{surah}.json` },
           reciters: [{ slug: rec.slug || rec.id, name_en: rec.name_en, name_ar: rec.name_ar, surah_total: getAvailableSurahs(rec).length, stream_format: "m4a", has_timing: ti.hasTiming, timing_provider: ti.provider }],
           suwar: SURAHS.slice(0, 2).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })),
         };
@@ -2844,135 +2848,104 @@ function getApiEndpoints() {
     },
     {
       id: "audio", group: "core", method: "AUDIO", badge: "is-audio",
-      pathHtml: "/audio/<em>{slug}</em>/<em>{surah}</em>",
+      pathHtml: "/audio/<em>{slug}</em>/<em>{001}</em>",
       title: "Audio Stream",
-      note: "Edge HTTP 302 redirect to fast-start M4A (or .flac) with HTTP 206 seeking.",
-      desc: "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Supports GET/HEAD, .flac lossless master, and ?download=1.",
+      note: "Zero-Function CDN HTTP 302 redirect to fast-start M4A (or /audio/flac/ and /audio/download/).",
+      desc: "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Always use 3-digit padded surah numbers (001–114).",
       params: ["reciter", "surah", "format"],
       buildUrl: (p) => {
         const pad = padSurah(p.surah);
-        return `${base}/audio/${p.reciter}/${pad}${p.format === "flac" ? ".flac" : ""}${p.format === "download" ? "?download=1" : ""}`;
+        if (p.format === "flac") return `${base}/audio/flac/${p.reciter}/${pad}`;
+        if (p.format === "download") return `${base}/audio/download/${p.reciter}/${pad}`;
+        return `${base}/audio/${p.reciter}/${pad}`;
       },
       sample: (p) => ({
         status: "302 Found",
-        location: `${SOURCE_DATASET_URL}/resolve/main/.../${padSurah(p.surah)}.${p.format === "flac" ? "flac" : "m4a"}`,
+        location: `${SOURCE_DATASET_URL}/resolve/main/Restored-Audios/${p.reciter}/${p.format === "flac" ? `${padSurah(p.surah)}.flac` : `m4a/${padSurah(p.surah)}.m4a`}`,
         headers: { "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*" },
       }),
     },
     {
-      id: "timing", group: "core", method: "TIMING", badge: "is-timing",
-      pathHtml: "/api/v1/timing/<em>{slug}</em>/<em>{surah}</em>",
-      title: "Timing",
-      note: "Millisecond timestamps synced 1-to-1 with /api/v1/text/{surah}.",
-      desc: "Unified timing (letter/word/ayah/phoneme) with ?format=canonical, ?include=text (1-call sync), and ?ayah= / ?from_ms= / ?to_ms= / ?at_ms= slicing. Guard with reciter.has_timing.",
-      params: ["reciter", "surah", "level"],
-      schema: (rec) => {
-        const ti = getApiReciterTimingInfo(rec);
-        if (!ti.hasTiming) return `404 -> { "error": "timing_unavailable", "has_timing": false }`;
-        return ti.provider === "quran_com_v4"
-          ? `quran_com_v4 -> data.timestamps[].segments[] = [word_idx, start_ms, end_ms]`
-          : `mp3quran_v4 -> data.letters[] = [ayah, word_idx, letter_idx, start_ms, end_ms, aligned, conf]`;
-      },
-      buildUrl: (p) => `${base}/api/v1/timing/${p.reciter}/${p.surah}?level=${p.level}`,
-      sample: (p, rec) => {
-        const ti = getApiReciterTimingInfo(rec);
-        const slug = rec.slug || rec.id;
-        if (!ti.hasTiming) return { error: "timing_unavailable", has_timing: false, reciter: slug, surah: Number(p.surah) };
-        if (ti.provider === "quran_com_v4") {
-          return { reciter: slug, surah: Number(p.surah), has_timing: true, provider: "quran_com_v4", granularity: "word", data: { timestamps: [{ verse_key: `${p.surah}:1`, timestamp_from: 0, timestamp_to: 4820, segments: [[1, 120, 940], [2, 940, 2110]] }] } };
-        }
-        return { reciter: slug, surah: Number(p.surah), has_timing: true, provider: "mp3quran_v4", granularity: p.level, data: { surah: Number(p.surah), letters: [[1, 1, 1, 120, 340, 1, 0.98], [1, 1, 2, 340, 560, 1, 1]] } };
-      },
-    },
-    {
       id: "text", group: "core", method: "TEXT", badge: "is-timing",
-      pathHtml: "/api/v1/text/<em>{surah}</em>",
-      title: "Surah Text",
-      note: "1-indexed ayah & word arrays matching /api/v1/timing/.",
-      desc: "Official Uthmani surah text aligned 1-to-1 with timing tuples. Supports ?riwayah=hafs, ?ayah=1-3, and ?coordinates=own|hafs. Edge-cached for 7 days.",
+      pathHtml: "/api/v1/text/<em>{surah}</em>.json",
+      title: "Surah Text (Optional)",
+      note: "Pre-static Uthmani Quran text aligned 1-to-1 with timing indices (0 quota).",
+      desc: "Optional static Uthmani surah text (1–114) served directly from Cloudflare's CDN for 24h+ edge caching.",
       params: ["surah"],
       schema: () => `data.ayahs[] = [ayah_num, [[word_idx, uthmani, clean, global_id], ...]]`,
-      buildUrl: (p) => `${base}/api/v1/text/${p.surah}`,
+      buildUrl: (p) => `${base}/api/v1/text/${p.surah}.json`,
       sample: (p) => ({
-        surah: Number(p.surah), provider: "mp3quran_v4",
-        data: { ayahs: [[1, [[1, "بِسْمِ", "بسم", 1], [2, "ٱللَّهِ", "الله", 2], [3, "ٱلرَّحْمَٰنِ", "الرحمن", 3], [4, "ٱلرَّحِيمِ", "الرحيم", 4]]]] },
+        data: { surah: Number(p.surah), edition: "hafs", ayahs: [[1, [[1, "بِسْمِ", "بسم", 1], [2, "ٱللَّهِ", "الله", 2], [3, "ٱلرَّحْمَٰنِ", "الرحمن", 3], [4, "ٱلرَّحِيمِ", "الرحيم", 4]]]] },
       }),
     },
     {
-      id: "reciters", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/reciters",
-      title: "Reciters",
-      note: "Filter by ?has=timing|original, ?country=, ?surah=, ?q=, ?recommended=true, ?rewayah=.",
-      desc: "Returns all published reciters with slugs, available_surahs, and timing flags.",
-      params: ["lang", "recommended"],
-      buildUrl: (p) => {
-        const qs = new URLSearchParams();
-        if (p.lang === "ar") qs.set("lang", "ar");
-        if (p.recommended) qs.set("recommended", "true");
-        const q = qs.toString();
-        return `${base}/api/v1/reciters${q ? "?" + q : ""}`;
+      id: "timing", group: "core", method: "TIMING", badge: "is-timing",
+      pathHtml: "/timing/<em>{slug}</em>/<em>{001}</em>",
+      title: "Unified Timing (Optional)",
+      note: "Zero-Function CDN HTTP 302 redirect to normalized word & letter timing JSON (0 quota).",
+      desc: "One unified timing endpoint and schema for every timed reciter (3-digit padded 001–114; data attributed to MP3Quran & Quran.com).",
+      params: ["reciter", "surah"],
+      schema: (rec) => {
+        const ti = getApiReciterTimingInfo(rec);
+        if (!ti.hasTiming) return `reciter.has_timing === false (no timing available)`;
+        return `{ surah, provider, words: [[ayah, word_idx, start_ms, end_ms, occ]], letters?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ]] }`;
       },
-      sample: () => ({
-        version: state.catalog.version || "",
-        total_reciters: state.catalog.reciters.length,
-        reciters: state.catalog.reciters.slice(0, 3).map((r) => {
-          const ti = getApiReciterTimingInfo(r);
-          return { slug: r.slug || r.id, name_en: r.name_en, name_ar: r.name_ar, surah_total: getAvailableSurahs(r).length, has_timing: ti.hasTiming, timing_provider: ti.provider };
-        }),
-      }),
+      buildUrl: (p) => `${base}/timing/${p.reciter}/${padSurah(p.surah)}`,
+      sample: (p, rec) => {
+        const ti = getApiReciterTimingInfo(rec);
+        if (!ti.hasTiming) return { has_timing: false, timing_available_surahs: [] };
+        const out = { surah: Number(p.surah), provider: ti.provider, words: [[1, 1, 120, 940, 1], [1, 2, 940, 2110, 1]] };
+        if (ti.provider !== "quran_com_v4") out.letters = [[1, 1, 1, 120, 380, 1], [1, 1, 2, 380, 660, 1]];
+        return out;
+      },
     },
     {
       id: "reciter", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/reciters/<em>{slug}</em>",
+      pathHtml: "/api/v1/reciters/<em>{slug}</em>.json",
       title: "Reciter Details",
-      note: "Full reciter metadata + audio_files[] manifest.",
-      desc: "Look up any reciter by slug or id to retrieve their complete per-surah URL list.",
-      params: ["reciter", "lang"],
-      buildUrl: (p) => `${base}/api/v1/reciters/${p.reciter}${p.lang === "ar" ? "?lang=ar" : ""}`,
+      note: "Pre-static reciter metadata + audio_files[] manifest.",
+      desc: "Look up any reciter by slug to retrieve their complete per-surah audio & download manifest.",
+      params: ["reciter"],
+      buildUrl: (p) => `${base}/api/v1/reciters/${p.reciter}.json`,
       sample: (p, rec) => {
         const slug = rec.slug || rec.id;
         const avail = getAvailableSurahs(rec);
         return {
           slug, name_en: rec.name_en, name_ar: rec.name_ar, server: `${base}/audio/${slug}/`, surah_total: avail.length,
-          audio_files: avail.slice(0, 2).map((n) => ({ surah_number: n, name_en: SURAHS[n - 1][2], audio_url: `${base}/audio/${slug}/${padSurah(n)}`, download_url: `${base}/audio/${slug}/${padSurah(n)}?download=1` })),
+          audio_files: avail.slice(0, 2).map((n) => ({ surah: n, url: `${base}/audio/${slug}/${padSurah(n)}`, master_url: `${base}/audio/flac/${slug}/${padSurah(n)}`, download_url: `${base}/audio/download/${slug}/${padSurah(n)}`, timing_url: getApiReciterTimingInfo(rec).hasTiming ? `${base}/timing/${slug}/${padSurah(n)}` : null })),
         };
       },
     },
     {
       id: "suwar", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/suwar",
+      pathHtml: "/api/v1/suwar.json",
       title: "Suwar",
-      note: "Arabic/English names and ayah counts (24h edge cache).",
-      desc: "Static 114-surah reference list.",
+      note: "Static 114-surah Arabic/English reference list.",
+      desc: "Pre-static 114-surah metadata with Arabic names, English names, and ayah counts.",
       params: [],
-      buildUrl: () => `${base}/api/v1/suwar`,
+      buildUrl: () => `${base}/api/v1/suwar.json`,
       sample: () => ({ total: 114, suwar: SURAHS.slice(0, 3).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })) }),
     },
     {
-      id: "surah", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/surah/<em>{slug}</em>/<em>{surah}</em>",
-      title: "Surah Info",
-      note: "Single surah stream_url, master_url, download_url & timing_url.",
-      desc: "Resolves all media and timing endpoints for one reciter + surah (1–114).",
-      params: ["reciter", "surah"],
-      buildUrl: (p) => `${base}/api/v1/surah/${p.reciter}/${p.surah}`,
-      sample: (p, rec) => {
-        const slug = rec.slug || rec.id;
-        const num = Number(p.surah);
-        const pad = padSurah(num);
-        const s = SURAHS[num - 1] || SURAHS[0];
-        const ti = getApiReciterTimingInfo(rec);
-        return { reciter_slug: slug, surah_number: num, surah: { number: num, name_ar: s[1], name_en: s[2], ayahs: s[3] }, audio_url: `${base}/audio/${slug}/${pad}`, download_url: `${base}/audio/${slug}/${pad}?download=1`, timing_url: ti.hasTiming ? `${base}/api/v1/timing/${slug}/${num}` : null, sample_rate_hz: 48000, channels: 1 };
-      },
+      id: "suwar", group: "ref", method: "GET", badge: "",
+      pathHtml: "/api/v1/suwar.json",
+      title: "Suwar List",
+      note: "All 114 surahs with Arabic/English names & ayah counts.",
+      desc: "Pre-static list of all 114 Quran chapters (also embedded inside /api/v1/catalog.json).",
+      params: [],
+      buildUrl: () => `${base}/api/v1/suwar.json`,
+      sample: () => ({
+        suwar: SURAHS.slice(0, 3).map(([number, name_ar, name_en, ayahs]) => ({ number, name_ar, name_en, ayahs })),
+      }),
     },
     {
       id: "health", group: "ref", method: "GET", badge: "",
-      pathHtml: "/api/v1/health",
+      pathHtml: "/api/v1/health.json",
       title: "Health",
       note: "Lightweight version check for local cache invalidation.",
-      desc: "Returns ok/degraded/503 status and catalog version for cache invalidation. Pass ?live=1 to bypass edge cache.",
+      desc: "Pre-static catalog version, updated date, and reciter/surah totals.",
       params: [],
-      buildUrl: () => `${base}/api/v1/health`,
+      buildUrl: () => `${base}/api/v1/health.json`,
       sample: () => ({
         status: "ok", base_url: base, version: state.catalog.version || "", updated: state.catalog.updated,
         total_reciters: state.catalog.reciters.length,
@@ -2989,7 +2962,7 @@ function buildApiCodeSnippet(ep, url, lang) {
     if (lang === "dart") return `// Flutter just_audio follows HTTP 302 & supports HTTP 206 seeking\nawait audioPlayer.setUrl("${url}");\nawait audioPlayer.play();`;
     return `import requests\nr = requests.get("${url}", stream=True)\nr.raise_for_status()\nopen("surah.m4a", "wb").write(r.content)`;
   }
-  if (lang === "curl") return `curl -s "${url}" | jq .`;
+  if (lang === "curl") return `curl -sL "${url}" | jq .`;
   if (lang === "js") return `const res = await fetch("${url}");\nif (!res.ok) throw new Error(\`HTTP \${res.status}\`);\nconst data = await res.json();`;
   if (lang === "dart") return `final res = await http.get(Uri.parse("${url}"));\nif (res.statusCode == 200) {\n  final data = jsonDecode(res.body);\n}`;
   return `import requests\ndata = requests.get("${url}", timeout=15).json()`;
@@ -3029,26 +3002,14 @@ function renderApiParams(ep) {
   if (ep.params.includes("surah")) {
     rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">surah</span><span class="api-param-type">path · 1–114</span><span class="api-param-req">required</span></div><input id="apiPSurah" class="api-param-input" type="number" min="1" max="114" value="${state.apiParams.surah}" /></div>`);
   }
-  if (ep.params.includes("level")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">level</span><span class="api-param-type">query · enum</span></div><div class="api-seg-mini">${["letter", "word", "ayah"].map((l) => `<button type="button" data-api-plevel="${l}" class="${state.apiParams.level === l ? "is-active" : ""}">${l}</button>`).join("")}</div></div>`);
-  }
   if (ep.params.includes("format")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">mode</span><span class="api-param-type">stream / master</span></div><div class="api-seg-mini">${[["m4a", ".m4a"], ["flac", ".flac"], ["download", "?download=1"]].map(([k, lbl]) => `<button type="button" data-api-pfmt="${k}" class="${state.apiParams.format === k ? "is-active" : ""}">${lbl}</button>`).join("")}</div></div>`);
-  }
-  if (ep.params.includes("lang")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">lang</span><span class="api-param-type">query · en | ar</span></div><div class="api-seg-mini">${["en", "ar"].map((l) => `<button type="button" data-api-plang="${l}" class="${state.apiParams.lang === l ? "is-active" : ""}">${l}</button>`).join("")}</div></div>`);
-  }
-  if (ep.params.includes("recommended")) {
-    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">recommended</span><span class="api-param-type">query · boolean</span></div><input id="apiPRecOnly" type="checkbox" ${state.apiParams.recommended ? "checked" : ""} /></div>`);
+    rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">mode</span><span class="api-param-type">stream / master</span></div><div class="api-seg-mini">${[["m4a", "m4a"], ["flac", "/flac/"], ["download", "/download/"]].map(([k, lbl]) => `<button type="button" data-api-pfmt="${k}" class="${state.apiParams.format === k ? "is-active" : ""}">${lbl}</button>`).join("")}</div></div>`);
   }
   tbl.innerHTML = rows.join("");
 
   $("apiPRec")?.addEventListener("change", (e) => { state.apiParams.reciter = e.target.value; renderApi(true); });
   $("apiPSurah")?.addEventListener("input", (e) => { state.apiParams.surah = Math.max(1, Math.min(114, parseInt(e.target.value || "1", 10) || 1)); renderApi(true); });
-  $("apiPRecOnly")?.addEventListener("change", (e) => { state.apiParams.recommended = e.target.checked; renderApi(true); });
-  tbl.querySelectorAll("[data-api-plevel]").forEach((b) => b.addEventListener("click", () => { state.apiParams.level = b.dataset.apiPlevel; renderApi(); }));
   tbl.querySelectorAll("[data-api-pfmt]").forEach((b) => b.addEventListener("click", () => { state.apiParams.format = b.dataset.apiPfmt; renderApi(); }));
-  tbl.querySelectorAll("[data-api-plang]").forEach((b) => b.addEventListener("click", () => { state.apiParams.lang = b.dataset.apiPlang; renderApi(); }));
 }
 
 function renderApi(keepParams = false) {
@@ -3172,10 +3133,21 @@ async function runApiLiveRequest() {
     const ms = Math.round(performance.now() - t0);
     const rawText = await res.text();
     const kb = (new Blob([rawText]).size / 1024).toFixed(1) + " KB";
-    let data = JSON.parse(rawText);
-    if (data?.data?.letters?.length > 10) data = { ...data, data: { ...data.data, letters: [...data.data.letters.slice(0, 6), `... (${data.data.letters.length} tuples)`] } };
-    else if (data?.suwar?.length > 8) data = { ...data, suwar: [...data.suwar.slice(0, 4), `... (114 suwar)`] };
-    else if (data?.reciters?.length > 5 && ep.id === "catalog") data = { ...data, reciters: [...data.reciters.slice(0, 3), `... (${data.reciters.length} reciters)`] };
+    let data;
+    try { data = JSON.parse(rawText); } catch (_) { data = { status: res.status, error: res.statusText || "Non-JSON response" }; }
+    if (data?.words?.length > 10 || data?.letters?.length > 10) {
+      data = {
+        ...data,
+        ...(data.words?.length > 10 ? { words: [...data.words.slice(0, 6), `... (${data.words.length} words)`] } : {}),
+        ...(data.letters?.length > 10 ? { letters: [...data.letters.slice(0, 6), `... (${data.letters.length} letters)`] } : {}),
+      };
+    } else if (data?.data?.ayahs?.length > 4) {
+      data = { ...data, data: { ...data.data, ayahs: [...data.data.ayahs.slice(0, 3), `... (${data.data.ayahs.length} ayahs)`] } };
+    } else if (data?.suwar?.length > 8) {
+      data = { ...data, suwar: [...data.suwar.slice(0, 4), `... (${data.suwar.length} suwar)`] };
+    } else if (data?.reciters?.length > 5 && ep.id === "catalog") {
+      data = { ...data, reciters: [...data.reciters.slice(0, 3), `... (${data.reciters.length} reciters)`] };
+    }
     const headers = {};
     for (const [k, v] of res.headers.entries()) headers[k] = v;
     state.apiLiveCache[url] = { ok: res.ok, status: `${res.status}${res.ok ? " OK" : ""}`, ms, size: kb, data, headers };
@@ -3463,15 +3435,11 @@ const QuranTiming = (() => {
     return { surahNumber, ayahs, flatWords: flat, flatLetters, maxLetterPerOcc, maxLetterPerWord };
   }
 
-  function parseMp3QuranV4(surahNumber, wordJson, letterJson, textMap) {
-    const data = wordJson?.data;
-    if (!data || typeof data !== "object") return null;
-    if (textMap.size === 0 && data.text?.ayahs) textMap = parseMp3QuranAyahs(data.text.ayahs);
-    if (textMap.size === 0) return null;
+  function parseUnifiedTiming(surahNumber, timingJson, textMap) {
+    if (!timingJson || typeof timingJson !== "object" || textMap.size === 0) return null;
     const flatLetters = [];
-    const rawLetters = letterJson?.data?.letters;
-    if (Array.isArray(rawLetters)) {
-      for (const item of rawLetters) {
+    if (Array.isArray(timingJson.letters)) {
+      for (const item of timingJson.letters) {
         if (Array.isArray(item) && item.length >= 5) {
           const occ = (item.length >= 6 && typeof item[5] === "number") ? (item[5] | 0) : 1;
           flatLetters.push({ ayah: item[0] | 0, wordPosition: item[1] | 0, letterIndex: item[2] | 0, startMs: item[3] | 0, endMs: item[4] | 0, occurrence: occ });
@@ -3481,9 +3449,8 @@ const QuranTiming = (() => {
     }
     const flat = [];
     const ayahBounds = new Map();
-    const rawWords = data.words;
-    if (Array.isArray(rawWords)) {
-      for (const item of rawWords) {
+    if (Array.isArray(timingJson.words)) {
+      for (const item of timingJson.words) {
         if (!Array.isArray(item) || item.length < 4) continue;
         const ayah = item[0] | 0, pos = item[1] | 0, startMs = item[2] | 0, endMs = item[3] | 0;
         const wordText = textMap.get(ayah)?.get(pos);
@@ -3495,35 +3462,8 @@ const QuranTiming = (() => {
         else ayahBounds.set(ayah, [Math.min(startMs, prev[0]), Math.max(endMs, prev[1])]);
       }
     }
+    if (!flat.length) return null;
     return buildCanonicalSurahData(surahNumber, textMap, flat, ayahBounds, flatLetters);
-  }
-
-  function parseQuranComV4(surahNumber, timingJson, textMap) {
-    if (!timingJson || textMap.size === 0) return null;
-    const root = timingJson.data || timingJson;
-    const timestamps = root?.timestamps || root?.verse_timings || root?.audio_file?.timestamps || root?.audio_file?.verse_timings;
-    if (!Array.isArray(timestamps)) return null;
-    const flat = [];
-    const ayahBounds = new Map();
-    for (const ts of timestamps) {
-      if (!ts || typeof ts !== "object") continue;
-      const parts = String(ts.verse_key || "").split(":");
-      const ayahNum = parts.length === 2 ? (parseInt(parts[1], 10) || 0) : 0;
-      if (ayahNum <= 0) continue;
-      if (typeof ts.timestamp_from === "number" && typeof ts.timestamp_to === "number") {
-        ayahBounds.set(ayahNum, [ts.timestamp_from | 0, ts.timestamp_to | 0]);
-      }
-      if (!Array.isArray(ts.segments)) continue;
-      for (const seg of ts.segments) {
-        if (!Array.isArray(seg) || seg.length < 3) continue;
-        const pos = seg[0] | 0, startMs = seg[1] | 0, endMs = seg[2] | 0;
-        const wordText = textMap.get(ayahNum)?.get(pos);
-        if (!wordText) continue;
-        flat.push({ ayah: ayahNum, position: pos, text: wordText, startMs, endMs, occurrence: 1 });
-        if (!ayahBounds.has(ayahNum)) ayahBounds.set(ayahNum, [startMs, endMs]);
-      }
-    }
-    return buildCanonicalSurahData(surahNumber, textMap, flat, ayahBounds);
   }
 
   function findActiveWord(flatWords, positionMs) {
@@ -3594,7 +3534,7 @@ const QuranTiming = (() => {
   async function fetchSurahTextMap(surahNum) {
     if (textCache.has(surahNum)) return textCache.get(surahNum);
     const apiBase = isHostedEdgeOrigin() ? "" : CANONICAL_API_BASE;
-    const json = await fetchJsonSafe(`${apiBase}/api/v1/text/${surahNum}`);
+    const json = await fetchJsonSafe(`${apiBase}/api/v1/text/${surahNum}.json`);
     const map = parseMp3QuranAyahs(json?.data?.ayahs);
     if (map.size > 0) {
       if (textCache.size >= 8) textCache.delete(textCache.keys().next().value);
@@ -3603,25 +3543,25 @@ const QuranTiming = (() => {
     return map;
   }
 
+  function hasReciterTiming(rec) {
+    return Boolean(rec && (rec.has_timing || (rec.timing_available_surahs && rec.timing_available_surahs.length)));
+  }
+
   function fetchSurahTiming(rec, surahNum) {
-    if (!rec || !rec.timing_base_url || !surahNum) return Promise.resolve(null);
+    if (!hasReciterTiming(rec) || !surahNum) return Promise.resolve(null);
     const slug = getReciterSlug(rec);
     const key = `${slug}:${surahNum}`;
     if (memCache.has(key)) return Promise.resolve(memCache.get(key));
     if (inFlight.has(key)) return inFlight.get(key);
     const apiBase = isHostedEdgeOrigin() ? "" : CANONICAL_API_BASE;
-    const isQuranCom = String(rec.timing_base_url).toLowerCase().includes("quran.com");
+    const timingUrl = `${apiBase}/timing/${encodeURIComponent(slug)}/${padSurah(surahNum)}`;
     const promise = (async () => {
-      const [wordJson, letterJson, textMap] = await Promise.all([
-        fetchJsonSafe(`${apiBase}/api/v1/timing/${encodeURIComponent(slug)}/${surahNum}?level=word`),
-        isQuranCom ? Promise.resolve(null) : fetchJsonSafe(`${apiBase}/api/v1/timing/${encodeURIComponent(slug)}/${surahNum}?level=letter`),
+      const [timingJson, textMap] = await Promise.all([
+        fetchJsonSafe(timingUrl),
         fetchSurahTextMap(surahNum),
       ]);
-      if (!wordJson || textMap.size === 0) return null;
-      const provider = wordJson.provider || (isQuranCom ? "quran_com_v4" : "mp3quran_v4");
-      const parsed = provider === "quran_com_v4"
-        ? parseQuranComV4(surahNum, wordJson, textMap)
-        : parseMp3QuranV4(surahNum, wordJson, letterJson, textMap);
+      if (!timingJson || textMap.size === 0) return null;
+      const parsed = parseUnifiedTiming(surahNum, timingJson, textMap);
       if (parsed && parsed.ayahs.length > 0) {
         if (memCache.size >= 4) memCache.delete(memCache.keys().next().value);
         memCache.set(key, parsed);
@@ -3635,7 +3575,7 @@ const QuranTiming = (() => {
 
   return {
     toArabicDigits, normalizeForUthmanicFont, parseMp3QuranAyahs,
-    parseMp3QuranV4, parseQuranComV4, findActiveWord, findActiveAyah,
+    parseUnifiedTiming, hasReciterTiming, findActiveWord, findActiveAyah,
     findActiveLetter, computeLetterProgress, fetchSurahTiming,
   };
 })();
@@ -3799,7 +3739,7 @@ const quranTimeline = (() => {
     const strip = $("ayahStrip");
     const btn = $("timingToggleBtn");
     const rec = state.playingReciter;
-    const hasTiming = Boolean(state.playerActive && rec && rec.timing_base_url && state.currentSurah);
+    const hasTiming = Boolean(state.playerActive && QuranTiming.hasReciterTiming(rec) && state.currentSurah);
     if (btn) {
       btn.classList.toggle("is-hidden", !hasTiming);
       btn.classList.toggle("is-active", hasTiming && state.ayahStripOpen);
@@ -3897,7 +3837,7 @@ const quranTimeline = (() => {
   }
   async function syncTrack(rec, surahNum) {
     updateVisibility();
-    if (!rec || !rec.timing_base_url || !surahNum) { clear(); return; }
+    if (!QuranTiming.hasReciterTiming(rec) || !surahNum) { clear(); return; }
     const nextKey = `${getReciterSlug(rec)}:${surahNum}`;
     if (nextKey === trackKey && data) {
       if (!player.audio.paused && state.ayahStripOpen) startLoop();
@@ -4646,21 +4586,17 @@ function readCachedCatalogSync() {
 }
 
 async function fetchLiveCatalog() {
-  const urls = isHostedEdgeOrigin()
-    ? ["/api/v1/catalog", CANONICAL_API_BASE + "/api/v1/catalog", UPSTREAM_CATALOG_URL]
-    : [CANONICAL_API_BASE + "/api/v1/catalog", UPSTREAM_CATALOG_URL];
-  for (const catalogUrl of urls) {
-    try {
-      const res = await fetch(catalogUrl, { cache: "no-cache" });
-      if (res.ok) {
-        const live = await res.json();
-        if (live && Array.isArray(live.reciters) && live.reciters.length) {
-          try { safeSet("l2q_catalog_cache", JSON.stringify(live)); } catch (_) {}
-          return live;
-        }
+  const catalogUrl = isHostedEdgeOrigin() ? "/api/v1/catalog.json" : `${CANONICAL_API_BASE}/api/v1/catalog.json`;
+  try {
+    const res = await fetch(catalogUrl);
+    if (res.ok) {
+      const live = await res.json();
+      if (live && Array.isArray(live.reciters) && live.reciters.length) {
+        try { safeSet("l2q_catalog_cache", JSON.stringify(live)); } catch (_) {}
+        return live;
       }
-    } catch (_) {}
-  }
+    }
+  } catch (_) {}
   return null;
 }
 

@@ -1,63 +1,160 @@
-# Listen2Quran — Complete Developer & AI Agent Guide (llms-full.txt)
+# Listen2Quran — Complete Developer & AI Integration Guide (llms-full.txt)
 
-Base URL: https://listen2quraan.pages.dev
-OpenAPI 3.1: https://listen2quraan.pages.dev/openapi.json
-Interactive Docs: https://listen2quraan.pages.dev/docs.html
-Dataset: https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text
+Base URL: `https://listen2quraan.pages.dev` (free, keyless, CORS `*`, 100% static CDN)
+OpenAPI 3.1: `https://listen2quraan.pages.dev/openapi.json`
+Interactive Docs: `https://listen2quraan.pages.dev/docs.html`
+Dataset: `https://huggingface.co/datasets/TheGreatQuran/Quran-recite2text`
 
-## Core Rules
-- Keyless, CORS-enabled, read-only JSON + audio redirect REST API.
-- Always route through `/api/v1/*` and `/audio/*` (never hardcode Hugging Face URLs).
-- Bootstrap once via `GET /api/v1/catalog` (~3.7 KB gzipped) and cache locally; send `If-None-Match` with the saved `ETag` for `304 Not Modified`.
-- Always check `reciter.available_surahs` and `reciter.has_timing` before requesting a surah or timing.
-- Errors always return `{ "error": "<code>", "message": "...", "status": <int>, "request_id": "..." }` with `Cache-Control: no-store`.
+## Critical Rules (Read First)
+1. **No Server-Side Query Params:** Do NOT pass `?lang=`, `?q=`, `?country=`, or `?ayah=`. Fetch `/api/v1/catalog.json` once (~5 KB Brotli), cache locally, and filter/search in memory.
+2. **Padding Rule:** `/audio/*` and `/timing/*` require **3-digit zero-padded** surahs (`001`–`114`). `/api/v1/text/{surah}.json` uses **unpadded** surahs (`1`–`114`).
+3. **Follow HTTP 302 Redirects:** `/audio/*` and `/timing/*` redirect directly to CDN files (automatic in `fetch`, `just_audio`, `ExoPlayer`, `AVPlayer`, `Dio`, `requests`; use `curl -L` in CLI).
+4. **Check Availability Locally:** Check `reciter.stream_available_surahs` (`.m4a`), `reciter.available_surahs` (`.flac`), and `reciter.has_timing` / `reciter.timing_available_surahs` before requesting. Missing files return standard HTTP `404`.
+5. **Versioned Cache Invalidation:** Poll `GET /api/v1/health.json` on app startup; re-fetch `/api/v1/catalog.json` only when `version` changes.
 
-## Recipe 1: Play 48 kHz Restored Audio (Fast-Start M4A + HTTP 206 Seeking)
-```js
-const API = "https://listen2quraan.pages.dev";
-const res = await fetch(`${API}/api/v1/catalog`);
-const catalog = await res.json();
-const reciter = catalog.reciters[0];
-const audio = new Audio(`${API}/audio/${reciter.slug}/001`); // fast-start M4A
-// For lossless 48 kHz master FLAC: `${API}/audio/${reciter.slug}/001.flac`
-// For direct file download:        `${API}/audio/${reciter.slug}/001?download=1`
-audio.play();
-```
-
-## Recipe 2: Live Word Highlighting in 1 Request (`?format=canonical&include=text`)
-```js
-const API = "https://listen2quraan.pages.dev";
-const slug = "yasser-al-dosari"; // works identically for quran_com_v4 reciters like "husary"
-const surah = 1;
-
-const { data } = await (
-  await fetch(`${API}/api/v1/timing/${slug}/${surah}?level=word&format=canonical&include=text`)
-).json();
-
-const words = data.words; // [[ayah, word_idx, start_ms, end_ms], ...]
-const textByKey = new Map();
-for (const [ayah, wordRows] of data.text.ayahs) {
-  for (const [pos, uthmani] of wordRows) textByKey.set(`${ayah}:${pos}`, uthmani);
+## Exact TypeScript / Data Models
+```ts
+export interface CatalogResponse {
+  version: string;
+  updated: string; // YYYY-MM-DD
+  base_url: string;
+  total_reciters: number;
+  total_surahs: number;
+  url_templates: {
+    audio: string;        // https://listen2quraan.pages.dev/audio/{slug}/{surah_padded}
+    master_audio: string; // https://listen2quraan.pages.dev/audio/flac/{slug}/{surah_padded}
+    download: string;     // https://listen2quraan.pages.dev/audio/download/{slug}/{surah_padded}
+    timing: string;       // https://listen2quraan.pages.dev/timing/{slug}/{surah_padded}
+    text: string;         // https://listen2quraan.pages.dev/api/v1/text/{surah}.json
+  };
+  reciters: Reciter[];
+  suwar: Surah[];
 }
 
-const audio = new Audio(`${API}/audio/${slug}/${String(surah).padStart(3, "0")}`);
-audio.addEventListener("timeupdate", () => {
-  const t = audio.currentTime * 1000;
-  // Keep every entry in playback order (do NOT collapse repeated words into a Map).
-  // Clear highlight when no interval matches (pauses have no entry).
-  const active = words.find(([, , start, end]) => start <= t && t < end);
-  console.log(active ? textByKey.get(`${active[0]}:${active[1]}`) : "");
-});
+export interface Reciter {
+  slug: string;
+  name_en: string;
+  name_ar: string;
+  country_en: string;
+  country_ar: string;
+  rewayah: string;
+  rewayah_ar: string;
+  style: string;
+  recommended: boolean;
+  surah_total: number;
+  available_surahs: number[];
+  stream_available_surahs: number[];
+  stream_format: "m4a" | "opus" | "flac";
+  has_timing: boolean;
+  timing_provider: "mp3quran_v4" | "quran_com_v4" | "custom" | null;
+  timing_available_surahs: number[];
+  download_all_zip_url: string | null;
+}
+
+export interface Surah {
+  number: number; // 1..114
+  name_ar: string;
+  name_en: string;
+  ayahs: number;
+}
+
+export interface SurahTextResponse {
+  data: {
+    surah: number;
+    edition: string;
+    // [ayah_num, [[word_idx, uthmani_text, clean_text, global_word_id], ...]]
+    ayahs: [number, [number, string, string, number][]][];
+  };
+}
+
+export interface UnifiedTimingResponse {
+  surah: number;
+  provider: "mp3quran_v4" | "quran_com_v4" | "custom";
+  // [ayah_num, word_idx, start_ms, end_ms, occurrence]
+  words: [number, number, number, number, number][];
+  // Optional: [ayah_num, word_idx, letter_idx, start_ms, end_ms, occurrence]
+  letters?: [number, number, number, number, number, number][];
+}
 ```
 
-## Recipe 3: Filter & Search Reciters (Arabic Diacritic-Tolerant)
-```sh
-curl "https://listen2quraan.pages.dev/api/v1/reciters?has=timing&country=egypt&surah=18"
-curl -H "Accept-Language: ar" "https://listen2quraan.pages.dev/api/v1/reciters?q=اسلام"
+## Recipe 1: JavaScript / TypeScript — Bootstrap, Play Audio & Live Word Sync
+```ts
+const API = "https://listen2quraan.pages.dev";
+
+// 1. Load catalog once & cache locally
+const catalog = await fetch(`${API}/api/v1/catalog.json`).then((r) => r.json());
+const reciter = catalog.reciters.find((r) => r.slug === "yasser-al-dosari");
+const surah = 1;
+const pad = String(surah).padStart(3, "0");
+
+// 2. Play fast-start M4A (HTTP 206 seeking)
+const audio = new Audio(`${API}/audio/${reciter.slug}/${pad}`);
+audio.play();
+
+// 3. Optional: Load Uthmani text + unified word/letter timing in parallel
+if (reciter.has_timing) {
+  const [textJson, timingJson] = await Promise.all([
+    fetch(`${API}/api/v1/text/${surah}.json`).then((r) => r.json()),
+    fetch(`${API}/timing/${reciter.slug}/${pad}`).then((r) => r.json()),
+  ]);
+
+  // Fast O(log N) lookup for the active word at any playback position (ms)
+  function findActiveWord(words, posMs) {
+    let lo = 0, hi = words.length - 1, hit = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (words[mid][2] <= posMs) { hit = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    if (hit < 0) return null;
+    const [ayah, wordIdx, startMs, endMs] = words[hit];
+    return posMs <= endMs + 300 ? { ayah, wordIdx, startMs, endMs } : null;
+  }
+
+  audio.addEventListener("timeupdate", () => {
+    const active = findActiveWord(timingJson.words, audio.currentTime * 1000);
+    if (active) console.log(`Ayah ${active.ayah}, Word ${active.wordIdx}`);
+  });
+}
 ```
 
-## Recipe 4: Slice Timings for One Ayah or Time Window
+## Recipe 2: Flutter / Dart (`http` + `just_audio`)
+```dart
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:just_audio/just_audio.dart';
+
+const apiBase = 'https://listen2quraan.pages.dev';
+
+Future<void> playSurahWithTiming(AudioPlayer player, String slug, int surah) async {
+  final pad = surah.toString().padLeft(3, '0');
+
+  // Stream M4A directly (just_audio follows HTTP 302 & supports HTTP 206 seeking)
+  await player.setUrl('$apiBase/audio/$slug/$pad');
+  await player.play();
+
+  // Optional: fetch Uthmani text + unified timing in parallel
+  final responses = await Future.wait([
+    http.get(Uri.parse('$apiBase/api/v1/text/$surah.json')),
+    http.get(Uri.parse('$apiBase/timing/$slug/$pad')),
+  ]);
+  if (responses[0].statusCode == 200 && responses[1].statusCode == 200) {
+    final text = jsonDecode(responses[0].body)['data']['ayahs'] as List;
+    final timing = jsonDecode(responses[1].body) as Map<String, dynamic>;
+    final words = timing['words'] as List; // [ayah, word_idx, start_ms, end_ms, occ]
+    print('Loaded ${text.length} ayahs & ${words.length} timed words');
+  }
+}
+```
+
+## Recipe 3: CLI & Cache Version Check
 ```sh
-curl "https://listen2quraan.pages.dev/api/v1/timing/yasser-al-dosari/2?level=word&format=canonical&ayah=255&include=text"
-curl "https://listen2quraan.pages.dev/api/v1/timing/yasser-al-dosari/1?level=letter&at_ms=500"
+# Check if catalog version changed before re-downloading catalog.json
+curl -s "https://listen2quraan.pages.dev/api/v1/health.json"
+
+# Download M4A audio (-L follows HTTP 302 redirect)
+curl -L -o 001.m4a "https://listen2quraan.pages.dev/audio/yasser-al-dosari/001"
+
+# Fetch unified timing JSON (-L follows HTTP 302 redirect)
+curl -sL "https://listen2quraan.pages.dev/timing/yasser-al-dosari/001" | jq '.words[:3]'
 ```

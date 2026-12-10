@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""
+Listen2Quran — Dynamic Timing Normalizer & Hugging Face Syncer.
+Works on Windows, macOS, Linux, AND inside a Kaggle notebook cell.
+
+What it does automatically:
+1. Reads live `catalog.json` from Hugging Face (works dynamically for all current & future slug folders).
+2. Scans existing `Restored-Audios/<slug>/timing/<001>.json` files on Hugging Face and skips already-synced surahs.
+3. Fetches timing from MP3Quran v4 (word + letter) or Quran.com v4 (word segments) and normalizes BOTH
+   into ONE unified, compact JSON schema:
+     {
+       "surah": 1,
+       "provider": "mp3quran_v4" | "quran_com_v4",
+       "words": [[ayah, word_idx, start_ms, end_ms, occurrence], ...],
+       "letters": [[ayah, word_idx, letter_idx, start_ms, end_ms, occurrence], ...]  // when available
+     }
+4. Uploads 1 atomic commit per reciter to `Restored-Audios/<slug>/timing/<001>.json` on Hugging Face.
+
+Attribution: Timing data originates from MP3Quran (api.mp3quran.net) and Quran.com (api.quran.com).
+
+Usage:
+  python scripts/sync_timings_to_hf.py --dry-run
+  HF_TOKEN=hf_xxx python scripts/sync_timings_to_hf.py
+  HF_TOKEN=hf_xxx python scripts/sync_timings_to_hf.py --reciter yasser-al-dosari
+"""
+import argparse
+import concurrent.futures
+import io
+import json
+import os
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+DATASET_REPO = "TheGreatQuran/Quran-recite2text"
+HF_ROOT_FOLDER = "Restored-Audios"
+TIMING_SUBFOLDER = "timing"
+UA = "Mozilla/5.0 (compatible; Listen2Quran-TimingSync/1.0)"
+
+
+def load_hf_token() -> str:
+    try:
+        from kaggle_secrets import UserSecretsClient
+        tok = UserSecretsClient().get_secret("HF_TOKEN")
+        if tok:
+            return tok
+    except Exception:
+        pass
+    return os.environ.get("HF_TOKEN", "").strip()
+
+
+def http_get_json(url: str, timeout: int = 20):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return None
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def normalize_mp3quran_timing(surah_num: int, word_json: dict, letter_json: dict | None) -> dict | None:
+    raw_words = (word_json or {}).get("data", {}).get("words")
+    if not isinstance(raw_words, list) or not raw_words:
+        return None
+    words = []
+    for row in raw_words:
+        if isinstance(row, list) and len(row) >= 4:
+            occ = int(row[4]) if len(row) >= 5 and isinstance(row[4], (int, float)) else 1
+            words.append([int(row[0]), int(row[1]), int(round(row[2])), int(round(row[3])), occ])
+    if not words:
+        return None
+
+    out = {"surah": surah_num, "provider": "mp3quran_v4", "words": words}
+    raw_letters = (letter_json or {}).get("data", {}).get("letters")
+    if isinstance(raw_letters, list) and raw_letters:
+        letters = []
+        for row in raw_letters:
+            if isinstance(row, list) and len(row) >= 5:
+                occ = int(row[5]) if len(row) >= 6 and isinstance(row[5], (int, float)) else 1
+                letters.append([int(row[0]), int(row[1]), int(row[2]), int(round(row[3])), int(round(row[4])), occ])
+        if letters:
+            out["letters"] = letters
+    return out
+
+
+def normalize_quran_com_timing(surah_num: int, qcom_json: dict) -> dict | None:
+    root = (qcom_json or {}).get("audio_file") or (qcom_json or {}).get("data") or qcom_json or {}
+    timestamps = root.get("timestamps") or root.get("verse_timings")
+    if not isinstance(timestamps, list) or not timestamps:
+        return None
+    words = []
+    for ts in timestamps:
+        if not isinstance(ts, dict):
+            continue
+        vk = str(ts.get("verse_key") or "")
+        parts = vk.split(":")
+        ayah_num = int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 0
+        if ayah_num <= 0:
+            continue
+        for seg in ts.get("segments") or []:
+            if isinstance(seg, list) and len(seg) >= 3:
+                words.append([ayah_num, int(seg[0]), int(round(seg[1])), int(round(seg[2])), 1])
+    if not words:
+        return None
+    return {"surah": surah_num, "provider": "quran_com_v4", "words": words}
+
+
+def fetch_unified_surah_timing(timing_base: str, surah_num: int) -> dict | None:
+    base = re.sub(r"^https?://api-staging\.mp3quran\.net\b", "https://api.mp3quran.net", timing_base.strip().rstrip("/"), flags=re.IGNORECASE)
+    if "quran.com" in base.lower():
+        raw = http_get_json(f"{base}/{surah_num}?segments=true")
+        return normalize_quran_com_timing(surah_num, raw)
+    if "mp3quran.net" in base.lower():
+        word_json = http_get_json(f"{base}/surahs/{surah_num}/word-timings")
+        if not word_json:
+            return None
+        letter_json = http_get_json(f"{base}/surahs/{surah_num}/letter-timings")
+        return normalize_mp3quran_timing(surah_num, word_json, letter_json)
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Fetch & normalize reciter timings into unified HF JSON files")
+    parser.add_argument("--dry-run", action="store_true", help="Preview what would be synced without uploading")
+    parser.add_argument("--reciter", type=str, default="", help="Only sync a single reciter slug")
+    parser.add_argument("--force", action="store_true", help="Overwrite existing timing files on HF")
+    parser.add_argument("--workers", type=int, default=6, help="Concurrent upstream fetches per reciter (default: 6)")
+    args, _ = parser.parse_known_args()
+
+    token = load_hf_token()
+    if not args.dry_run and not token:
+        print("ERROR: Set HF_TOKEN environment variable (or attach HF_TOKEN secret in Kaggle).", file=sys.stderr)
+        sys.exit(1)
+
+    cat_url = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/catalog.json"
+    cat = http_get_json(cat_url)
+    if not cat or not isinstance(cat.get("reciters"), list):
+        raise RuntimeError("Could not load catalog.json from Hugging Face.")
+
+    reciters = [r for r in cat["reciters"] if r.get("published") is not False and r.get("timing_base_url")]
+    if args.reciter:
+        reciters = [r for r in reciters if (r.get("slug") or r.get("id")) == args.reciter]
+
+    existing_by_folder = {}
+    if not args.force:
+        try:
+            from huggingface_hub import HfApi
+            api = HfApi(token=token or None)
+            prefix = HF_ROOT_FOLDER.strip("/") + "/"
+            for e in api.list_repo_tree(repo_id=DATASET_REPO, path_in_repo=HF_ROOT_FOLDER, repo_type="dataset", recursive=True):
+                p = getattr(e, "path", "")
+                if not p.startswith(prefix):
+                    continue
+                parts = p[len(prefix):].split("/")
+                if len(parts) == 3 and parts[1] == TIMING_SUBFOLDER and parts[2].endswith(".json"):
+                    stem = Path(parts[2]).stem
+                    if stem.isdigit():
+                        existing_by_folder.setdefault(parts[0], set()).add(int(stem))
+        except ImportError:
+            if not args.dry_run:
+                raise
+
+    if args.dry_run:
+        total_missing = 0
+        for r in reciters:
+            slug = r.get("slug") or r["id"]
+            folder = (r.get("hf_folder") or f"{HF_ROOT_FOLDER}/{slug}").split("/")[-1]
+            avail = r.get("available_surahs") or list(range(1, 115))
+            done = existing_by_folder.get(folder, set())
+            missing = [n for n in avail if n not in done]
+            total_missing += len(missing)
+            print(f"  {slug:28s} (folder={folder}) -> {len(missing)}/{len(avail)} surah timing file(s) to sync")
+        print(f"[DRY RUN] Total timing JSON files to sync across {len(reciters)} reciters: {total_missing}")
+        return
+
+    from huggingface_hub import CommitOperationAdd, HfApi
+    api = HfApi(token=token)
+
+    for r in reciters:
+        slug = r.get("slug") or r["id"]
+        folder = (r.get("hf_folder") or f"{HF_ROOT_FOLDER}/{slug}").split("/")[-1]
+        avail = r.get("available_surahs") or list(range(1, 115))
+        done = set() if args.force else existing_by_folder.get(folder, set())
+        missing = [n for n in avail if n not in done]
+        if not missing:
+            print(f"[SKIP] {slug}: all {len(avail)} timing files already synced")
+            continue
+
+        print(f"[SYNC] {slug}: fetching {len(missing)} surah timing(s) from {r['timing_base_url']}...")
+        ops = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+            futs = {pool.submit(fetch_unified_surah_timing, r["timing_base_url"], n): n for n in missing}
+            for fut in concurrent.futures.as_completed(futs):
+                n = futs[fut]
+                unified = fut.result()
+                if not unified:
+                    continue
+                payload = json.dumps(unified, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                ops.append(
+                    CommitOperationAdd(
+                        path_in_repo=f"{HF_ROOT_FOLDER}/{folder}/{TIMING_SUBFOLDER}/{n:03d}.json",
+                        path_or_fileobj=io.BytesIO(payload),
+                    )
+                )
+
+        if ops:
+            api.create_commit(
+                repo_id=DATASET_REPO,
+                repo_type="dataset",
+                operations=ops,
+                commit_message=f"Sync {len(ops)} unified timing JSON(s) for {slug}",
+            )
+            print(f"[DONE] {slug}: uploaded {len(ops)} timing file(s)")
+        else:
+            print(f"[WARN] {slug}: upstream returned 0 timing files")
+
+    print("All timing syncs complete! Next: run `python scripts/sync_catalog.py` so catalog.json records timing_available_surahs.")
+
+
+if __name__ == "__main__":
+    main()
