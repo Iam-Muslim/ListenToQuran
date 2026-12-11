@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
 """
-Listen2Quran — Automatic Hugging Face catalog.json Sync Script.
-Works on Windows, macOS, Linux, AND inside a Kaggle notebook cell.
+Listen2Quran — Automatic Static API & Catalog Sync Script.
+Single source of truth: `web/api/v1/catalog.json` (served at https://listen2quraan.pages.dev/api/v1/catalog.json).
 
 What it does automatically:
-1. Preserves your existing reciter order, names, and `recommended` flags in catalog.json.
-2. Syncs live `available_surahs` (1..114) and `surah_count` from Restored-Audios/.
-3. Scans all 3 audio tiers per reciter:
-   - Tier 1 (Default stream & download): `<Reciter>/m4a/<001>.m4a` -> `stream_base_url`, `stream_available_surahs`
-   - Tier 2 (Fallback 1): `<Reciter>/flac_refined/<001>.flac` -> `refined_base_url`, `refined_available_surahs`
-   - Tier 3 (Fallback 2): `<Reciter>/<001>.flac` -> `master_base_url`
-4. Migrates any legacy `api-staging.mp3quran.net` timing URLs to production `api.mp3quran.net`.
-5. Auto-discovers brand-new reciter folders (ignoring EXCLUDED_FOLDERS), reads ATTRIBUTION.txt for
-   BOTH MP3Quran and Quran.com sources, and resolves `original_base_url`, `timing_base_url`, and Arabic name.
-6. Auto-bumps `version` (e.g. 1.13 -> 1.14) & `updated` date, and uploads in-memory ONLY if something changed.
+1. Loads the master `web/api/v1/catalog.json` from this GitHub repo, preserving reciter order, names, and `recommended` flags.
+2. Runs a public read-only scan of `Restored-Audios/` on Hugging Face (zero HF_TOKEN required) to sync live
+   `available_surahs`, `stream_available_surahs` (`.m4a`), `refined_available_surahs`, `timing_available_surahs`, and ZIP archives.
+3. Auto-discovers brand-new reciter folders (ignoring EXCLUDED_FOLDERS), reads ATTRIBUTION.txt for MP3Quran & Quran.com
+   sources, and auto-prunes stale reciter JSONs if a reciter is removed.
+4. Auto-bumps `version` (e.g. 1.22 -> 1.23) & `updated` date, and regenerates `web/api/v1/*`, `web/_redirects`,
+   `web/openapi.json`, `web/sitemap.xml`, and static SEO pages ONLY when something changed.
 
 Usage:
-  python sync_catalog.py --dry-run          # preview changes without uploading
-  HF_TOKEN=hf_xxx python sync_catalog.py    # sync & upload (or attach HF_TOKEN secret in Kaggle)
+  python scripts/sync_catalog.py --dry-run   # preview changes without writing files
+  python scripts/sync_catalog.py             # sync web/api/v1/catalog.json & static API
 """
 import argparse
 import datetime
@@ -240,6 +237,14 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
 
 
     published = [r for r in (cat.get("reciters") or []) if r and r.get("published") is not False]
+    active_slugs = {(r.get("slug") or r["id"]) for r in published}
+    for stale_json in reciters_dir.glob("*.json"):
+        if stale_json.stem not in active_slugs:
+            try:
+                stale_json.unlink()
+                print(f"Pruned stale reciter JSON: {stale_json.name}")
+            except OSError:
+                pass
     summaries = []
     for r in published:
         avail = r.get("available_surahs") or list(range(1, 115))
@@ -281,7 +286,7 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
             "refined_available_surahs": r.get("refined_available_surahs") or [],
             "master_base_url": master_base,
             "master_format": master_fmt,
-            "hf_tree_url": f"{hf_tree}/{stream_fmt}" if (stream_base and hf_tree) else hf_tree,
+            "hf_tree_url": (hf_tree if hf_tree.endswith(f"/{stream_fmt}") else f"{hf_tree}/{stream_fmt}") if (stream_base and hf_tree) else hf_tree,
             "download_all_zip_url": r.get("download_all_zip_url"),
             "has_timing": has_timing,
             "timing_provider": timing_provider,
@@ -563,32 +568,30 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
     print(f"Synced static API: catalog.json, health.json, {len(summaries)} reciters/*.json, openapi.json, sitemap.xml")
 
 
+CANONICAL_CATALOG_URL = "https://listen2quraan.pages.dev/api/v1/catalog.json"
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Auto-sync Listen2Quran catalog.json on Hugging Face")
-    parser.add_argument("--dry-run", action="store_true", help="Scan and preview changes without uploading")
-    parser.add_argument("--sync-static", action="store_true", help="Refresh local web/api/v1/*.json from live HF catalog.json without uploading")
-    # parse_known_args() prevents crashes when run inside Kaggle / Jupyter notebooks
+    parser = argparse.ArgumentParser(description="Auto-sync Listen2Quran web/api/v1/catalog.json directly from Hugging Face Restored-Audios/")
+    parser.add_argument("--dry-run", action="store_true", help="Scan and preview changes without writing files")
     args, _ = parser.parse_known_args()
 
-    token = load_hf_token()
-    if not args.dry_run and not args.sync_static and not token:
-        print("ERROR: Set HF_TOKEN environment variable (or attach HF_TOKEN secret in Kaggle).", file=sys.stderr)
-        return
+    static_dir = Path(__file__).resolve().parent.parent / "web" / "api" / "v1"
+    local_catalog_path = static_dir / "catalog.json"
+    if not local_catalog_path.is_file():
+        print(f"ERROR: Master catalog not found at {local_catalog_path}", file=sys.stderr)
+        sys.exit(1)
 
-    # 1. Load live catalog.json
-    print(f"[1/4] Fetching current catalog.json from {DATASET_REPO}...")
-    cat_url = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/catalog.json"
-    cat = json.loads(http_get_text(cat_url))
-    if args.sync_static:
-        static_dir = Path(__file__).resolve().parent.parent / "web" / "api" / "v1"
-        write_static_api_files(cat, static_dir)
-        return
+    # 1. Load master catalog.json directly from GitHub repo (served at listen2quraan.pages.dev/api/v1/catalog.json)
+    print(f"[1/4] Loading master catalog from {local_catalog_path}...")
+    cat = json.loads(local_catalog_path.read_text(encoding="utf-8"))
+    old_reciters_snapshot = json.dumps(cat.get("reciters", []), sort_keys=True, ensure_ascii=False)
 
+    # Public read-only Hugging Face tree scan (optional HF_TOKEN only raises read rate limits)
     from huggingface_hub import HfApi
+    token = load_hf_token()
     api = HfApi(token=token or None)
-    old_snapshot = json.dumps(cat, sort_keys=True, ensure_ascii=False)
-    if cat.get("catalog_source") != cat_url:
-        cat["catalog_source"] = cat_url
+    cat["catalog_source"] = CANONICAL_CATALOG_URL
 
     # 2. Scan Restored-Audios/ tree live (with retries)
     print(f"[2/4] Scanning {HF_ROOT_FOLDER}/ on Hugging Face...")
@@ -640,7 +643,14 @@ def main():
     changes = []
 
     for rec in cat.get("reciters", []):
-        folder_name = rec.get("hf_folder", "").split("/")[-1]
+        raw_hf = rec.get("hf_folder") or ""
+        if not raw_hf:
+            mb = (rec.get("master_base_url") or rec.get("base_url") or "").rstrip("/")
+            if f"/{HF_ROOT_FOLDER}/" in mb:
+                raw_hf = mb.split(f"/{HF_ROOT_FOLDER}/", 1)[1].split("/")[0]
+            else:
+                raw_hf = rec.get("slug") or ""
+        folder_name = raw_hf.split("/")[-1]
         if folder_name in EXCLUDED_FOLDERS:
             changes.append(f"Removed excluded reciter: {rec['slug']}")
             continue
@@ -664,8 +674,7 @@ def main():
         hf_tree_url = f"https://huggingface.co/datasets/{DATASET_REPO}/tree/main/{hf_folder}"
         if (
             rec.get("master_base_url") != master_base
-            or rec.get("base_url") != master_base
-            or rec.get("hf_tree_url") != hf_tree_url
+            or re.sub(r"/(m4a|opus)$", "", (rec.get("hf_tree_url") or "").rstrip("/")) != hf_tree_url
         ):
             changes.append(f"{rec['slug']}: dataset URLs updated to {DATASET_REPO}")
         rec["hf_folder"] = hf_folder
@@ -707,7 +716,7 @@ def main():
         new_refined_base = f"{master_base}/{REFINED_SUBFOLDER}" if refined_avail else None
 
         if (
-            rec.get("stream_base_url") != new_stream_base
+            (rec.get("stream_base_url") or None) != new_stream_base
             or rec.get("stream_format") != new_stream_fmt
             or rec.get("stream_available_surahs") != new_stream_avail
         ):
@@ -839,14 +848,13 @@ def main():
         )
 
     cat["reciters"] = updated_reciters
-    new_snapshot = json.dumps(cat, sort_keys=True, ensure_ascii=False)
 
-    if old_snapshot == new_snapshot:
+    if not changes:
         print("[4/4] Catalog is already 100% up to date — zero changes needed!")
         return
 
     today = datetime.date.today().isoformat()
-    next_ver = bump_minor_version(cat.get("version", "1.7"))
+    next_ver = bump_minor_version(cat.get("version", "1.22"))
     cat["version"] = next_ver
     cat["updated"] = today
     cat["updated_at"] = today
@@ -858,50 +866,11 @@ def main():
         print("  -", c)
 
     if args.dry_run:
-        print("\n[DRY RUN] No upload performed.")
+        print("\n[DRY RUN] No files written.")
         return
 
-    # Minified JSON cuts Hugging Face catalog.json size by ~54% (180 KB -> ~83 KB raw, ~3.6 KB Brotli)
-    payload = json.dumps(cat, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-
-    # If run inside the repo, also refresh all pre-static web/api/v1/*.json files atomically
-    static_dir = Path(__file__).resolve().parent.parent / "web" / "api" / "v1"
-    if static_dir.is_dir():
-        write_static_api_files(cat, static_dir)
-    info = api.upload_file(
-        path_or_fileobj=io.BytesIO(payload),
-        path_in_repo="catalog.json",
-        repo_id=DATASET_REPO,
-        repo_type="dataset",
-        commit_message=f"Auto-sync catalog.json to v{next_ver}: " + "; ".join(changes[:5]),
-    )
-    print(f"\n[4/4] UPLOADED v{next_ver} -> {info.commit_url}")
-
-    # Optional: instantly trigger GitHub Action to sync static Cloudflare Pages API if GITHUB_TOKEN is set
-    gh_tok = os.environ.get("GITHUB_TOKEN", "").strip()
-    if not gh_tok:
-        try:
-            from kaggle_secrets import UserSecretsClient
-            gh_tok = UserSecretsClient().get_secret("GITHUB_TOKEN") or ""
-        except Exception:
-            gh_tok = ""
-    if gh_tok:
-        try:
-            req = urllib.request.Request(
-                "https://api.github.com/repos/Iam-Muslim/ListenToQuran/actions/workflows/sync-static-api.yml/dispatches",
-                data=json.dumps({"ref": "main"}).encode("utf-8"),
-                headers={
-                    "Authorization": f"Bearer {gh_tok}",
-                    "Accept": "application/vnd.github+json",
-                    "Content-Type": "application/json",
-                    "User-Agent": UA,
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15) as r:
-                print(f"[GH] Triggered sync-static-api workflow (HTTP {r.status}) — Pages will auto-deploy in ~30s!")
-        except Exception as e:
-            print(f"[GH] Note: could not auto-trigger workflow ({e}); 6h schedule will sync automatically.")
+    write_static_api_files(cat, static_dir)
+    print(f"\n[4/4] Updated web/api/v1/catalog.json and static API to v{next_ver}.")
 
 
 if __name__ == "__main__":

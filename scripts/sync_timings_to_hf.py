@@ -4,7 +4,7 @@ Listen2Quran — Dynamic Timing Normalizer & Hugging Face Syncer.
 Works on Windows, macOS, Linux, AND inside a Kaggle notebook cell.
 
 What it does automatically:
-1. Reads live `catalog.json` from Hugging Face (works dynamically for all current & future slug folders).
+1. Reads live `catalog.json` from `web/api/v1/catalog.json` (or `https://listen2quraan.pages.dev/api/v1/catalog.json` when run standalone).
 2. Scans existing `Restored-Audios/<slug>/timing/<001>.json` files on Hugging Face and skips already-synced surahs.
 3. Fetches timing from MP3Quran v4 (word + letter) or Quran.com v4 (word segments) and normalizes BOTH
    into ONE unified, compact JSON schema:
@@ -151,11 +151,16 @@ def main():
         print("ERROR: Set HF_TOKEN environment variable (or attach HF_TOKEN secret in Kaggle).", file=sys.stderr)
         sys.exit(1)
 
-    print("[1/3] Loading catalog.json from Hugging Face...", flush=True)
-    cat_url = f"https://huggingface.co/datasets/{DATASET_REPO}/resolve/main/catalog.json"
-    cat = http_get_json(cat_url)
+    local_cat = Path(__file__).resolve().parent.parent / "web" / "api" / "v1" / "catalog.json"
+    if local_cat.is_file():
+        print(f"[1/3] Loading catalog.json from {local_cat}...", flush=True)
+        cat = json.loads(local_cat.read_text(encoding="utf-8"))
+    else:
+        cat_url = "https://listen2quraan.pages.dev/api/v1/catalog.json"
+        print(f"[1/3] Loading catalog.json from {cat_url}...", flush=True)
+        cat = http_get_json(cat_url)
     if not cat or not isinstance(cat.get("reciters"), list):
-        raise RuntimeError("Could not load catalog.json from Hugging Face.")
+        raise RuntimeError("Could not load canonical catalog.json.")
 
     reciters = [r for r in cat["reciters"] if r.get("published") is not False and r.get("timing_base_url")]
     if args.reciter:

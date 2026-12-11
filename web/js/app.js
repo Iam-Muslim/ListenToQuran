@@ -714,6 +714,22 @@ function formatTime(sec) {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+function safeHttpUrl(u) {
+  try {
+    const parsed = new URL(String(u || ""), location.origin);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.href;
+  } catch (_) {}
+  return "";
+}
+
 const CANONICAL_API_BASE = "https://listen2quraan.pages.dev";
 const SOURCE_DATASET_URL = "https://huggingface.co/datasets/TheGreatQuran/Listen2Quran";
 const SVG_PLAY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
@@ -725,7 +741,6 @@ const SVG_LAMP_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
 const SVG_LAMP_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>';
 const SVG_SPINNER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
 
-const UPSTREAM_CATALOG_URL = `${SOURCE_DATASET_URL}/resolve/main/catalog.json`;
 
 const I18N = {
   en: {
@@ -1838,11 +1853,11 @@ function buildReciterCard(rec, idx, isAr) {
   const metaText = `${avail.length} ${t("surahsCount")}`;
   card.innerHTML = `
     <div class="nameplate" style="background: linear-gradient(155deg, ${pTop} 0%, ${pBot} 100%);">
-      <div class="nameplate-ar" lang="ar" dir="rtl">${rec.name_ar}</div>
-      <button type="button" class="quick-play-btn" aria-label="Play ${rec.name_en}">${isRecPlaying ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : SVG_PLAY}</button>
+      <div class="nameplate-ar" lang="ar" dir="rtl">${escapeHtml(rec.name_ar)}</div>
+      <button type="button" class="quick-play-btn" aria-label="Play ${escapeHtml(rec.name_en)}">${isRecPlaying ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : SVG_PLAY}</button>
     </div>
-    ${isAr ? "" : `<div class="reciter-name">${rec.name_en}</div>`}
-    <div class="reciter-meta">${metaText}</div>
+    ${isAr ? "" : `<div class="reciter-name">${escapeHtml(rec.name_en)}</div>`}
+    <div class="reciter-meta">${escapeHtml(metaText)}</div>
   `;
   card.querySelector(".quick-play-btn").addEventListener("click", (e) => {
     e.preventDefault();
@@ -1922,7 +1937,7 @@ function renderReciterHeader() {
   const _ctry = isAr ? (rec.country_ar || rec.country) : (rec.country_en || rec.country);
   const _rew = isAr ? (rec.rewayah_ar || rec.rewayah || "حفص عن عاصم") : (rec.rewayah || "Hafs");
   const _parts = [_ctry, _rew, `${avail.length} ${t("surahsCount")}`].filter(Boolean);
-  $("recSubtitle").innerHTML = `${_parts.join(" · ")} · <bdi dir="ltr" style="white-space:nowrap">48 kHz</bdi>`;
+  $("recSubtitle").innerHTML = `${escapeHtml(_parts.join(" · "))} · <bdi dir="ltr" style="white-space:nowrap">48 kHz</bdi>`;
   bulkDownloader.syncButton($("recDlAllBtn"), rec);
   const playFirstSpan = document.querySelector("#recPlayFirst span");
   if (playFirstSpan) playFirstSpan.textContent = avail.includes(1) ? t("playFatiha") : t("playFirst");
@@ -1944,7 +1959,7 @@ function renderReciterHeader() {
       const maxLen = Math.max(first.length, last.length);
       crest.style.setProperty("--crest-fs", maxLen >= 9 ? "0.78rem" : maxLen >= 7 ? "0.86rem" : "0.98rem");
       crest.style.setProperty("--crest-fs-sm", maxLen >= 9 ? "0.58rem" : maxLen >= 7 ? "0.65rem" : "0.74rem");
-      crest.innerHTML = `<span>${first}</span><span>${last}</span>`;
+      crest.innerHTML = `<span>${escapeHtml(first)}</span><span>${escapeHtml(last)}</span>`;
     } else {
       const single = words[0] || "قرآن";
       crest.style.setProperty("--crest-fs", single.length >= 8 ? "0.86rem" : "1.05rem");
@@ -2090,7 +2105,7 @@ function renderPlayerUI() {
         const last = words[words.length - 1];
         const maxLen = Math.max(first.length, last.length);
         art.style.fontSize = maxLen >= 8 ? "0.56rem" : maxLen >= 6 ? "0.62rem" : "0.68rem";
-        art.innerHTML = `<span>${first}</span><span>${last}</span>`;
+        art.innerHTML = `<span>${escapeHtml(first)}</span><span>${escapeHtml(last)}</span>`;
       } else {
         art.style.fontSize = "0.74rem";
         art.textContent = words[0] || "قرآن";
@@ -2269,7 +2284,7 @@ function renderCompareSelectors() {
   if (!state.catalog) return;
   const isAr = state.lang === "ar";
   const recSel = $("compareReciterSel");
-  recSel.innerHTML = state.catalog.reciters.map((r) => `<option value="${r.id}">${isAr ? r.name_ar : r.name_en}</option>`).join("");
+  recSel.innerHTML = state.catalog.reciters.map((r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(isAr ? r.name_ar : r.name_en)}</option>`).join("");
   if (state.compareReciterId) recSel.value = state.compareReciterId;
   syncCustomSelect(recSel);
   populateCompareSurahs();
@@ -2313,7 +2328,7 @@ function renderComparePresets() {
     const parts = fullName.trim().split(/\s+/);
     const pillLabel = (!isAr && parts.length >= 3) ? `${parts[0]} ${parts[parts.length - 1]}` : fullName;
     btn.title = fullName;
-    btn.innerHTML = `<span class="ab-preset-dot" style="background:${pTop}" aria-hidden="true"></span><span>${pillLabel}</span>`;
+    btn.innerHTML = `<span class="ab-preset-dot" style="background:${escapeHtml(pTop)}" aria-hidden="true"></span><span>${escapeHtml(pillLabel)}</span>`;
     btn.addEventListener("click", () => {
       const wasPlaying = player.abActive && !player.abAudio.paused;
       state.compareReciterId = p.rec.id;
@@ -2366,7 +2381,8 @@ function updateCompareStatusUI() {
       const srcKey = `${href}|${rec.original_source_name}`;
       if (origSourceEl.dataset.srcKey !== srcKey) {
         origSourceEl.dataset.srcKey = srcKey;
-        origSourceEl.innerHTML = `<a href="${href}" target="_blank" rel="noopener">${rec.original_source_name}</a>`;
+        const safeHref = safeHttpUrl(href);
+        origSourceEl.innerHTML = safeHref ? `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(rec.original_source_name)}</a>` : escapeHtml(rec.original_source_name);
       }
     } else if (origSourceEl.dataset.srcKey) {
       origSourceEl.dataset.srcKey = "";
@@ -3294,7 +3310,7 @@ function syncCustomSelect(sel) {
       btn.className = "l2q-dd-opt" + (o.value === sel.value ? " is-selected" : "");
       btn.setAttribute("role", "option");
       btn.setAttribute("aria-selected", o.value === sel.value ? "true" : "false");
-      btn.innerHTML = `<span>${o.textContent}</span>${SVG_CHECK}`;
+      btn.innerHTML = `<span>${escapeHtml(o.textContent)}</span>${SVG_CHECK}`;
       btn.addEventListener("click", () => {
         if (sel.value !== o.value) {
           sel.value = o.value;

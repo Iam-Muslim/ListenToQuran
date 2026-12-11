@@ -1,21 +1,26 @@
 # Listen2Quran — Clean 48 kHz Quran Audio API
 
-> Free, keyless, CORS-enabled, 100% static CDN API serving denoised 48 kHz Quran audio (fast-start M4A & lossless FLAC), reciter catalog, Uthmani text, and unified word/letter timing — all from one API base URL.
+> Free, keyless, CORS-enabled, 100% static CDN API serving denoised 48 kHz Quran audio (fast-start M4A & lossless FLAC), reciter catalog, Uthmani text, and unified word/letter timing — all from one permanent API base URL.
 
 Base URL: https://listen2quraan.pages.dev
 Website: https://listen2quran.app
 Interactive Docs: https://listen2quraan.pages.dev/docs.html
 OpenAPI 3.1: https://listen2quraan.pages.dev/openapi.json
-Full Copy-Paste Recipes (JS, Flutter, Python, Binary Search): https://listen2quraan.pages.dev/llms-full.txt
-Dataset: https://huggingface.co/datasets/TheGreatQuran/Listen2Quran
+Full Copy-Paste Recipes (JS, Flutter, Python, Caching & Backoff): https://listen2quraan.pages.dev/llms-full.txt
 
 ## 60-Second Integration Rules (Read First)
-- **Permanent Base URL:** Always use `https://listen2quraan.pages.dev` (keyless, CORS `*`).
+- **Permanent Base URL:** Always call `https://listen2quraan.pages.dev` endpoints (`/audio/*`, `/timing/*`, `/api/v1/*`) — never hardcode resolved redirect URLs so your app automatically benefits from future edge/CDN upgrades.
 - **No Query Parameters:** `/api/v1/*.json` are static CDN files — do NOT pass `?lang=`, `?q=`, `?country=`, or `?surah=`. Fetch `/api/v1/catalog.json` once (~5 KB Brotli), cache locally, and filter/search in memory.
 - **3-Digit Zero-Padding on `/audio/*` and `/timing/*`:** Always pass `001`–`114` (e.g. `/audio/yasser-al-dosari/001` and `/timing/yasser-al-dosari/001`, NOT `/1`). `/api/v1/text/{surah}.json` uses unpadded `1`–`114`.
 - **Follow Redirects:** `/audio/*` and `/timing/*` return HTTP `302` redirects to the CDN (handled automatically by `fetch`, `just_audio`, `ExoPlayer`, `AVPlayer`, `Dio`, and `requests`; use `curl -L` in CLI).
 - **Check Availability Locally:** Check `reciter.stream_available_surahs` (`.m4a`), `reciter.available_surahs` (`.flac`), and `reciter.has_timing` / `reciter.timing_available_surahs` before requesting. Missing files return standard HTTP `404`.
 - **Cache Updates:** Poll `GET /api/v1/health.json` on startup; re-fetch `/api/v1/catalog.json` only when `version` changes.
+
+## Production Best Practices (Fast & Resilient at Scale)
+- **Stream Directly from End-User Devices:** Pass `/audio/{slug}/{001}` straight to the mobile/browser audio player rather than proxying audio through a backend server — preserves native HTTP `206` byte-range seeking, lowest latency, and edge distribution.
+- **Cache Immutable Payloads Permanently:** Store `/api/v1/text/{1..114}.json` and `/timing/{slug}/{001}` locally (disk, IndexedDB, or Cache API) after the first fetch so repeat plays require zero network round-trips.
+- **Default to Fast-Start M4A:** Use `/audio/{slug}/{001}` (`.m4a`) for default playback and downloads; offer lossless `/audio/flac/{slug}/{001}` as an explicit user opt-in.
+- **Bulk Downloads & Seeking:** Use `reciter.download_all_zip_url` for full-reciter archives instead of 114 parallel requests. Cap per-surah download concurrency to `1–2` files, honor HTTP `429` (`Retry-After`) with exponential backoff, and commit audio `seek()` on slider release rather than every drag tick.
 
 ## Endpoints (9 Total)
 - `GET /api/v1/catalog.json` — Bootstrap payload (~5 KB Brotli): all reciters, `url_templates`, and all 114 suwar.
@@ -31,4 +36,4 @@ Dataset: https://huggingface.co/datasets/TheGreatQuran/Listen2Quran
 ## Exact JSON Schemas (Do Not Guess Field Names)
 - **Reciter:** `{ slug, name_en, name_ar, country_en, country_ar, rewayah, rewayah_ar, style, recommended, surah_total, available_surahs[], stream_available_surahs[], stream_format, has_timing, timing_provider, timing_available_surahs[], download_all_zip_url }`
 - **Surah Text:** `{ data: { surah, edition, ayahs: [[ayah_num, [[word_idx, uthmani, clean, global_id], ...]]] } }`
-- **Unified Timing:** `{ surah, provider: "mp3quran_v4" | "quran_com_v4" | "custom", words: [[ayah, word_idx, start_ms, end_ms, occ], ...], letters?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ], ...] }`
+- **Unified Timing (Compact `output_min.json`, 10 ms ticks):** `{ surahs: [{ s, a: [[ayah, ayahStartTick, [[w, offsetTick, durationTick, [charDelta, gapTick, durationTick, ...]?], ...]], ...] }] }` (multiply ticks by `10` for ms; legacy `{ surah, provider, words, letters? }` also supported)

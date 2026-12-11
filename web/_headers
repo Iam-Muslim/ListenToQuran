@@ -1,5 +1,7 @@
 /*
   X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-E/3WNtyJkhfMvPO+zEtuqN5QW0cWs9uJ4uWuqKbKgGg='; script-src-attr 'unsafe-hashes' 'sha256-MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://listen2quran.app https://listen2quraan.pages.dev; media-src 'self' blob: https://huggingface.co https://*.hf.co https://cdn.mp3quran.net https://download.quranicaudio.com https://*.mp3quran.net; connect-src 'self' https://listen2quraan.pages.dev https://listen2quran-timing.pages.dev https://listen2quran.app https://huggingface.co https://*.hf.co https://cdn.mp3quran.net https://download.quranicaudio.com https://*.mp3quran.net; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 /
