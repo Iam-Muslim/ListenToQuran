@@ -15,7 +15,6 @@ Free, keyless, 100% static CDN platform serving SAWT V6.2 Pro 48 kHz restored Qu
 - **Media Storage (`Restored-Audios/` on Hugging Face):** Stores the 48 kHz lossless `.flac` masters, fast-start `.m4a` streams, full-reciter `.zip` archives, and raw timing JSONs.
 - **Automated Sync (`.github/workflows/`):**
   - `sync-static-api.yml` runs every 5 hours (`17 */5 * * *`), on manual dispatch, or via `repository_dispatch` (`hf-dataset-updated`) — scanning `Restored-Audios/` read-only (no `HF_TOKEN` needed) and committing updated `web/api/v1/*`, `web/_redirects`, `web/openapi.json`, `web/sitemap.xml`, and static SEO pages only when changes exist.
-  - `sync-timing-pages.yml` mirrors compact timing JSONs to `listen2quran-timing.pages.dev` every 5 hours (`25 */5 * * *`).
 
 ## Local Sync Commands
 
@@ -31,5 +30,5 @@ python scripts/sync_catalog.py
 
 - `web/` — Zero-build Cloudflare Pages web app, static API (`web/api/v1/`), `_redirects`, `_headers`, `llms.txt`, `llms-full.txt`, `docs.html`, and `openapi.json`.
 - `app/` — Cross-platform Flutter app (Android, iOS, Windows, Web). See [`app/README.md`](app/README.md).
-- `scripts/` — Catalog sync (`sync_catalog.py`), timing sync (`sync_timings_to_hf.py`, `sync_timing_pages.py`), folder slug renamer (`rename_hf_to_slugs.py`), and Kaggle restoration notebooks.
-- `.github/workflows/` — Automated 5-hour catalog & timing sync workflows.
+- `scripts/` — Catalog sync (`sync_catalog.py`), timing sync (`sync_timings_to_hf.py`), folder slug renamer (`rename_hf_to_slugs.py`), and Kaggle restoration notebooks.
+- `.github/workflows/` — Automated 5-hour catalog sync workflow (`sync-static-api.yml`).
