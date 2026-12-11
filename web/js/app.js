@@ -2860,7 +2860,14 @@ Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${ba
 - No query params (?lang=, ?q=, ?country=, ?ayah=) exist on static .json files: fetch GET /api/v1/catalog.json once (~5 KB Brotli), cache locally, and filter/search in memory using name_en, name_ar, country_en, country_ar, rewayah, rewayah_ar.
 - Poll GET /api/v1/health.json on startup; re-fetch /api/v1/catalog.json only when \`version\` changes (currently ${ver}).
 - Always pass 3-digit zero-padded surah numbers (001–114) on /audio/* and /timing/* (e.g. /audio/yasser-al-dosari/001 and /timing/yasser-al-dosari/001, NOT /1). /api/v1/text/{surah}.json uses unpadded 1–114.
-- /audio/* and /timing/* are static CDN redirects with no automatic fallback and return standard HTTP 404 on missing files: check \`reciter.stream_available_surahs\`, \`reciter.available_surahs\`, and \`reciter.has_timing\` / \`reciter.timing_available_surahs\` locally first.`;
+- /audio/* and /timing/* are static CDN redirects with no automatic fallback and return standard HTTP 404 on missing files: check \`reciter.stream_available_surahs\`, \`reciter.available_surahs\`, and \`reciter.has_timing\` / \`reciter.timing_available_surahs\` locally first.
+
+## Production Best Practices (Performance & Scale)
+- Always call permanent ${base}/audio/* and ${base}/timing/* URLs — never hardcode resolved redirect destinations so apps stay future-proof across CDN upgrades.
+- Stream audio directly from end-user devices (browser/mobile player) instead of proxying audio through a backend server for native HTTP 206 seeking and lowest latency.
+- Cache /api/v1/text/{1..114}.json and /timing/{slug}/{001} permanently on disk/IndexedDB/Cache API after the first fetch.
+- Default to fast-start .m4a (/audio/{slug}/{001}); offer lossless .flac (/audio/flac/{slug}/{001}) as an explicit opt-in.
+- Use reciter.download_all_zip_url for full-reciter archives; cap concurrent per-surah downloads to 1-2 with HTTP 429 (Retry-After) exponential backoff, and commit seek() on slider release.`;
 
   const audio = `
 ## Core Audio & Catalog Endpoints (${totalRecs} reciters)
@@ -2875,8 +2882,9 @@ Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${ba
   const timing = `
 ## Optional Text & Unified Timing Sync (One Schema)
 - GET /api/v1/text/{surah}.json — Pre-static Uthmani Quran text (unpadded 1–114; \`data.ayahs[] = [ayah, [[word_idx, uthmani, clean, global_id], ...]]\`).
-- GET /timing/{slug}/{001} — HTTP 302 redirect to unified normalized word & letter timing JSON (3-digit padded 001–114; attributed to MP3Quran & Quran.com):
-  - Schema: \`{ "surah": 1, "provider": "mp3quran_v4" | "quran_com_v4" | "custom", "words": [[ayah, word_idx, start_ms, end_ms, occ], ...], "letters"?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ], ...] }\``;
+- GET /timing/{slug}/{001} — Unified word & letter timing JSON (3-digit padded 001–114; attributed to MP3Quran & Quran.com):
+  - Compact schema (10 ms integer ticks, 100 ticks = 1 s): \`{ "surahs": [{ "s": 1, "a": [[ayah, ayahStartTick, [[w, offsetTick, durationTick, [charDelta, gapTick, durationTick, ...]?], ...]], ...] }] }\`
+  - Legacy fallback (if \`words\` key is present): \`{ "surah": 1, "provider": "...", "words": [[ayah, word_idx, start_ms, end_ms, occ]], "letters"?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ]] }\``;
 
   const types = `
 ## Exact JSON Field Names (Do Not Guess Other Names)
@@ -2884,7 +2892,7 @@ Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${ba
 - Reciter: \`{ slug, name_en, name_ar, country_en, country_ar, rewayah, rewayah_ar, style, recommended, surah_total, available_surahs[], stream_available_surahs[], stream_format, has_timing, timing_provider, timing_available_surahs[], download_all_zip_url }\`
 - Surah: \`{ number, name_ar, name_en, ayahs }\`
 - Text (/api/v1/text/{1..114}.json): \`{ data: { surah, edition, ayahs: [[ayah_num, [[word_idx, uthmani, clean, global_id], ...]]] } }\`
-- Timing (/timing/{slug}/{001..114}): \`{ surah, provider, words: [[ayah, word_idx, start_ms, end_ms, occ]], letters?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ]] }\`
+- Timing (/timing/{slug}/{001..114}): \`{ surahs: [{ s, a: [[ayah, startTick, [[w, offsetTick, durationTick, flatLetters?]]]] }] }\` (10 ms ticks; or legacy \`{ surah, provider, words, letters? }\`)
 - Note: \`/audio/*\` and \`/timing/*\` return HTTP 302 redirects (follow redirects automatically in fetch/just_audio/Dio/requests; use \`curl -L\`).`;
 
   if (scope === "audio") return `${top}\n${audio}\n${types}`;
@@ -2966,7 +2974,7 @@ function getApiEndpoints() {
       schema: (rec) => {
         const ti = getApiReciterTimingInfo(rec);
         if (!ti.hasTiming) return `reciter.has_timing === false (no timing available)`;
-        return `{ surah, provider, words: [[ayah, word_idx, start_ms, end_ms, occ]], letters?: [[ayah, word_idx, letter_idx, start_ms, end_ms, occ]] }`;
+        return `{ surahs: [{ s, a: [[ayah, startTick, [[w, offsetTick, durationTick, [charDelta, gapTick, durTick, ...]?]]]] }] } (10 ms ticks; legacy { words, letters? } also supported)`;
       },
       buildUrl: (p) => `${base}/timing/${p.reciter}/${padSurah(p.surah)}`,
       sample: (p, rec) => {
@@ -3507,8 +3515,105 @@ const QuranTiming = (() => {
     return { surahNumber, ayahs, flatWords: flat, flatLetters, maxLetterPerOcc, maxLetterPerWord };
   }
 
+  function parseMinimalTiming(surahNumber, timingJson, textMap) {
+    const blocks = timingJson.surahs;
+    if (!Array.isArray(blocks) || !blocks.length) return null;
+    const block = blocks.find((b) => b && (b.s | 0) === (surahNumber | 0)) || blocks[0];
+    if (!block || !Array.isArray(block.a)) return null;
+
+    const flat = [];
+    const flatLetters = [];
+    const ayahBounds = new Map();
+    const wordOccCounts = new Map();
+
+    for (const rawAyah of block.a) {
+      if (!Array.isArray(rawAyah) || rawAyah.length < 3 || !Array.isArray(rawAyah[2])) continue;
+      const ayah = rawAyah[0] | 0;
+      const ayahStartTick = rawAyah[1] | 0;
+      const rawWords = rawAyah[2];
+
+      // Ayah 15:7 has 8 words in JSON (لَّوْ + مَا) vs 7 words in QPC (لَّوۡمَا).
+      const remapQpc15_7 = (surahNumber | 0) === 15
+        && ayah === 7
+        && (textMap.get(7)?.size || 0) === 7
+        && rawWords.some((w) => Array.isArray(w) && (w[0] | 0) === 8);
+
+      for (const wt of rawWords) {
+        if (!Array.isArray(wt) || wt.length < 3) continue;
+        const rawPos = wt[0] | 0;
+        let pos = rawPos;
+        let letterShift = 0;
+        let mergeIntoPrevWord1 = false;
+        if (remapQpc15_7) {
+          if (rawPos === 2) {
+            pos = 1;
+            letterShift = 2;
+            mergeIntoPrevWord1 = flat.length > 0 && flat[flat.length - 1].ayah === 7 && flat[flat.length - 1].position === 1;
+          } else if (rawPos >= 3) {
+            pos = rawPos - 1;
+          }
+        }
+        const wordText = textMap.get(ayah)?.get(pos);
+        if (!wordText) continue;
+        const wordStartTick = ayahStartTick + (wt[1] | 0);
+        const wordEndTick = wordStartTick + Math.max(1, wt[2] | 0);
+        const startMs = wordStartTick * 10;
+        const endMs = wordEndTick * 10;
+
+        let occ;
+        if (mergeIntoPrevWord1) {
+          const prevW = flat[flat.length - 1];
+          occ = prevW.occurrence;
+          prevW.startMs = Math.min(prevW.startMs, startMs);
+          prevW.endMs = Math.max(prevW.endMs, endMs);
+        } else {
+          const wKey = packWordKey(ayah, pos);
+          occ = (wordOccCounts.get(wKey) || 0) + 1;
+          wordOccCounts.set(wKey, occ);
+          flat.push({ ayah, position: pos, text: wordText, startMs, endMs, occurrence: occ });
+        }
+        const prev = ayahBounds.get(ayah);
+        if (!prev) ayahBounds.set(ayah, [startMs, endMs]);
+        else ayahBounds.set(ayah, [Math.min(startMs, prev[0]), Math.max(endMs, prev[1])]);
+
+        const flatL = wt[3];
+        if (Array.isArray(flatL) && flatL.length >= 3) {
+          let prevLetterIdx = 0;
+          let prevEndTick = 0;
+          for (let i = 0; i + 2 < flatL.length; i += 3) {
+            const delta = flatL[i] | 0;
+            const gapTick = flatL[i + 1] | 0;
+            const lDur = Math.max(1, flatL[i + 2] | 0);
+            const letterIdx0 = i === 0 ? delta : (prevLetterIdx + delta);
+            if (letterIdx0 < 0) continue;
+            const lStartTick = i === 0 ? (wordStartTick + gapTick) : (prevEndTick + gapTick);
+            const lEndTick = lStartTick + lDur;
+            prevLetterIdx = letterIdx0;
+            prevEndTick = lEndTick;
+            flatLetters.push({
+              ayah,
+              wordPosition: pos,
+              letterIndex: letterIdx0 + letterShift + 1,
+              startMs: lStartTick * 10,
+              endMs: lEndTick * 10,
+              occurrence: occ,
+            });
+          }
+        }
+      }
+    }
+    if (!flat.length) return null;
+    if (flatLetters.length) {
+      flatLetters.sort((a, b) => (a.startMs - b.startMs) || (a.endMs - b.endMs) || (a.letterIndex - b.letterIndex));
+    }
+    return buildCanonicalSurahData(surahNumber, textMap, flat, ayahBounds, flatLetters);
+  }
+
   function parseUnifiedTiming(surahNumber, timingJson, textMap) {
     if (!timingJson || typeof timingJson !== "object" || textMap.size === 0) return null;
+    if (Array.isArray(timingJson.surahs)) {
+      return parseMinimalTiming(surahNumber, timingJson, textMap);
+    }
     const flatLetters = [];
     if (Array.isArray(timingJson.letters)) {
       for (const item of timingJson.letters) {
@@ -3580,19 +3685,70 @@ const QuranTiming = (() => {
     return positionMs <= l.endMs + 180 ? l : null;
   }
 
-  function computeLetterProgress(data, w, posMs) {
+  const STANDALONE_SMALL = new Set(["\u0670", "\u06E5", "\u06E6", "\u06E7", "\u06E8", "\u0654"]);
+  const isLetterChar = (ch) => /\p{Lo}/u.test(ch) || STANDALONE_SMALL.has(ch);
+
+  function letterOffsets(word, isQpc = true) {
+    const out = [];
+    for (let i = 0; i < word.length; i++) {
+      const ch = word[i];
+      if (!isLetterChar(ch)) continue;
+      if (isQpc && ch === "\u0654" && i > 0 && word[i - 1] === "\u064a") continue;
+      out.push(i);
+      if (isQpc && ch === "\u0623" && word[i + 1] === "\u0653") out.push(i);
+      if (isQpc && word === "لِيَسُـُٔواْ" && ch === "س") out.push(i);
+    }
+    return out;
+  }
+
+  function findActiveLetterGroup(flatLetters, ayah, wordPosition, occurrence, positionMs) {
+    if (!flatLetters || !flatLetters.length) return null;
+    let lo = 0, hi = flatLetters.length - 1, candidate = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (flatLetters[mid].startMs <= positionMs) { candidate = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    if (candidate < 0) return null;
+    const l = flatLetters[candidate];
+    if (positionMs > l.endMs + 180 || l.ayah !== ayah || l.wordPosition !== wordPosition || l.occurrence !== occurrence) {
+      return null;
+    }
+    let firstIndex = l.letterIndex;
+    let lastIndex = l.letterIndex;
+    for (let j = candidate - 1; j >= 0; j--) {
+      const prev = flatLetters[j];
+      if (prev.ayah !== ayah || prev.wordPosition !== wordPosition || prev.occurrence !== occurrence
+        || prev.startMs !== l.startMs || prev.endMs !== l.endMs) {
+        break;
+      }
+      if (prev.letterIndex < firstIndex) firstIndex = prev.letterIndex;
+      if (prev.letterIndex > lastIndex) lastIndex = prev.letterIndex;
+    }
+    return { firstIndex, lastIndex, startMs: l.startMs, endMs: l.endMs };
+  }
+
+  function computeLetterProgress(data, w, posMs, letterBounds = null) {
     if (!data || !data.flatLetters.length || !w) return null;
     const total = data.maxLetterPerOcc.get(packWordOccKey(w.ayah, w.position, w.occurrence))
       || data.maxLetterPerWord.get(packWordKey(w.ayah, w.position))
       || 0;
     if (total <= 0) return null;
-    const l = findActiveLetter(data.flatLetters, posMs);
-    if (l && l.ayah === w.ayah && l.wordPosition === w.position && l.occurrence === w.occurrence) {
-      const span = l.endMs - l.startMs;
-      const withinLetter = span > 15 ? Math.max(0, Math.min(1, (posMs - l.startMs) / span)) : 1.0;
-      return Math.max(0, Math.min(1, ((l.letterIndex - 1) + withinLetter) / total));
+    const g = findActiveLetterGroup(data.flatLetters, w.ayah, w.position, w.occurrence, posMs);
+    if (!g) return null;
+    const span = g.endMs - g.startMs;
+    const withinGroup = span > 15 ? Math.max(0, Math.min(1, (posMs - g.startMs) / span)) : 1.0;
+    const firstIdx = Math.max(1, Math.min(total, g.firstIndex));
+    const lastIdx = Math.max(firstIdx, Math.min(total, g.lastIndex));
+    let startFrac, endFrac;
+    if (Array.isArray(letterBounds) && letterBounds.length === total + 1) {
+      startFrac = letterBounds[firstIdx - 1];
+      endFrac = letterBounds[lastIdx];
+    } else {
+      startFrac = (firstIdx - 1) / total;
+      endFrac = lastIdx / total;
     }
-    return null;
+    return Math.max(0, Math.min(1, startFrac + (endFrac - startFrac) * withinGroup));
   }
 
   async function fetchJsonSafe(url) {
@@ -3615,12 +3771,19 @@ const QuranTiming = (() => {
     return map;
   }
 
-  function hasReciterTiming(rec) {
-    return Boolean(rec && (rec.has_timing || (rec.timing_available_surahs && rec.timing_available_surahs.length)));
+  function hasReciterTiming(rec, surahNum = null) {
+    if (!rec) return false;
+    const avail = Array.isArray(rec.timing_available_surahs) ? rec.timing_available_surahs : [];
+    const anyTiming = Boolean(rec.has_timing || avail.length > 0);
+    if (!anyTiming) return false;
+    if (surahNum != null && avail.length > 0) {
+      return avail.includes(surahNum | 0);
+    }
+    return true;
   }
 
   function fetchSurahTiming(rec, surahNum) {
-    if (!hasReciterTiming(rec) || !surahNum) return Promise.resolve(null);
+    if (!hasReciterTiming(rec, surahNum) || !surahNum) return Promise.resolve(null);
     const slug = getReciterSlug(rec);
     const key = `${slug}:${surahNum}`;
     if (memCache.has(key)) return Promise.resolve(memCache.get(key));
@@ -3648,7 +3811,7 @@ const QuranTiming = (() => {
   return {
     toArabicDigits, normalizeForUthmanicFont, parseMp3QuranAyahs,
     parseUnifiedTiming, hasReciterTiming, findActiveWord, findActiveAyah,
-    findActiveLetter, computeLetterProgress, fetchSurahTiming,
+    findActiveLetter, findActiveLetterGroup, letterOffsets, computeLetterProgress, fetchSurahTiming,
   };
 })();
 
@@ -3670,6 +3833,9 @@ const quranTimeline = (() => {
   let activeWordPos = null;
   let targetProgress = null;
   let smoothProgress = 0;
+  let lastPaintedProgress = -1;
+  let cachedWord = null;
+  let cachedLetterGroup = null;
   let lastFrameTs = 0;
   let rafId = 0;
   let activeLineEl = null;
@@ -3686,6 +3852,49 @@ const quranTimeline = (() => {
     if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
     measureCtx.font = `400 ${fs}px "UthmanicHafs", "Amiri", serif`;
     return measureCtx.measureText(text).width * 1.08 + 2.0;
+  }
+
+  // Measures exact HarfBuzz/CoreText RTL letter boundaries on the live DOM text node
+  // (avoids Arabic final-form tail distortion from slicing prefixes on Canvas).
+  function measureDomLetterBounds(entry) {
+    if (!entry || entry.boundsMeasured) return entry?.letterBounds || null;
+    const el = entry.el;
+    const text = entry.pw?.word?.text || "";
+    const expectedLetters = entry.pw?.maxApiLetters || 0;
+    const textNode = el?.firstChild;
+    if (!textNode || textNode.nodeType !== 3 || expectedLetters <= 0 || typeof document.createRange !== "function") {
+      entry.boundsMeasured = true;
+      return null;
+    }
+    const fullRect = el.getBoundingClientRect();
+    if (!fullRect || fullRect.width <= 0.5) return null;
+    entry.boundsMeasured = true;
+    const offsets = QuranTiming.letterOffsets(text, true);
+    if (offsets.length !== expectedLetters) return null;
+    const bounds = new Array(expectedLetters + 1).fill(0);
+    const range = document.createRange();
+    let prev = 0;
+    try {
+      for (let i = 0; i < expectedLetters; i++) {
+        const start = offsets[i];
+        const end = (i + 1 < expectedLetters) ? offsets[i + 1] : text.length;
+        if (end > start) {
+          range.setStart(textNode, start);
+          range.setEnd(textNode, end);
+          const r = range.getBoundingClientRect();
+          if (r && r.width > 0) {
+            const frac = (fullRect.right - r.left) / fullRect.width;
+            prev = Math.max(prev, Math.min(1, frac));
+          }
+        }
+        bounds[i + 1] = prev;
+      }
+      bounds[expectedLetters] = 1;
+      entry.letterBounds = bounds;
+      return bounds;
+    } catch (_) {
+      return null;
+    }
   }
 
   function chunksForAyah(ayahNumber) {
@@ -3736,9 +3945,9 @@ const quranTimeline = (() => {
   function applyWordHighlight(el, pw, isActive, isPast, progress) {
     el.classList.toggle("is-active", isActive);
     el.classList.toggle("is-past", !isActive && isPast);
-    if (isActive && pw.maxApiLetters > 0 && progress !== null && progress > 0 && progress < 0.999) {
+    if (isActive && pw.maxApiLetters > 0 && progress !== null && progress < 0.999) {
       const p = Math.max(0, Math.min(1, progress));
-      const edge = Math.min(1, p + 0.18);
+      const edge = p <= 0.001 ? 0 : Math.min(1, p + 0.18);
       el.classList.add("is-sweeping");
       el.style.backgroundImage = `linear-gradient(to left, #FFFFFF 0%, #FFFFFF ${(p * 100).toFixed(2)}%, rgba(242, 239, 233, 0.42) ${(edge * 100).toFixed(2)}%, rgba(242, 239, 233, 0.42) 100%)`;
     } else {
@@ -3778,6 +3987,9 @@ const quranTimeline = (() => {
         activeWordPos = pw.word.position;
         targetProgress = null;
         smoothProgress = 0;
+        lastPaintedProgress = -1;
+        cachedWord = null;
+        cachedLetterGroup = null;
         player.seek(pw.word.startMs / 1000);
         updateWordClasses();
       });
@@ -3811,7 +4023,7 @@ const quranTimeline = (() => {
     const strip = $("ayahStrip");
     const btn = $("timingToggleBtn");
     const rec = state.playingReciter;
-    const hasTiming = Boolean(state.playerActive && QuranTiming.hasReciterTiming(rec) && state.currentSurah);
+    const hasTiming = Boolean(state.playerActive && state.currentSurah && QuranTiming.hasReciterTiming(rec, state.currentSurah));
     if (btn) {
       btn.classList.toggle("is-hidden", !hasTiming);
       btn.classList.toggle("is-active", hasTiming && state.ayahStripOpen);
@@ -3839,15 +4051,36 @@ const quranTimeline = (() => {
 
   function prepareLayout() {
     if (!data) return;
+    // Fast-path: never force a synchronous clientWidth layout reflow during 60/120Hz rAF ticks.
+    // onResize() and font-load listeners clear measuredWidth = 0 whenever geometry actually changes.
+    if (measuredWidth > 0 && measuredFontSize > 0) return;
     const stage = $("ayahStripStage");
     const strip = $("ayahStrip");
     const rawW = stage?.clientWidth || ((strip?.clientWidth || window.innerWidth) - 24);
-    const w = Math.max(180, Math.min(900, rawW - 12));
-    const fs = getFontSize();
-    if (Math.abs(measuredWidth - w) < 4 && measuredFontSize === fs && ayahChunkCache.size > 0) return;
-    measuredWidth = w;
-    measuredFontSize = fs;
+    measuredWidth = Math.max(180, Math.min(900, rawW - 12));
+    measuredFontSize = getFontSize();
     ayahChunkCache.clear();
+  }
+
+  function computeCachedProgress(w, posMs, bounds, sameWord) {
+    if (!data || !data.flatLetters.length || !w) return null;
+    const total = data.maxLetterPerOcc.get(`${w.ayah}:${w.position}:${w.occurrence}`)
+      || data.maxLetterPerWord.get(`${w.ayah}:${w.position}`)
+      || 0;
+    if (total <= 0) return null;
+    if (!sameWord || !cachedLetterGroup || posMs < cachedLetterGroup.startMs || posMs >= cachedLetterGroup.endMs) {
+      cachedLetterGroup = QuranTiming.findActiveLetterGroup(data.flatLetters, w.ayah, w.position, w.occurrence, posMs);
+    }
+    const g = cachedLetterGroup;
+    if (!g) return null;
+    const span = g.endMs - g.startMs;
+    const withinGroup = span > 15 ? Math.max(0, Math.min(1, (posMs - g.startMs) / span)) : 1.0;
+    const firstIdx = Math.max(1, Math.min(total, g.firstIndex));
+    const lastIdx = Math.max(firstIdx, Math.min(total, g.lastIndex));
+    const hasBounds = Array.isArray(bounds) && bounds.length === total + 1;
+    const startFrac = hasBounds ? bounds[firstIdx - 1] : (firstIdx - 1) / total;
+    const endFrac = hasBounds ? bounds[lastIdx] : lastIdx / total;
+    return Math.max(0, Math.min(1, startFrac + (endFrac - startFrac) * withinGroup));
   }
 
   function tick(ts) {
@@ -3855,17 +4088,45 @@ const quranTimeline = (() => {
     if (!data || !state.ayahStripOpen || !state.playerActive || document.hidden) return;
     prepareLayout();
     const posMs = Math.round((player.audio.currentTime || 0) * 1000);
-    const w = QuranTiming.findActiveWord(data.flatWords, posMs);
+    // O(1) word cursor fast-path
+    const w = (cachedWord && posMs >= cachedWord.startMs && posMs < cachedWord.endMs)
+      ? cachedWord
+      : QuranTiming.findActiveWord(data.flatWords, posMs);
+    cachedWord = w;
+
     const nextAyah = w ? w.ayah : QuranTiming.findActiveAyah(data.ayahs, posMs);
-    const nextPos = w ? w.position : null;
+    const ayahForPause = nextAyah !== null ? ayahByNumber.get(nextAyah) : null;
+    const nextPos = w ? w.position : ((ayahForPause && ayahForPause.endMs > 0 && posMs > ayahForPause.endMs) ? 1000000 : null);
     const nextOcc = w ? w.occurrence : null;
 
     const sameWord = nextPos !== null && nextPos === lastWordPos && nextAyah === lastAyah && nextOcc === lastWordOcc;
-    let nextProgress = w ? QuranTiming.computeLetterProgress(data, w, posMs) : null;
-    if (sameWord && nextProgress === null && targetProgress !== null) nextProgress = targetProgress;
+
+    // Ultra-fast 60/120Hz path: same word on same active line — zero reflows, zero binary searches
+    if (sameWord && w && nextAyah === displayedAyah && activeLineEl) {
+      const entry = wordEls.get(activeWordPos);
+      const activeBounds = entry ? measureDomLetterBounds(entry) : null;
+      const nextProgress = computeCachedProgress(w, posMs, activeBounds, true);
+      if (nextProgress !== null) {
+        const dt = lastFrameTs ? Math.min(100, ts - lastFrameTs) : 16;
+        targetProgress = nextProgress;
+        smoothProgress = smoothProgress + (targetProgress - smoothProgress) * Math.min(1, dt / 22);
+        if (entry && (Math.abs(smoothProgress - lastPaintedProgress) >= 0.003 || smoothProgress >= 0.999)) {
+          lastPaintedProgress = smoothProgress;
+          applyWordHighlight(entry.el, entry.pw, true, false, smoothProgress);
+        }
+      }
+      lastFrameTs = ts;
+      if (!player.audio.paused) rafId = requestAnimationFrame(tick);
+      return;
+    }
 
     const targetAyah = (nextAyah !== null && ayahByNumber.has(nextAyah)) ? nextAyah : displayedAyah;
     const chunks = chunksForAyah(targetAyah);
+    const liveEntry = (w && targetAyah === displayedAyah) ? wordEls.get(w.position) : null;
+    const activeBounds = liveEntry ? measureDomLetterBounds(liveEntry) : null;
+    let nextProgress = w ? computeCachedProgress(w, posMs, activeBounds, false) : null;
+    if (sameWord && nextProgress === null && targetProgress !== null) nextProgress = targetProgress;
+
     const targetChunk = (w && chunks.length)
       ? chunkIndexForWord(chunks, w.position)
       : (targetAyah !== displayedAyah ? 0 : displayedChunkIdx);
@@ -3873,19 +4134,13 @@ const quranTimeline = (() => {
     if (targetAyah !== displayedAyah || targetChunk !== displayedChunkIdx || !activeLineEl) {
       const hadLine = Boolean(activeLineEl);
       lastAyah = nextAyah; lastWordPos = nextPos; lastWordOcc = nextOcc;
-      activeWordPos = nextPos; targetProgress = nextProgress; smoothProgress = nextProgress ?? 0;
+      activeWordPos = nextPos; targetProgress = nextProgress; smoothProgress = nextProgress ?? 0; lastPaintedProgress = -1;
       displayedAyah = targetAyah; displayedChunkIdx = targetChunk;
       renderChunk(chunks[Math.max(0, Math.min(chunks.length - 1, targetChunk))], hadLine);
     } else if (!sameWord) {
       lastAyah = nextAyah; lastWordPos = nextPos; lastWordOcc = nextOcc;
-      activeWordPos = nextPos; targetProgress = nextProgress; smoothProgress = nextProgress ?? 0;
+      activeWordPos = nextPos; targetProgress = nextProgress; smoothProgress = nextProgress ?? 0; lastPaintedProgress = -1;
       updateWordClasses();
-    } else if (nextProgress !== null) {
-      const dt = lastFrameTs ? Math.min(100, ts - lastFrameTs) : 16;
-      targetProgress = nextProgress;
-      smoothProgress = smoothProgress + (targetProgress - smoothProgress) * Math.min(1, dt / 45);
-      const entry = wordEls.get(activeWordPos);
-      if (entry) applyWordHighlight(entry.el, entry.pw, true, false, smoothProgress);
     }
     lastFrameTs = ts;
     if (!player.audio.paused) rafId = requestAnimationFrame(tick);
@@ -3902,6 +4157,7 @@ const quranTimeline = (() => {
   function clear() {
     stopLoop();
     data = null; trackKey = ""; ayahByNumber = new Map(); ayahChunkCache.clear();
+    cachedWord = null; cachedLetterGroup = null; lastPaintedProgress = -1;
     activeLineEl = null; wordEls = new Map();
     const stage = $("ayahStripStage");
     if (stage) stage.innerHTML = "";
@@ -3909,7 +4165,7 @@ const quranTimeline = (() => {
   }
   async function syncTrack(rec, surahNum) {
     updateVisibility();
-    if (!QuranTiming.hasReciterTiming(rec) || !surahNum) { clear(); return; }
+    if (!surahNum || !QuranTiming.hasReciterTiming(rec, surahNum)) { clear(); return; }
     const nextKey = `${getReciterSlug(rec)}:${surahNum}`;
     if (nextKey === trackKey && data) {
       if (!player.audio.paused && state.ayahStripOpen) startLoop();
@@ -3919,6 +4175,7 @@ const quranTimeline = (() => {
     const token = ++loadToken;
     stopLoop();
     data = null; ayahByNumber = new Map(); ayahChunkCache.clear();
+    cachedWord = null; cachedLetterGroup = null; lastPaintedProgress = -1;
     activeLineEl = null; wordEls = new Map();
     displayedAyah = 1; displayedChunkIdx = 0;
     lastAyah = null; lastWordPos = null; lastWordOcc = null;

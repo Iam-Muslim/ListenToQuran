@@ -17,9 +17,157 @@ class _UnifiedTimingParsePayload {
   const _UnifiedTimingParsePayload(this.surahNumber, this.timingJson, this.textMap);
 }
 
+SurahTimingData? _parseMinimalTimingPayload(_UnifiedTimingParsePayload p) {
+  final rawSurahs = p.timingJson['surahs'];
+  if (rawSurahs is! List || rawSurahs.isEmpty) return null;
+
+  Map<String, dynamic>? block;
+  for (final item in rawSurahs) {
+    if (item is Map<String, dynamic> && (item['s'] as num?)?.toInt() == p.surahNumber) {
+      block = item;
+      break;
+    }
+  }
+  block ??= rawSurahs.first is Map<String, dynamic> ? rawSurahs.first as Map<String, dynamic> : null;
+  final rawAyahs = block?['a'];
+  if (rawAyahs is! List || rawAyahs.isEmpty) return null;
+
+  final textMap = p.textMap;
+  final flat = <TimedWord>[];
+  final flatLetters = <TimedLetter>[];
+  final ayahBounds = <int, (int, int)>{};
+  final wordOccCounts = <int, int>{};
+
+  for (final rawAyah in rawAyahs) {
+    if (rawAyah is! List || rawAyah.length < 3 || rawAyah[0] is! num || rawAyah[1] is! num || rawAyah[2] is! List) {
+      continue;
+    }
+    final ayah = (rawAyah[0] as num).toInt();
+    final ayahStartTick = (rawAyah[1] as num).toInt();
+    final rawWords = rawAyah[2] as List;
+
+    // Ayah 15:7 has 8 words in JSON (لَّوْ + مَا) vs 7 words in QPC (لَّوۡمَا).
+    final remapQpc15_7 = p.surahNumber == 15 &&
+        ayah == 7 &&
+        (textMap[7]?.length ?? 0) == 7 &&
+        rawWords.any((w) => w is List && w.isNotEmpty && w[0] is num && (w[0] as num).toInt() == 8);
+
+    for (final wt in rawWords) {
+      if (wt is! List || wt.length < 3 || wt[0] is! num || wt[1] is! num || wt[2] is! num) continue;
+      final rawPos = (wt[0] as num).toInt();
+      int pos = rawPos;
+      int letterShift = 0;
+      bool mergeIntoPrevWord1 = false;
+      if (remapQpc15_7) {
+        if (rawPos == 2) {
+          pos = 1;
+          letterShift = 2;
+          mergeIntoPrevWord1 = flat.isNotEmpty && flat.last.ayah == 7 && flat.last.position == 1;
+        } else if (rawPos >= 3) {
+          pos = rawPos - 1;
+        }
+      }
+      final wordText = textMap[ayah]?[pos];
+      if (wordText == null || wordText.isEmpty) continue;
+
+      final wordStartTick = ayahStartTick + (wt[1] as num).toInt();
+      final durTick = (wt[2] as num).toInt();
+      final wordEndTick = wordStartTick + (durTick > 0 ? durTick : 1);
+      final startMs = wordStartTick * 10;
+      final endMs = wordEndTick * 10;
+
+      final int occ;
+      if (mergeIntoPrevWord1) {
+        final prevW = flat.last;
+        occ = prevW.occurrence;
+        flat[flat.length - 1] = TimedWord(
+          ayah: prevW.ayah,
+          position: prevW.position,
+          text: prevW.text,
+          startMs: startMs < prevW.startMs ? startMs : prevW.startMs,
+          endMs: endMs > prevW.endMs ? endMs : prevW.endMs,
+          occurrence: occ,
+        );
+      } else {
+        final wKey = SurahTimingData.packWordKey(ayah, pos);
+        occ = (wordOccCounts[wKey] ?? 0) + 1;
+        wordOccCounts[wKey] = occ;
+        flat.add(
+          TimedWord(
+            ayah: ayah,
+            position: pos,
+            text: wordText,
+            startMs: startMs,
+            endMs: endMs,
+            occurrence: occ,
+          ),
+        );
+      }
+      final prev = ayahBounds[ayah];
+      if (prev == null) {
+        ayahBounds[ayah] = (startMs, endMs);
+      } else {
+        ayahBounds[ayah] = (
+          startMs < prev.$1 ? startMs : prev.$1,
+          endMs > prev.$2 ? endMs : prev.$2,
+        );
+      }
+
+      if (wt.length >= 4 && wt[3] is List) {
+        final flatL = wt[3] as List;
+        int prevLetterIdx = 0;
+        int prevEndTick = 0;
+        for (int i = 0; i + 2 < flatL.length; i += 3) {
+          if (flatL[i] is! num || flatL[i + 1] is! num || flatL[i + 2] is! num) continue;
+          final delta = (flatL[i] as num).toInt();
+          final gapTick = (flatL[i + 1] as num).toInt();
+          final lDurRaw = (flatL[i + 2] as num).toInt();
+          final lDur = lDurRaw > 0 ? lDurRaw : 1;
+          final letterIdx0 = i == 0 ? delta : (prevLetterIdx + delta);
+          if (letterIdx0 < 0) continue;
+          final lStartTick = i == 0 ? (wordStartTick + gapTick) : (prevEndTick + gapTick);
+          final lEndTick = lStartTick + lDur;
+          prevLetterIdx = letterIdx0;
+          prevEndTick = lEndTick;
+          flatLetters.add(
+            TimedLetter(
+              ayah: ayah,
+              wordPosition: pos,
+              letterIndex: letterIdx0 + letterShift + 1,
+              startMs: lStartTick * 10,
+              endMs: lEndTick * 10,
+              occurrence: occ,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  if (flat.isEmpty) return null;
+  if (flatLetters.isNotEmpty) {
+    flatLetters.sort((a, b) {
+      final c = a.startMs.compareTo(b.startMs);
+      if (c != 0) return c;
+      final e = a.endMs.compareTo(b.endMs);
+      return e != 0 ? e : a.letterIndex.compareTo(b.letterIndex);
+    });
+  }
+  return TimingSystem.buildCanonicalSurahDataPublic(
+    p.surahNumber,
+    textMap,
+    flat,
+    ayahBounds,
+    flatLetters: flatLetters,
+  );
+}
+
 SurahTimingData? _parseUnifiedTimingPayload(_UnifiedTimingParsePayload p) {
   final textMap = p.textMap;
   if (textMap.isEmpty) return null;
+  if (p.timingJson['surahs'] is List) {
+    return _parseMinimalTimingPayload(p);
+  }
 
   final flatLetters = <TimedLetter>[];
   final rawLetters = p.timingJson['letters'];
@@ -147,7 +295,7 @@ class TimingSystem {
       slug.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
 
   static String _cacheKey(String reciterSlug, int surahNumber) =>
-      'timing_v2_${_cleanSlug(reciterSlug)}_$surahNumber';
+      'timing_v3_${_cleanSlug(reciterSlug)}_$surahNumber';
 
   /// Maps Arabic Extended-A open tanween (U+08F0..U+08F2) to standard tanween (U+064B..U+064D)
   /// present in KFGQPC UthmanicHafs1Ver18.ttf so Flutter never falls back to system fonts.
@@ -257,7 +405,7 @@ class TimingSystem {
 
   /// Removes cached reciter-specific timing files when a reciter's offline downloads are deleted.
   Future<void> deleteReciterTimings(String reciterSlug) async {
-    final prefix = 'timing_v2_${_cleanSlug(reciterSlug)}_';
+    final prefix = 'timing_v3_${_cleanSlug(reciterSlug)}_';
     _memCache.removeWhere((k, _) => k.startsWith(prefix));
     _permanent404Keys.removeWhere((k) => k.startsWith(prefix));
     await _deletePrefix?.call(prefix);
@@ -281,7 +429,9 @@ class TimingSystem {
 
       final payload = _UnifiedTimingParsePayload(surahNumber, timingJson, textMap);
       final rawLetters = timingJson['letters'];
-      final isLarge = (rawLetters is List && rawLetters.length > 1500) || textMap.length > 40;
+      final isLarge = (rawLetters is List && rawLetters.length > 1500) ||
+          timingJson['surahs'] is List && textMap.length > 20 ||
+          textMap.length > 40;
       final parsed = isLarge
           ? await compute(_parseUnifiedTimingPayload, payload)
           : _parseUnifiedTimingPayload(payload);
@@ -562,6 +712,95 @@ class TimingSystem {
     if (candidate < 0) return null;
     final l = flatLetters[candidate];
     return positionMs <= l.endMs + 180 ? l : null;
+  }
+
+  /// Finds the active letter (or shared-span group of silent/assimilated letters from negative
+  /// gapTick) for [ayah]/[wordPosition]/[occurrence] at [positionMs].
+  static ({int firstIndex, int lastIndex, int startMs, int endMs})? findActiveLetterGroup(
+    List<TimedLetter> flatLetters,
+    int ayah,
+    int wordPosition,
+    int occurrence,
+    int positionMs,
+  ) {
+    if (flatLetters.isEmpty) return null;
+    int lo = 0;
+    int hi = flatLetters.length - 1;
+    int candidate = -1;
+    while (lo <= hi) {
+      final mid = (lo + hi) >> 1;
+      if (flatLetters[mid].startMs <= positionMs) {
+        candidate = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (candidate < 0) return null;
+    final l = flatLetters[candidate];
+    if (positionMs > l.endMs + 180 ||
+        l.ayah != ayah ||
+        l.wordPosition != wordPosition ||
+        l.occurrence != occurrence) {
+      return null;
+    }
+    int firstIdx = l.letterIndex;
+    int lastIdx = l.letterIndex;
+    for (int j = candidate - 1; j >= 0; j--) {
+      final prev = flatLetters[j];
+      if (prev.ayah != ayah ||
+          prev.wordPosition != wordPosition ||
+          prev.occurrence != occurrence ||
+          prev.startMs != l.startMs ||
+          prev.endMs != l.endMs) {
+        break;
+      }
+      if (prev.letterIndex < firstIdx) firstIdx = prev.letterIndex;
+      if (prev.letterIndex > lastIdx) lastIdx = prev.letterIndex;
+    }
+    return (firstIndex: firstIdx, lastIndex: lastIdx, startMs: l.startMs, endMs: l.endMs);
+  }
+
+  static bool _isTimingLetterCodeUnit(int cp) {
+    // Arabic Unicode Lo letters + STANDALONE_SMALL {0670, 06E5, 06E6, 06E7, 06E8, 0654}
+    if (cp == 0x0670 ||
+        cp == 0x06E5 ||
+        cp == 0x06E6 ||
+        cp == 0x06E7 ||
+        cp == 0x06E8 ||
+        cp == 0x0654) {
+      return true;
+    }
+    return (cp >= 0x0620 && cp <= 0x063F) ||
+        (cp >= 0x0641 && cp <= 0x064A) ||
+        (cp >= 0x066E && cp <= 0x066F) ||
+        (cp >= 0x0671 && cp <= 0x06D3) ||
+        cp == 0x06D5 ||
+        (cp >= 0x06EE && cp <= 0x06EF) ||
+        (cp >= 0x06FA && cp <= 0x06FC) ||
+        cp == 0x06FF;
+  }
+
+  /// Maps 0-based timing letter indices to UTF-16 string offsets per TIMING_JSON_FORMAT.md §4.
+  static List<int> letterOffsets(String word, {bool isQpc = true}) {
+    final out = <int>[];
+    final len = word.length;
+    for (int i = 0; i < len; i++) {
+      final cp = word.codeUnitAt(i);
+      if (!_isTimingLetterCodeUnit(cp)) continue;
+      // QPC (35:43:9): decomposes ئ into ي + ٔ
+      if (isQpc && cp == 0x0654 && i > 0 && word.codeUnitAt(i - 1) == 0x064A) continue;
+      out.add(i);
+      // QPC (277 words): combines [ٔ + ا] into أٓ (U+0623 + U+0653)
+      if (isQpc && cp == 0x0623 && i + 1 < len && word.codeUnitAt(i + 1) == 0x0653) {
+        out.add(i);
+      }
+      // QPC (17:7:12): omits small waw ۥ in لِيَسُـُٔواْ
+      if (isQpc && word == 'لِيَسُـُٔواْ' && cp == 0x0633) {
+        out.add(i);
+      }
+    }
+    return out;
   }
 
   void dispose() => _client.close();

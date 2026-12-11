@@ -6,7 +6,8 @@ class _PreparedWord {
   final TimedWord word;
   final double pixelWidth;
   final int maxApiLetters;
-  const _PreparedWord(this.word, this.pixelWidth, this.maxApiLetters);
+  final List<double>? letterBounds;
+  const _PreparedWord(this.word, this.pixelWidth, this.maxApiLetters, [this.letterBounds]);
 }
 
 class _AyahLineChunk {
@@ -105,6 +106,7 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
     _upcomingWordStyle = _baseStyle.copyWith(color: _unrecitedActive); // 42% quiet upcoming
   }
 
+  static const int _allWordsPastSentinel = 1000000;
   final ValueNotifier<int?> _activeWordPosNotifier = ValueNotifier<int?>(null);
   final ValueNotifier<double?> _activeWordProgressNotifier = ValueNotifier<double?>(null);
 
@@ -121,6 +123,10 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
   int? _lastAyah;
   int? _lastWordPos;
   int? _lastWordOcc;
+  TimedWord? _cachedWord;
+  ({int firstIndex, int lastIndex, int startMs, int endMs})? _cachedLetterGroup;
+  List<double>? _cachedLetterBounds;
+  int _cachedWordTotalLetters = 0;
 
   static String _toArabicDigits(int n) {
     const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
@@ -133,16 +139,42 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
     return buf.toString();
   }
 
-  double _measureWordWidth(String text) {
+  (double width, List<double>? letterBounds) _measureWordMetrics(String text, int expectedLetters) {
     _syncStyles(widget.fontSize);
     final tp = TextPainter(
       text: TextSpan(text: text, style: _baseStyle),
       textDirection: TextDirection.rtl,
       maxLines: 1,
     )..layout();
-    final w = tp.width + 2.0;
+    final fullW = tp.width;
+    List<double>? bounds;
+    if (expectedLetters > 0 && fullW > 0.5) {
+      final offsets = TimingSystem.letterOffsets(text, isQpc: true);
+      if (offsets.length == expectedLetters) {
+        final b = List<double>.filled(expectedLetters + 1, 0.0);
+        double prev = 0.0;
+        for (int i = 0; i < expectedLetters; i++) {
+          final start = offsets[i];
+          final end = (i + 1 < expectedLetters) ? offsets[i + 1] : text.length;
+          if (end > start) {
+            final boxes = tp.getBoxesForSelection(TextSelection(baseOffset: start, extentOffset: end));
+            if (boxes.isNotEmpty) {
+              double minLeft = fullW;
+              for (final box in boxes) {
+                if (box.left < minLeft) minLeft = box.left;
+              }
+              final frac = ((fullW - minLeft) / fullW).clamp(prev, 1.0);
+              prev = frac;
+            }
+          }
+          b[i + 1] = prev;
+        }
+        b[expectedLetters] = 1.0;
+        bounds = b;
+      }
+    }
     tp.dispose();
-    return w;
+    return (fullW + 2.0, bounds);
   }
 
   @override
@@ -170,6 +202,10 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
       _lastAyah = null;
       _lastWordPos = null;
       _lastWordOcc = null;
+      _cachedWord = null;
+      _cachedLetterGroup = null;
+      _cachedLetterBounds = null;
+      _cachedWordTotalLetters = 0;
       _activeWordPosNotifier.value = null;
       _activeWordProgressNotifier.value = null;
     }
@@ -198,11 +234,11 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
     final prepared = <_PreparedWord>[];
     final widths = <double>[];
     for (final w in ayah.words) {
-      final wPx = _measureWordWidth(w.text);
       final maxL = hasLetters
           ? (data.maxLetterPerWord[SurahTimingData.packWordKey(w.ayah, w.position)] ?? 0)
           : 0;
-      prepared.add(_PreparedWord(w, wPx, maxL));
+      final (wPx, bounds) = _measureWordMetrics(w.text, maxL);
+      prepared.add(_PreparedWord(w, wPx, maxL, bounds));
       widths.add(wPx);
     }
 
@@ -266,6 +302,10 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
     _measuredFontSize = widget.fontSize;
     _ayahByNumber = {for (final a in data.ayahs) a.ayahNumber: a};
     _ayahChunkCache.clear();
+    _cachedWord = null;
+    _cachedLetterGroup = null;
+    _cachedLetterBounds = null;
+    _cachedWordTotalLetters = 0;
 
     final posMs = widget.wordPositionMsListenable.value;
     final w = TimingSystem.findActiveWord(data.flatWords, posMs);
@@ -291,35 +331,85 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
     }
   }
 
-  /// SyrianZone MP3Quran v4 exact letter progress formula (O(1) packed-int lookup, 0 String allocs).
-  double? _computeLetterProgress(SurahTimingData data, TimedWord w, int posMs) {
-    if (data.flatLetters.isEmpty) return null;
-    final total =
-        data.maxLetterPerOcc[SurahTimingData.packWordOccKey(w.ayah, w.position, w.occurrence)] ??
-            data.maxLetterPerWord[SurahTimingData.packWordKey(w.ayah, w.position)] ??
-            0;
-    if (total <= 0) return null;
-    final l = TimingSystem.findActiveLetter(data.flatLetters, posMs);
-    if (l != null &&
-        l.ayah == w.ayah &&
-        l.wordPosition == w.position &&
-        l.occurrence == w.occurrence) {
-      final span = l.endMs - l.startMs;
-      final withinLetter = span > 15
-          ? ((posMs - l.startMs) / span).clamp(0.0, 1.0)
-          : 1.0;
-      return (((l.letterIndex - 1) + withinLetter) / total).clamp(0.0, 1.0);
+  List<double>? _letterBoundsForWord(int ayahNumber, int wordPosition) {
+    final chunks = _ayahChunkCache[ayahNumber];
+    if (chunks == null) return null;
+    for (final chunk in chunks) {
+      for (final pw in chunk.words) {
+        if (pw.word.position == wordPosition) return pw.letterBounds;
+      }
     }
     return null;
+  }
+
+  /// Exact letter-group progress formula with O(1) cursor caching, shared-span interpolation
+  /// (negative gapTick), and pixel-weighted RTL glyph boundaries when available.
+  double? _computeLetterProgress(SurahTimingData data, TimedWord w, int posMs, {bool sameWord = false}) {
+    if (data.flatLetters.isEmpty) return null;
+    final int total;
+    final List<double>? bounds;
+    if (sameWord && _cachedWordTotalLetters > 0) {
+      total = _cachedWordTotalLetters;
+      bounds = _cachedLetterBounds;
+    } else {
+      total = data.maxLetterPerOcc[SurahTimingData.packWordOccKey(w.ayah, w.position, w.occurrence)] ??
+          data.maxLetterPerWord[SurahTimingData.packWordKey(w.ayah, w.position)] ??
+          0;
+      _cachedWordTotalLetters = total;
+      bounds = total > 0 ? _letterBoundsForWord(w.ayah, w.position) : null;
+      _cachedLetterBounds = bounds;
+      _cachedLetterGroup = null;
+    }
+    if (total <= 0) return null;
+
+    var g = _cachedLetterGroup;
+    if (!sameWord || g == null || posMs < g.startMs || posMs >= g.endMs) {
+      g = TimingSystem.findActiveLetterGroup(
+        data.flatLetters,
+        w.ayah,
+        w.position,
+        w.occurrence,
+        posMs,
+      );
+      _cachedLetterGroup = g;
+    }
+    if (g == null) return null;
+    final span = g.endMs - g.startMs;
+    final withinGroup = span > 15
+        ? ((posMs - g.startMs) / span).clamp(0.0, 1.0)
+        : 1.0;
+    final firstIdx = g.firstIndex.clamp(1, total);
+    final lastIdx = g.lastIndex.clamp(firstIdx, total);
+    final double startFrac;
+    final double endFrac;
+    if (bounds != null && bounds.length == total + 1) {
+      startFrac = bounds[firstIdx - 1];
+      endFrac = bounds[lastIdx];
+    } else {
+      startFrac = (firstIdx - 1) / total;
+      endFrac = lastIdx / total;
+    }
+    return (startFrac + (endFrac - startFrac) * withinGroup).clamp(0.0, 1.0);
   }
 
   void _onPositionTick() {
     final data = _data;
     if (data == null || !mounted || _ayahByNumber.isEmpty) return;
     final posMs = widget.wordPositionMsListenable.value;
-    final w = TimingSystem.findActiveWord(data.flatWords, posMs);
+
+    // O(1) hot-path: stay on cached word if posMs is still strictly inside [startMs, endMs).
+    final cw = _cachedWord;
+    final TimedWord? w = (cw != null && posMs >= cw.startMs && posMs < cw.endMs)
+        ? cw
+        : TimingSystem.findActiveWord(data.flatWords, posMs);
+    _cachedWord = w;
+
     final nextAyah = w?.ayah ?? TimingSystem.findActiveAyah(data.ayahs, posMs);
-    final nextPos = w?.position;
+    final ayahForPause = nextAyah != null ? _ayahByNumber[nextAyah] : null;
+    final nextPos = w?.position ??
+        ((ayahForPause != null && posMs > ayahForPause.endMs && ayahForPause.endMs > 0)
+            ? _allWordsPastSentinel
+            : null);
     final nextOcc = w?.occurrence;
 
     final sameWord = nextPos != null &&
@@ -327,15 +417,27 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
         nextAyah == _lastAyah &&
         nextOcc == _lastWordOcc;
 
-    double? nextProgress = w != null ? _computeLetterProgress(data, w, posMs) : null;
-    if (sameWord && nextProgress == null && _activeWordProgressNotifier.value != null) {
-      nextProgress = _activeWordProgressNotifier.value;
+    // Ultra-fast path: same word on same displayed line — 0 chunk scans, 0 setState.
+    if (sameWord && w != null && nextAyah == _displayedAyah) {
+      final nextProgress = _computeLetterProgress(data, w, posMs, sameWord: true);
+      if (nextProgress != null) {
+        final prev = _activeWordProgressNotifier.value;
+        if (prev == null || (nextProgress - prev).abs() >= 0.004 || nextProgress >= 0.999) {
+          _activeWordProgressNotifier.value = nextProgress;
+        }
+      }
+      return;
     }
 
     final targetAyah = (nextAyah != null && _ayahByNumber.containsKey(nextAyah))
         ? nextAyah
         : _displayedAyah;
     final ayahChunks = _chunksForAyah(targetAyah);
+
+    double? nextProgress = w != null ? _computeLetterProgress(data, w, posMs, sameWord: false) : null;
+    if (sameWord && nextProgress == null && _activeWordProgressNotifier.value != null) {
+      nextProgress = _activeWordProgressNotifier.value;
+    }
     final targetChunk = (w != null && ayahChunks.isNotEmpty)
         ? _chunkIndexForWord(ayahChunks, w.position)
         : (targetAyah != _displayedAyah ? 0 : _displayedChunkInAyah);
@@ -461,10 +563,16 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
                                         ? ValueListenableBuilder<double?>(
                                             valueListenable: _activeWordProgressNotifier,
                                             builder: (_, progress, __) {
-                                              if (progress == null || progress <= 0.0) {
+                                              if (progress == null) {
                                                 return Text(
                                                   pw.word.text,
                                                   style: _activeWordStyle,
+                                                );
+                                              }
+                                              if (progress <= 0.001) {
+                                                return Text(
+                                                  pw.word.text,
+                                                  style: _upcomingWordStyle,
                                                 );
                                               }
                                               if (progress >= 0.999) {
@@ -473,9 +581,10 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
                                                   style: _activeGoldStyle,
                                                 );
                                               }
-                                              // Silky 60/120fps continuous RTL train sweep with a soft 9% feathered edge:
-                                              // bridges 60-100ms audio ticks into fluid warm champagne-sand ink flow.
+                                              // Silky 60/120fps continuous RTL train sweep with a soft feathered edge:
+                                              // bridges 30-50ms audio ticks into fluid warm ivory ink flow.
                                               return TweenAnimationBuilder<double>(
+                                                key: ValueKey<String>('${pw.word.ayah}_${pw.word.position}_${_lastWordOcc ?? 0}'),
                                                 tween: Tween<double>(end: progress),
                                                 duration: const Duration(milliseconds: 45),
                                                 curve: Curves.linear,
@@ -492,7 +601,8 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
                                                     );
                                                   }
                                                   final edge = (p + 0.18).clamp(0.0, 1.0);
-                                                  return ShaderMask(
+                                                  return RepaintBoundary(
+                                                    child: ShaderMask(
                                                     blendMode: BlendMode.srcIn,
                                                     shaderCallback: (bounds) => LinearGradient(
                                                       begin: Alignment.centerRight,
@@ -506,7 +616,7 @@ class _QuranTimelineBarState extends State<QuranTimelineBar> {
                                                       stops: [0.0, p, edge, 1.0],
                                                     ).createShader(bounds),
                                                     child: textChild!,
-                                                  );
+                                                  ));
                                                 },
                                               );
                                             },
