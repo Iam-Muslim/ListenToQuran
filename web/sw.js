@@ -1,6 +1,7 @@
-const SHELL_CACHE = "listen2quran-shell-v114";
+const SHELL_CACHE = "listen2quran-shell-v117";
+const DATA_CACHE = "listen2quran-data-v2";
 const SHELL_ASSETS = [
-  "/", "/index.html", "/css/style.css?v=105", "/js/app.js?v=112",
+  "/", "/index.html", "/css/style.css?v=105", "/js/app.js?v=117",
   "/assets/logo.png?v=71", "/assets/favicon.png?v=71", "/assets/hero-banner.webp?v=71"
 ];
 
@@ -13,7 +14,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE && k !== DATA_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -21,6 +22,20 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== self.location.origin) return;
+
+  // Cache-First for immutable Uthmani surah text and synced timing JSONs (0 repeat network round-trips)
+  if (url.pathname.startsWith("/api/v1/text/") || url.pathname.startsWith("/timing/")) {
+    e.respondWith(
+      caches.open(DATA_CACHE).then((cache) =>
+        cache.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+          if (res.ok) cache.put(e.request, res.clone());
+          return res;
+        }))
+      )
+    );
+    return;
+  }
+
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/audio/")) return;
 
   // Cache-First for versioned static assets (zero redundant reloads/round-trips)

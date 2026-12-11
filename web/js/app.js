@@ -5077,12 +5077,28 @@ async function init() {
     hydrateFromCatalog(cached);
     liveCatalogPromise.then((fresh) => {
       if (!fresh) return;
+      if (Array.isArray(fresh.reciters)) {
+        for (const r of fresh.reciters) {
+          if (r && r.name_en) r.name_en = normalizeDisplayNameEn(r.name_en);
+        }
+      }
+      const timingSig = (r) => r
+        ? `${r.has_timing ? 1 : 0}:${(r.timing_available_surahs || []).join(",")}`
+        : "";
+      const prevPlayingTiming = timingSig(state.playingReciter);
       const prevSig = `${state.catalog.version}|${state.catalog.updated || state.catalog.updated_at}|${state.catalog.reciters.length}`;
       const nextSig = `${fresh.version}|${fresh.updated || fresh.updated_at}|${fresh.reciters.length}`;
       state.catalog = fresh;
-      if (prevSig !== nextSig) {
-        if (state.viewedReciter) {
-          state.viewedReciter = getReciterById(state.viewedReciter.id) || state.viewedReciter;
+      if (state.viewedReciter) {
+        state.viewedReciter = getReciterById(state.viewedReciter.id) || state.viewedReciter;
+      }
+      if (state.playingReciter) {
+        state.playingReciter = getReciterById(state.playingReciter.id) || state.playingReciter;
+      }
+      const nextPlayingTiming = timingSig(state.playingReciter);
+      if (prevSig !== nextSig || prevPlayingTiming !== nextPlayingTiming) {
+        if (state.playingReciter && state.playerActive && state.currentSurah) {
+          quranTimeline.syncTrack(state.playingReciter, state.currentSurah);
         }
         applyLang();
       }

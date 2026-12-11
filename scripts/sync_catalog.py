@@ -87,7 +87,8 @@ def slugify_folder(folder_name: str) -> str:
 def human_name_from_folder(folder_name: str) -> str:
     cleaned = re.sub(r"_Rewayat_.*$", "", folder_name, flags=re.IGNORECASE)
     cleaned = re.sub(r"_Murattal$", "", cleaned, flags=re.IGNORECASE)
-    return re.sub(r"[_-]+", " ", cleaned).strip()
+    words = re.sub(r"[_-]+", " ", cleaned).strip().split()
+    return " ".join(w.capitalize() for w in words)
 
 
 def load_mp3quran_recitations() -> list:
@@ -365,6 +366,8 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
                 f"Quickstart: (1) Fetch GET /api/v1/catalog.json once (~5 KB Brotli) and filter locally (no query params). "
                 f"(2) Stream audio via /audio/{{slug}}/{{001}} (always 3-digit padded 001-114). "
                 f"(3) Optional sync: fetch /api/v1/text/{{1}}.json (unpadded 1-114) + /timing/{{slug}}/{{001}} (padded 001-114). "
+                f"Best Practices: Always use permanent {origin} endpoints (never hardcode redirect targets), stream audio directly from client devices (no backend proxy), "
+                f"cache catalog/text/timing locally, default to .m4a (keep .flac opt-in), use download_all_zip_url for bulk archives, and respect Retry-After on HTTP 429. "
                 f"Updated: {updated}."
             ),
         },
@@ -465,7 +468,7 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
                 "get": {
                     "tags": ["Audio"],
                     "summary": "Stream fast-start .m4a audio (HTTP 302 -> HTTP 206 seeking)",
-                    "description": "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Always zero-pad surah to 3 digits (001-114) and verify surah is in `reciter.stream_available_surahs`.",
+                    "description": "Pass directly to client players (HTML5 <audio>, Flutter just_audio, ExoPlayer, AVPlayer) rather than proxying through a backend server. Always zero-pad surah to 3 digits (001-114), verify `reciter.stream_available_surahs`, and commit seek() on slider release.",
                     "parameters": [
                         {"name": "slug", "in": "path", "required": True, "schema": {"type": "string", "example": "yasser-al-dosari"}},
                         {"name": "surah_padded", "in": "path", "required": True, "schema": {"type": "string", "pattern": "^[0-9]{3}$", "example": "001"}},
@@ -518,7 +521,7 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
                 "get": {
                     "tags": ["Text & Timing"],
                     "summary": "Optional unified word & letter timing JSON (padded 001-114)",
-                    "description": "HTTP 302 redirect to normalized timing JSON (follows automatically in fetch/Dio/requests; use `curl -L`). Same schema for every timed reciter; `letters` is included when available.",
+                    "description": "HTTP 302 redirect to normalized timing JSON (follows automatically in fetch/Dio/requests; use `curl -L`). Cache permanently on disk/Cache API after first load; same schema for every timed reciter (`letters` included when available).",
                     "parameters": [
                         {"name": "slug", "in": "path", "required": True, "schema": {"type": "string", "example": "yasser-al-dosari"}},
                         {"name": "surah_padded", "in": "path", "required": True, "schema": {"type": "string", "pattern": "^[0-9]{3}$", "example": "001"}},
@@ -680,6 +683,11 @@ def main():
         if rec.get("available_surahs") != avail:
             changes.append(f"{rec['slug']}: surahs {len(rec.get('available_surahs', []))} -> {len(avail)}")
         rec["available_surahs"] = avail
+        if isinstance(rec.get("name_en"), str) and rec["name_en"] and rec["name_en"] == rec["name_en"].lower():
+            fixed_name = " ".join(w.capitalize() for w in rec["name_en"].split())
+            if fixed_name != rec["name_en"]:
+                rec["name_en"] = fixed_name
+                changes.append(f"{rec.get('slug') or rec.get('id')}: capitalized name_en -> {fixed_name}")
         rec["surah_count"] = len(avail)
         rec["master_format"] = "flac"
 
