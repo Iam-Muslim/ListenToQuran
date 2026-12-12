@@ -4,10 +4,17 @@ Packs all Restored-Audios/<slug>/timing/<001..114>.json from Hugging Face
 into 1 compressed archive (Restored-Audios/_timings_bundle.zip) on Hugging Face
 so Cloudflare Pages can fetch all timings in 1 single request during deploy.
 
+Zero-Rate-Limit Fetch Strategy:
+  - Uses `GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 --single-branch` to fetch all
+    timing JSONs in 1 single Git packfile (~7s, 1 HTTP request instead of ~7,000
+    HF resolver requests that trigger HTTP 429).
+  - If any individual timing file happens to be a Git LFS pointer, falls back to
+    `hf_hub_download` for that file only.
+
 Smart change detection (--if-changed):
   - Computes a SHA-256 fingerprint of all timing (path, blob_id, size) entries on HF (~1s).
   - Compares against web/api/v1/health.json -> timings_bundle_hash (and verifies bundle exists on HF).
-  - If unchanged, exits 0 immediately without downloading/uploading anything.
+  - If unchanged, exits 0 immediately without cloning/uploading anything.
   - If changed, uploads _timings_bundle.zip AND writes timings_bundle_hash into health.json
     so GitHub Actions commits -> automatically triggering a fresh Cloudflare Pages deploy.
 
@@ -18,16 +25,32 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from huggingface_hub import HfApi, hf_hub_download
 
 DATASET_REPO = "TheGreatQuran/Listen2Quran"
 HF_ROOT = "Restored-Audios"
 BUNDLE_PATH_IN_REPO = f"{HF_ROOT}/_timings_bundle.zip"
+LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/v1"
+
+
+def clone_timings_shallow(dest_dir: Path, token: str) -> None:
+    """Clones the HF dataset repo shallowly with LFS smudge disabled (1 packfile, 0 resolver 429s)."""
+    env = os.environ.copy()
+    env["GIT_LFS_SKIP_SMUDGE"] = "1"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    clone_url = f"https://huggingface.co/datasets/{DATASET_REPO}"
+    cmd = ["git"]
+    if token:
+        cmd += ["-c", f"http.extraHeader=Authorization: Bearer {token}"]
+    cmd += ["clone", "--depth", "1", "--single-branch", clone_url, str(dest_dir)]
+    res = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"git clone failed (exit {res.returncode}): {res.stderr.strip()}")
 
 
 def main():
@@ -63,7 +86,8 @@ def main():
     timing_entries.sort(key=lambda x: x[0])
     print(f"Found {len(timing_entries)} timing files (bundle exists on HF: {bundle_exists}).")
     if not timing_entries:
-        sys.exit(0)
+        print("ERROR: Found 0 timing files on Hugging Face; aborting.", file=sys.stderr)
+        sys.exit(1)
 
     h = hashlib.sha256()
     for p, blob_id, size in timing_entries:
@@ -83,34 +107,40 @@ def main():
     timing_paths = [p for p, _, _ in timing_entries]
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        def _dl(repo_path):
-            local = hf_hub_download(
-                repo_id=DATASET_REPO,
-                repo_type="dataset",
-                filename=repo_path,
-                token=token,
-                local_dir=str(tmp_dir / "dl"),
-            )
-            parts = repo_path.split("/")
-            return local, f"{parts[1]}/{parts[3]}"
-
-        print(f"[2/3] Downloading & zipping {len(timing_paths)} files (hash={fingerprint})...")
-        with ThreadPoolExecutor(max_workers=12) as ex:
-            items = list(ex.map(_dl, timing_paths))
+        repo_dir = tmp_dir / "repo"
+        print(f"[2/3] Shallow-cloning {DATASET_REPO} (GIT_LFS_SKIP_SMUDGE=1, 1 request) and zipping {len(timing_paths)} files (hash={fingerprint})...")
+        clone_timings_shallow(repo_dir, token)
 
         zip_out = tmp_dir / "_timings_bundle.zip"
+        lfs_fallbacks = 0
+        packed = 0
         with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-            for local, arcname in items:
-                zf.write(local, arcname)
+            for repo_path in timing_paths:
+                parts = repo_path.split("/")
+                arcname = f"{parts[1]}/{parts[3]}"
+                local_file = repo_dir / repo_path
+                raw = local_file.read_bytes() if local_file.is_file() else b""
+                if not raw or raw.startswith(LFS_POINTER_PREFIX):
+                    dl_path = hf_hub_download(
+                        repo_id=DATASET_REPO,
+                        repo_type="dataset",
+                        filename=repo_path,
+                        token=token,
+                        local_dir=str(tmp_dir / "lfs_dl"),
+                    )
+                    raw = Path(dl_path).read_bytes()
+                    lfs_fallbacks += 1
+                zf.writestr(arcname, raw)
+                packed += 1
 
         mb = zip_out.stat().st_size / 1024 / 1024
-        print(f"[3/3] Uploading {BUNDLE_PATH_IN_REPO} ({mb:.2f} MB) to Hugging Face...")
+        print(f"[3/3] Uploading {BUNDLE_PATH_IN_REPO} ({mb:.2f} MB, {packed} files, {lfs_fallbacks} LFS fallbacks) to Hugging Face...")
         api.upload_file(
             path_or_fileobj=str(zip_out),
             path_in_repo=BUNDLE_PATH_IN_REPO,
             repo_id=DATASET_REPO,
             repo_type="dataset",
-            commit_message=f"chore(timing): update _timings_bundle.zip ({len(timing_paths)} files, {fingerprint})",
+            commit_message=f"chore(timing): update _timings_bundle.zip ({packed} files, {fingerprint})",
         )
 
     if health_data is not None:
@@ -118,7 +148,7 @@ def main():
         health_path.write_bytes(json.dumps(health_data, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
         print(f"Stamped timings_bundle_hash={fingerprint} into web/api/v1/health.json (triggers Cloudflare Pages deploy).")
 
-    print(f"Done! Uploaded {BUNDLE_PATH_IN_REPO} ({mb:.2f} MB, {len(timing_paths)} files).")
+    print(f"Done! Uploaded {BUNDLE_PATH_IN_REPO} ({mb:.2f} MB, {packed} files).")
 
 
 if __name__ == "__main__":

@@ -160,6 +160,20 @@ if (reciter.timing_available_surahs.includes(surah)) {
     const active = findActiveWord(timedWords, audio.currentTime * 1000);
     if (active) console.log(`Ayah ${active.ayah}, Word ${active.wordIdx}`);
   });
+
+  // Instant HTTP 206 byte-range seek to any Ayah, Word, or Letter
+  const jumpToAyah = (ayah: number) => {
+    const first = timedWords.find((w) => w[0] === ayah);
+    if (first) audio.currentTime = first[2] / 1000;
+  };
+  const jumpToWord = (ayah: number, wordIdx: number) => {
+    const w = timedWords.find((x) => x[0] === ayah && x[1] === wordIdx);
+    if (w) audio.currentTime = w[2] / 1000;
+  };
+  const jumpToLetter = (ayah: number, wordIdx: number, letterIdx: number) => {
+    const l = (timingJson.letters ?? []).find((x) => x[0] === ayah && x[1] === wordIdx && x[2] === letterIdx);
+    if (l) audio.currentTime = l[3] / 1000; // falls back to jumpToWord(ayah, wordIdx) if provider omits letters
+  };
 }
 ```
 
