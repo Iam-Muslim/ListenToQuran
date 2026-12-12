@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """
-Listen2Quran — Automatic Static API & Catalog Sync Script.
-Single source of truth: `web/api/v1/catalog.json` (served at https://listen2quraan.pages.dev/api/v1/catalog.json).
+Listen2Quran — Unified Site Pipeline (1 file for both GitHub Actions & Cloudflare Pages).
 
-What it does automatically:
-1. Loads the master `web/api/v1/catalog.json` from this GitHub repo, preserving reciter order, names, and `recommended` flags.
-2. Runs a public read-only scan of `Restored-Audios/` on Hugging Face (zero HF_TOKEN required) to sync live
-   `available_surahs`, `stream_available_surahs` (`.m4a`), `refined_available_surahs`, `timing_available_surahs`, and ZIP archives.
-3. Auto-discovers brand-new reciter folders (ignoring EXCLUDED_FOLDERS), reads ATTRIBUTION.txt for MP3Quran & Quran.com
-   sources, and auto-prunes stale reciter JSONs if a reciter is removed.
-4. Auto-bumps `version` (e.g. 1.22 -> 1.23) & `updated` date, and regenerates `web/api/v1/*`, `web/_redirects`,
-   `web/openapi.json`, `web/sitemap.xml`, and static SEO pages ONLY when something changed.
+You never need to run this on your PC:
+  - GitHub Actions runs:   python3 scripts/build_and_sync.py sync [--force-timings]
+      Scans Hugging Face Restored-Audios/ ONCE, updates web/api/v1/catalog.json,
+      health.json, openapi.json, sitemap.xml, and (if timing files changed)
+      shallow-clones & uploads Restored-Audios/_timings_bundle.zip (0 HF 429s).
 
-Usage:
-  python scripts/sync_catalog.py --dry-run   # preview changes without writing files
-  python scripts/sync_catalog.py             # sync web/api/v1/catalog.json & static API
+  - Cloudflare Pages runs: python3 scripts/build_and_sync.py build
+      Pure Python stdlib (no pip install). Generates per-reciter SEO HTMLs,
+      web/api/v1/reciters/<slug>.json, web/timing/404.html, and extracts
+      web/timing/<slug>/<001..114> from _timings_bundle.zip (1 HF request).
 """
+import hashlib
+import html as _html
+import shutil
+import subprocess
+import tempfile
+import urllib.error
+import zipfile
+
 import argparse
 import datetime
 import io
@@ -489,10 +494,8 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
 CANONICAL_CATALOG_URL = "https://listen2quraan.pages.dev/api/v1/catalog.json"
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Auto-sync Listen2Quran web/api/v1/catalog.json directly from Hugging Face Restored-Audios/")
-    parser.add_argument("--dry-run", action="store_true", help="Scan and preview changes without writing files")
-    args, _ = parser.parse_known_args()
+
+def cmd_sync(args):
 
     static_dir = Path(__file__).resolve().parent.parent / "web" / "api" / "v1"
     local_catalog_path = static_dir / "catalog.json"
@@ -515,6 +518,9 @@ def main():
     print(f"[2/4] Scanning {HF_ROOT_FOLDER}/ on Hugging Face...")
     entries = scan_hf_tree(api, retries=3)
     flacs, refined_flacs, m4as, opuses, m4a_zips, timings = {}, {}, {}, {}, {}, {}
+    timing_entries = []
+    bundle_exists = False
+    bundle_repo_path = f"{HF_ROOT_FOLDER}/_timings_bundle.zip"
     prefix = HF_ROOT_FOLDER.strip("/") + "/"
     for e in entries:
         p = getattr(e, "path", "")
@@ -523,6 +529,9 @@ def main():
             continue
         parts = p[len(prefix):].split("/")
         folder_name = parts[0]
+        if p == bundle_repo_path:
+            bundle_exists = True
+            continue
         if folder_name in EXCLUDED_FOLDERS:
             continue
         if len(parts) == 2 and parts[1].lower().endswith(".flac") and sz >= 10_000:
@@ -548,6 +557,7 @@ def main():
             stem = Path(parts[2]).stem
             if stem.isdigit() and 1 <= int(stem) <= 114:
                 timings.setdefault(folder_name, set()).add(int(stem))
+                timing_entries.append((p, getattr(e, "blob_id", "") or "", sz))
 
     all_folders = set(flacs.keys()) | set(refined_flacs.keys()) | set(m4as.keys()) | set(opuses.keys())
     if not all_folders:
@@ -768,27 +778,330 @@ def main():
     cat["reciters"] = updated_reciters
 
     if not changes:
-        print("[4/4] Catalog is already 100% up to date — zero changes needed!")
+        print("[4/4] Catalog is already 100% up to date — zero catalog changes.")
+    else:
+        today = datetime.date.today().isoformat()
+        next_ver = bump_minor_version(cat.get("version", "1.22"))
+        cat["version"] = next_ver
+        cat["updated"] = today
+        cat["updated_at"] = today
+        for r in cat["reciters"]:
+            r["version"] = next_ver
+        print(f"\nDetected {len(changes)} change(s) -> bumping version to {next_ver}:")
+        for c in changes:
+            print("  -", c)
+        if args.dry_run:
+            print("\n[DRY RUN] No catalog files written.")
+        else:
+            write_static_api_files(cat, static_dir)
+            print(f"\n[4/4] Updated web/api/v1/catalog.json and static API to v{next_ver}.")
+
+    if not args.dry_run:
+        _sync_timings_bundle(
+            api=api,
+            token=token,
+            health_path=static_dir / "health.json",
+            timing_entries=timing_entries,
+            bundle_exists=bundle_exists,
+            force=bool(getattr(args, "force_timings", False)),
+        )
+    return
+
+
+# ---------------------------------------------------------------------------
+# Timing Bundle Builder (GitHub Actions — 1-request shallow git clone, 0 429s)
+# ---------------------------------------------------------------------------
+LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/v1"
+
+
+def _clone_timings_shallow(dest_dir: Path, token: str) -> None:
+    env = os.environ.copy()
+    env["GIT_LFS_SKIP_SMUDGE"] = "1"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    clone_url = f"https://huggingface.co/datasets/{DATASET_REPO}"
+    cmd = ["git"]
+    if token:
+        cmd += ["-c", f"http.extraHeader=Authorization: Bearer {token}"]
+    cmd += ["clone", "--depth", "1", "--single-branch", clone_url, str(dest_dir)]
+    res = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"git clone failed (exit {res.returncode}): {res.stderr.strip()}")
+
+
+def _sync_timings_bundle(*, api, token: str, health_path: Path, timing_entries: list, bundle_exists: bool, force: bool = False) -> None:
+    if not token:
+        print("ERROR: HF_TOKEN secret is required to build/upload Restored-Audios/_timings_bundle.zip.", file=sys.stderr)
+        sys.exit(1)
+
+    timing_entries = sorted(timing_entries, key=lambda x: x[0])
+    print(f"[timing] Found {len(timing_entries)} timing files (bundle on HF: {bundle_exists}).")
+    if not timing_entries:
+        print("ERROR: Found 0 timing files on Hugging Face; aborting.", file=sys.stderr)
+        sys.exit(1)
+
+    h = hashlib.sha256()
+    for p, blob_id, size in timing_entries:
+        h.update(f"{p}|{blob_id}|{size}\n".encode("utf-8"))
+    fingerprint = h.hexdigest()[:16]
+
+    health_data = json.loads(health_path.read_text(encoding="utf-8")) if health_path.is_file() else None
+    prev_hash = health_data.get("timings_bundle_hash") if health_data else None
+
+    if not force and bundle_exists and prev_hash == fingerprint:
+        print(f"[timing] Unchanged (hash={fingerprint}) -> skipping _timings_bundle.zip rebuild.")
         return
 
-    today = datetime.date.today().isoformat()
-    next_ver = bump_minor_version(cat.get("version", "1.22"))
-    cat["version"] = next_ver
-    cat["updated"] = today
-    cat["updated_at"] = today
-    for r in cat["reciters"]:
-        r["version"] = next_ver
+    from huggingface_hub import hf_hub_download
+    bundle_repo_path = f"{HF_ROOT_FOLDER}/_timings_bundle.zip"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        repo_dir = tmp_dir / "repo"
+        print(f"[timing] Shallow-cloning {DATASET_REPO} (GIT_LFS_SKIP_SMUDGE=1, 1 request) for {len(timing_entries)} files (hash={fingerprint})...")
+        _clone_timings_shallow(repo_dir, token)
 
-    print(f"\nDetected {len(changes)} change(s) -> bumping version to {next_ver}:")
-    for c in changes:
-        print("  -", c)
+        zip_out = tmp_dir / "_timings_bundle.zip"
+        lfs_fallbacks = 0
+        packed = 0
+        with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+            for repo_path, _, _ in timing_entries:
+                parts = repo_path.split("/")
+                arcname = f"{parts[1]}/{parts[3]}"
+                local_file = repo_dir / repo_path
+                raw = local_file.read_bytes() if local_file.is_file() else b""
+                if not raw or raw.startswith(LFS_POINTER_PREFIX):
+                    dl_path = hf_hub_download(
+                        repo_id=DATASET_REPO,
+                        repo_type="dataset",
+                        filename=repo_path,
+                        token=token,
+                        local_dir=str(tmp_dir / "lfs_dl"),
+                    )
+                    raw = Path(dl_path).read_bytes()
+                    lfs_fallbacks += 1
+                zf.writestr(arcname, raw)
+                packed += 1
 
-    if args.dry_run:
-        print("\n[DRY RUN] No files written.")
-        return
+        mb = zip_out.stat().st_size / 1024 / 1024
+        print(f"[timing] Uploading {bundle_repo_path} ({mb:.2f} MB, {packed} files, {lfs_fallbacks} LFS fallbacks)...")
+        api.upload_file(
+            path_or_fileobj=str(zip_out),
+            path_in_repo=bundle_repo_path,
+            repo_id=DATASET_REPO,
+            repo_type="dataset",
+            commit_message=f"chore(timing): update _timings_bundle.zip ({packed} files, {fingerprint})",
+        )
 
-    write_static_api_files(cat, static_dir)
-    print(f"\n[4/4] Updated web/api/v1/catalog.json and static API to v{next_ver}.")
+    if health_data is not None:
+        health_data["timings_bundle_hash"] = fingerprint
+        health_path.write_bytes(json.dumps(health_data, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+        print(f"[timing] Stamped timings_bundle_hash={fingerprint} into web/api/v1/health.json.")
+
+
+# ---------------------------------------------------------------------------
+# Cloudflare Pages Static Builder (pure Python stdlib — 0 pip installs)
+# ---------------------------------------------------------------------------
+SITE_ORIGIN = "https://listen2quran.app"
+API_ORIGIN = "https://listen2quraan.pages.dev"
+TIMINGS_BUNDLE_URL = os.environ.get(
+    "L2Q_TIMINGS_BUNDLE_URL",
+    "https://huggingface.co/datasets/TheGreatQuran/Listen2Quran/resolve/main/Restored-Audios/_timings_bundle.zip",
+)
+RESERVED_SLUGS = {"api", "audio", "timing", "css", "js", "assets", "compare"}
+TIMING_404_BODY = '{"error":"not_found","status":404}\n'
+
+
+def render_seo_html(template: str, *, title: str, og_title: str, description: str, canonical: str) -> str:
+    t_esc = _html.escape(title, quote=False)
+    og_t_esc = _html.escape(og_title, quote=True)
+    d_esc = _html.escape(description, quote=True)
+    u_esc = _html.escape(canonical, quote=True)
+    out = re.sub(r"<title>[^<]*</title>", f"<title>{t_esc}</title>", template, count=1)
+    out = re.sub(r'<meta name="description" content="[^"]*"\s*/?>', f'<meta name="description" content="{d_esc}" />', out, count=1)
+    out = re.sub(r'<meta property="og:title" content="[^"]*"\s*/?>', f'<meta property="og:title" content="{og_t_esc}" />', out, count=1)
+    out = re.sub(r'<meta property="og:description" content="[^"]*"\s*/?>', f'<meta property="og:description" content="{d_esc}" />', out, count=1)
+    out = re.sub(r'<meta property="og:url" content="[^"]*"\s*/?>', f'<meta property="og:url" content="{u_esc}" />', out, count=1)
+    out = re.sub(r'<link rel="canonical" href="[^"]*"\s*/?>', f'<link rel="canonical" href="{u_esc}" />', out, count=1)
+    return out
+
+
+def _download_bundle_with_retries(url: str, attempts: int = 3) -> bytes:
+    last_err: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Listen2Quran-Pages-Build/1.0"})
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code == 404:
+                break
+        except Exception as e:
+            last_err = e
+        if attempt < attempts:
+            delay = 2 ** attempt
+            print(f"[build] Retry {attempt}/{attempts} fetching timing bundle in {delay}s ({last_err})...", file=sys.stderr)
+            time.sleep(delay)
+    print(
+        f"ERROR: Could not fetch required timing bundle from {url} ({last_err}). "
+        "Run the 'Sync Catalog & Static API' workflow once with HF_TOKEN set so Restored-Audios/_timings_bundle.zip exists on Hugging Face.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+def extract_static_timings(web_root: Path, bundle_source: str | Path | None = None) -> int:
+    timing_root = web_root / "timing"
+    if timing_root.exists():
+        shutil.rmtree(timing_root)
+    timing_root.mkdir(parents=True, exist_ok=True)
+    (timing_root / "404.html").write_text(TIMING_404_BODY, encoding="utf-8")
+
+    if os.environ.get("L2Q_SKIP_TIMINGS") == "1":
+        print("[build] L2Q_SKIP_TIMINGS=1 -> skipping static timing extraction (404.html written).")
+        return 0
+
+    src = bundle_source if bundle_source is not None else TIMINGS_BUNDLE_URL
+    if isinstance(src, Path) or (isinstance(src, str) and not src.startswith(("http://", "https://"))):
+        p = Path(src)
+        if not p.is_file():
+            print(f"ERROR: Required timing bundle not found at {p}.", file=sys.stderr)
+            sys.exit(1)
+        raw_bytes = p.read_bytes()
+    else:
+        raw_bytes = _download_bundle_with_retries(src)
+
+    extracted = 0
+    with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            parts = [p for p in info.filename.replace("\\", "/").split("/") if p and p != ".."]
+            if len(parts) < 2:
+                continue
+            slug = parts[0]
+            stem = Path(parts[-1]).stem
+            if not stem.isdigit() or not (1 <= int(stem) <= 114):
+                continue
+            surah_pad = f"{int(stem):03d}"
+            dest = timing_root / slug / surah_pad
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(zf.read(info))
+            extracted += 1
+
+    if extracted == 0:
+        print("ERROR: Timing bundle contained 0 valid timing files; refusing to deploy broken /timing/* endpoints.", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"[build] Extracted {extracted} static timing files + 404.html into {timing_root}")
+    return extracted
+
+
+def build_site(web_root: Path, bundle_source: str | Path | None = None) -> None:
+    catalog_path = web_root / "api" / "v1" / "catalog.json"
+    index_path = web_root / "index.html"
+    if not catalog_path.is_file() or not index_path.is_file():
+        print(f"ERROR: Missing {catalog_path} or {index_path}", file=sys.stderr)
+        sys.exit(1)
+
+    cat = json.loads(catalog_path.read_text(encoding="utf-8"))
+    template = index_path.read_text(encoding="utf-8")
+    origin = (cat.get("base_url") or API_ORIGIN).rstrip("/")
+    pipeline = str(cat.get("pipeline") or "48 kHz")
+    reciters = cat.get("reciters") or []
+
+    reciters_dir = web_root / "api" / "v1" / "reciters"
+    if reciters_dir.exists():
+        shutil.rmtree(reciters_dir)
+    reciters_dir.mkdir(parents=True, exist_ok=True)
+
+    html_count = 0
+    json_count = 0
+
+    for summary in reciters:
+        slug = str(summary.get("slug") or summary.get("id") or "").strip()
+        if not slug or "/" in slug or slug in RESERVED_SLUGS:
+            continue
+
+        name_en = summary.get("name_en") or slug
+        name_ar = summary.get("name_ar") or ""
+        total = int(summary.get("surah_total") or 0)
+        title = f"{name_en} ({name_ar}) — {total} Restored Surahs · Listen2Quran" if name_ar else f"{name_en} — {total} Restored Surahs · Listen2Quran"
+        og_title = f"{name_en} ({name_ar}) · Listen2Quran" if name_ar else f"{name_en} · Listen2Quran"
+        desc = f"Listen to {total} pure 48 kHz noise-free Quran recitations by {name_en} ({name_ar}) — instant streaming and download." if name_ar else f"Listen to {total} pure 48 kHz noise-free Quran recitations by {name_en} — instant streaming and download."
+
+        page_dir = web_root / slug
+        page_dir.mkdir(parents=True, exist_ok=True)
+        (page_dir / "index.html").write_text(
+            render_seo_html(template, title=title, og_title=og_title, description=desc, canonical=f"{SITE_ORIGIN}/{slug}"),
+            encoding="utf-8",
+        )
+        html_count += 1
+
+        avail = summary.get("available_surahs") or list(range(1, 115))
+        stream_base = (summary.get("stream_base_url") or "").rstrip("/")
+        stream_fmt = (summary.get("stream_format") or "m4a").lstrip(".").lower()
+        stream_avail = set(summary.get("stream_available_surahs") or [])
+        timing_avail = set(summary.get("timing_available_surahs") or [])
+
+        audio_files = [
+            {
+                "surah": n,
+                "url": f"{origin}/audio/{slug}/{n:03d}",
+                "stream_url": f"{stream_base}/{n:03d}.{stream_fmt}" if (stream_base and n in stream_avail) else f"{origin}/audio/{slug}/{n:03d}",
+                "master_url": f"{origin}/audio/flac/{slug}/{n:03d}",
+                "download_url": f"{origin}/audio/download/{slug}/{n:03d}",
+                "timing_url": f"{origin}/timing/{slug}/{n:03d}" if n in timing_avail else None,
+            }
+            for n in avail
+        ]
+        profile = {**summary, "audio_files": audio_files}
+        (reciters_dir / f"{slug}.json").write_bytes(
+            json.dumps(profile, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        )
+        json_count += 1
+
+    for sub, title, og_title, desc in [
+        (
+            "compare",
+            "Before & After Audio Comparison · Listen2Quran",
+            "Before & After — Hear the 48 kHz Restoration Difference · Listen2Quran",
+            f"Switch between original Quran recordings and 48 kHz {pipeline} noise-free restored audio at the exact same second.",
+        ),
+        (
+            "api",
+            "Developer API — Free 48 kHz Clean Quran Audio · Listen2Quran",
+            "Listen2Quran Open API — Free 48 kHz Clean Quran Audio",
+            "Free, keyless, zero-quota CDN API for 48 kHz denoised Quran audio and reciter catalog.",
+        ),
+    ]:
+        sub_dir = web_root / sub
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        (sub_dir / "index.html").write_text(
+            render_seo_html(template, title=title, og_title=og_title, description=desc, canonical=f"{SITE_ORIGIN}/{sub}"),
+            encoding="utf-8",
+        )
+        html_count += 1
+
+    print(f"[build] Generated {html_count} SEO HTML pages + {json_count} reciter JSONs in {web_root}")
+    extract_static_timings(web_root, bundle_source=bundle_source)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Listen2Quran unified CI sync & Cloudflare Pages static builder")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_sync = sub.add_parser("sync", help="Scan Hugging Face once, update catalog/API metadata, and rebuild _timings_bundle.zip if changed")
+    p_sync.add_argument("--dry-run", action="store_true", help="Preview catalog changes without writing files")
+    p_sync.add_argument("--force-timings", action="store_true", help="Force rebuild of _timings_bundle.zip even if hash matches")
+
+    sub.add_parser("build", help="Generate SEO HTMLs, reciter JSONs, and extract static /timing/* for Cloudflare Pages")
+
+    args = parser.parse_args()
+    if args.command == "sync":
+        cmd_sync(args)
+    elif args.command == "build":
+        web_root = Path(__file__).resolve().parent.parent / "web"
+        build_site(web_root)
 
 
 if __name__ == "__main__":
