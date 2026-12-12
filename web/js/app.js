@@ -2456,18 +2456,6 @@ function resetABWaveform() {
   abOrigAccum = 0;
 }
 
-function setABWaveBadge(text) {
-  const el = $("abWaveBadge");
-  if (!el) return;
-  if (text) {
-    el.textContent = text;
-    el.classList.add("is-show");
-  } else {
-    el.textContent = "";
-    el.classList.remove("is-show");
-  }
-}
-
 function drawABOverview(force = false) {
   const canvas = $("abOverviewCanvas");
   if (!canvas) return;
@@ -3266,7 +3254,6 @@ function openApiView() {
   renderApi();
 }
 function ensureApiModule() { return Promise.resolve(); }
-function ensureCompareModule() { return Promise.resolve(); }
 const SVG_CHEV = '<svg class="l2q-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const SVG_CHECK = '<svg class="l2q-dd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const customSelects = new Map();

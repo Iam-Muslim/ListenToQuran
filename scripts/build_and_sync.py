@@ -185,10 +185,18 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
         timing_base = normalize_mp3quran_url(r.get("timing_base_url")) or None
         timing_avail = r.get("timing_available_surahs") if isinstance(r.get("timing_available_surahs"), list) else []
         has_timing = bool(timing_avail)
+        orig_src_lower = str(r.get("original_source_name") or "").strip().lower()
+        existing_tp = r.get("timing_provider")
         timing_provider = (
             None if not has_timing else (
                 "mp3quran_v4" if (timing_base and "mp3quran.net" in timing_base) else (
-                    "quran_com_v4" if (timing_base and "quran.com" in timing_base) else "custom"
+                    "quran_com_v4" if (timing_base and "quran.com" in timing_base) else (
+                        existing_tp if existing_tp in ("mp3quran_v4", "quran_com_v4") else (
+                            "mp3quran_v4" if orig_src_lower == "mp3quran" else (
+                                "quran_com_v4" if orig_src_lower == "quran.com" else "custom"
+                            )
+                        )
+                    )
                 )
             )
         )
@@ -231,6 +239,8 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
             "original_format": r.get("original_format") or "mp3",
             "original_pad": r.get("original_pad", 3),
         }
+        if timing_base:
+            summary["timing_base_url"] = timing_base
         summaries.append(summary)
 
     version = str(cat.get("version") or cat.get("api_version") or "")
@@ -500,12 +510,19 @@ def cmd_sync(args):
     static_dir = Path(__file__).resolve().parent.parent / "web" / "api" / "v1"
     local_catalog_path = static_dir / "catalog.json"
     if not local_catalog_path.is_file():
-        print(f"ERROR: Master catalog not found at {local_catalog_path}", file=sys.stderr)
-        sys.exit(1)
+        cwd_catalog_path = Path.cwd() / "web" / "api" / "v1" / "catalog.json"
+        if cwd_catalog_path.is_file():
+            static_dir = cwd_catalog_path.parent
+            local_catalog_path = cwd_catalog_path
 
-    # 1. Load master catalog.json directly from GitHub repo (served at listen2quraan.pages.dev/api/v1/catalog.json)
-    print(f"[1/4] Loading master catalog from {local_catalog_path}...")
-    cat = json.loads(local_catalog_path.read_text(encoding="utf-8"))
+    # 1. Load master catalog.json from local repo (or fall back to live canonical API when run standalone)
+    if local_catalog_path.is_file():
+        print(f"[1/4] Loading master catalog from {local_catalog_path}...")
+        cat = json.loads(local_catalog_path.read_text(encoding="utf-8"))
+    else:
+        print(f"[1/4] Local catalog not found at {local_catalog_path}; fetching {CANONICAL_CATALOG_URL}...")
+        cat = json.loads(http_get_text(CANONICAL_CATALOG_URL, timeout=25))
+        static_dir.mkdir(parents=True, exist_ok=True)
     old_reciters_snapshot = json.dumps(cat.get("reciters", []), sort_keys=True, ensure_ascii=False)
 
     # Public read-only Hugging Face tree scan (optional HF_TOKEN only raises read rate limits)

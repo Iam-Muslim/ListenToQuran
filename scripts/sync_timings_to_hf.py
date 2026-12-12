@@ -5,8 +5,10 @@ Works on Windows, macOS, Linux, AND inside a Kaggle notebook cell.
 
 What it does automatically:
 1. Reads live `catalog.json` from `web/api/v1/catalog.json` (or `https://listen2quraan.pages.dev/api/v1/catalog.json` when run standalone).
-2. Scans existing `Restored-Audios/<slug>/timing/<001>.json` files on Hugging Face and skips already-synced surahs.
-3. Fetches timing from MP3Quran v4 (word + letter) or Quran.com v4 (word segments) and normalizes BOTH
+2. Resolves each reciter's upstream timing endpoint from `timing_base_url`, or dynamically from
+   `original_source_page` (Quran.com v4) / `original_base_url` (MP3Quran v4).
+3. Scans existing `Restored-Audios/<slug>/timing/<001>.json` files on Hugging Face and skips already-synced surahs.
+4. Fetches timing from MP3Quran v4 (word + letter) or Quran.com v4 (word segments) and normalizes BOTH
    into ONE unified, compact JSON schema:
      {
        "surah": 1,
@@ -14,7 +16,7 @@ What it does automatically:
        "words": [[ayah, word_idx, start_ms, end_ms, occurrence], ...],
        "letters": [[ayah, word_idx, letter_idx, start_ms, end_ms, occurrence], ...]  // when available
      }
-4. Uploads 1 atomic commit per reciter to `Restored-Audios/<slug>/timing/<001>.json` on Hugging Face.
+5. Uploads 1 atomic commit per reciter to `Restored-Audios/<slug>/timing/<001>.json` on Hugging Face.
 
 Attribution: Timing data originates from MP3Quran (api.mp3quran.net) and Quran.com (api.quran.com).
 
@@ -30,13 +32,19 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 DATASET_REPO = "TheGreatQuran/Listen2Quran"
 HF_ROOT_FOLDER = "Restored-Audios"
 TIMING_SUBFOLDER = "timing"
-UA = "Mozilla/5.0 (compatible; Listen2Quran-TimingSync/1.0)"
+CANONICAL_CATALOG_URL = "https://listen2quraan.pages.dev/api/v1/catalog.json"
+MP3QURAN_API_BASE = "https://api.mp3quran.net"
+UA = "Mozilla/5.0 (compatible; Listen2Quran-TimingSync/1.1)"
+
+_MP3QURAN_RECITATIONS_CACHE = None
 
 
 def load_hf_token() -> str:
@@ -49,8 +57,6 @@ def load_hf_token() -> str:
         pass
     return os.environ.get("HF_TOKEN", "").strip()
 
-
-import time, urllib.error
 
 def http_get_json(url: str, timeout: int = 25, retries: int = 5):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -74,6 +80,41 @@ def http_get_json(url: str, timeout: int = 25, retries: int = 5):
                 time.sleep(1.5 * (attempt + 1))
                 continue
             return None
+    return None
+
+
+def load_mp3quran_recitations() -> list:
+    global _MP3QURAN_RECITATIONS_CACHE
+    if _MP3QURAN_RECITATIONS_CACHE is not None:
+        return _MP3QURAN_RECITATIONS_CACHE
+    data = http_get_json(f"{MP3QURAN_API_BASE}/v4/recitations?all=true", timeout=25, retries=3)
+    _MP3QURAN_RECITATIONS_CACHE = (data or {}).get("data", []) or []
+    return _MP3QURAN_RECITATIONS_CACHE
+
+
+def resolve_timing_base_url(rec: dict) -> str | None:
+    """Returns upstream timing_base_url from catalog or resolves it dynamically via Quran.com / MP3Quran v4."""
+    explicit = (rec.get("timing_base_url") or "").strip()
+    if explicit:
+        return re.sub(r"^https?://api-staging\.mp3quran\.net\b", MP3QURAN_API_BASE, explicit, flags=re.IGNORECASE).rstrip("/")
+
+    orig_page = (rec.get("original_source_page") or "").strip()
+    m_qc = re.search(r"quran\.com/reciters/(\d+)", orig_page, flags=re.IGNORECASE)
+    if m_qc:
+        return f"https://api.quran.com/api/v4/chapter_recitations/{m_qc.group(1)}"
+
+    orig_base = (rec.get("original_base_url") or "").strip().rstrip("/").lower()
+    if orig_base:
+        m_code = re.search(r"/audio/([^/]+/[^/?#]+)", orig_base)
+        target_code = m_code.group(1).lower().rstrip("/") if m_code else None
+        for item in load_mp3quran_recitations():
+            item_code = str(item.get("code", "")).lower().rstrip("/")
+            audio_base = str((item.get("audio") or {}).get("base", "")).strip().rstrip("/").lower()
+            if (target_code and item_code == target_code) or (orig_base and audio_base == orig_base):
+                if item.get("has_ayah_timings"):
+                    rec_ref = item.get("code") or item.get("id")
+                    return f"{MP3QURAN_API_BASE}/v4/recitations/{rec_ref}"
+                return None
     return None
 
 
@@ -125,7 +166,7 @@ def normalize_quran_com_timing(surah_num: int, qcom_json: dict) -> dict | None:
 
 
 def fetch_unified_surah_timing(timing_base: str, surah_num: int) -> dict | None:
-    base = re.sub(r"^https?://api-staging\.mp3quran\.net\b", "https://api.mp3quran.net", timing_base.strip().rstrip("/"), flags=re.IGNORECASE)
+    base = re.sub(r"^https?://api-staging\.mp3quran\.net\b", MP3QURAN_API_BASE, timing_base.strip().rstrip("/"), flags=re.IGNORECASE)
     if "quran.com" in base.lower():
         raw = http_get_json(f"{base}/{surah_num}?segments=true")
         return normalize_quran_com_timing(surah_num, raw)
@@ -136,6 +177,24 @@ def fetch_unified_surah_timing(timing_base: str, surah_num: int) -> dict | None:
         letter_json = http_get_json(f"{base}/surahs/{surah_num}/letter-timings")
         return normalize_mp3quran_timing(surah_num, word_json, letter_json)
     return None
+
+
+def load_catalog() -> dict:
+    candidates = []
+    if "__file__" in globals():
+        candidates.append(Path(__file__).resolve().parent.parent / "web" / "api" / "v1" / "catalog.json")
+    candidates.append(Path.cwd() / "web" / "api" / "v1" / "catalog.json")
+
+    for path in candidates:
+        if path.is_file():
+            print(f"[1/3] Loading catalog.json from {path}...", flush=True)
+            return json.loads(path.read_text(encoding="utf-8"))
+
+    print(f"[1/3] Loading catalog.json from {CANONICAL_CATALOG_URL}...", flush=True)
+    cat = http_get_json(CANONICAL_CATALOG_URL)
+    if not cat or not isinstance(cat.get("reciters"), list):
+        raise RuntimeError("Could not load canonical catalog.json.")
+    return cat
 
 
 def main():
@@ -151,21 +210,16 @@ def main():
         print("ERROR: Set HF_TOKEN environment variable (or attach HF_TOKEN secret in Kaggle).", file=sys.stderr)
         sys.exit(1)
 
-    _base = Path(__file__).resolve().parent.parent if "__file__" in globals() else Path.cwd()
-    local_cat = _base / "web" / "api" / "v1" / "catalog.json"
-    if local_cat.is_file():
-        print(f"[1/3] Loading catalog.json from {local_cat}...", flush=True)
-        cat = json.loads(local_cat.read_text(encoding="utf-8"))
-    else:
-        cat_url = "https://listen2quraan.pages.dev/api/v1/catalog.json"
-        print(f"[1/3] Loading catalog.json from {cat_url}...", flush=True)
-        cat = http_get_json(cat_url)
-    if not cat or not isinstance(cat.get("reciters"), list):
-        raise RuntimeError("Could not load canonical catalog.json.")
-
-    reciters = [r for r in cat["reciters"] if r.get("published") is not False and r.get("timing_base_url")]
+    cat = load_catalog()
+    published = [r for r in cat["reciters"] if r.get("published") is not False]
     if args.reciter:
-        reciters = [r for r in reciters if (r.get("slug") or r.get("id")) == args.reciter]
+        published = [r for r in published if (r.get("slug") or r.get("id")) == args.reciter]
+
+    reciters = []
+    for r in published:
+        t_url = resolve_timing_base_url(r)
+        if t_url:
+            reciters.append((r, t_url))
 
     existing_by_folder = {}
     if not args.force:
@@ -189,7 +243,7 @@ def main():
 
     if args.dry_run:
         total_missing = 0
-        for r in reciters:
+        for r, t_url in reciters:
             slug = r.get("slug") or r["id"]
             folder = (r.get("hf_folder") or f"{HF_ROOT_FOLDER}/{slug}").split("/")[-1]
             avail = r.get("available_surahs") or list(range(1, 115))
@@ -203,7 +257,7 @@ def main():
     from huggingface_hub import CommitOperationAdd, HfApi
     api = HfApi(token=token)
 
-    for r in reciters:
+    for r, t_url in reciters:
         slug = r.get("slug") or r["id"]
         folder = (r.get("hf_folder") or f"{HF_ROOT_FOLDER}/{slug}").split("/")[-1]
         avail = r.get("available_surahs") or list(range(1, 115))
@@ -217,7 +271,7 @@ def main():
         ops = []
         done_cnt = 0
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-            futs = {pool.submit(fetch_unified_surah_timing, r["timing_base_url"], n): n for n in missing}
+            futs = {pool.submit(fetch_unified_surah_timing, t_url, n): n for n in missing}
             for fut in concurrent.futures.as_completed(futs):
                 n = futs[fut]
                 done_cnt += 1
@@ -245,7 +299,7 @@ def main():
         else:
             print(f"[WARN] {slug}: upstream returned 0 timing files", flush=True)
 
-    print("All timing syncs complete! Next: run `python scripts/sync_catalog.py` so catalog.json records timing_available_surahs.")
+    print("All timing syncs complete! Next: run `python scripts/build_and_sync.py sync` so catalog.json records timing_available_surahs.")
 
 
 if __name__ == "__main__":
