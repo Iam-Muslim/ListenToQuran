@@ -2856,7 +2856,8 @@ function getApiReciter(slugOrId) {
 }
 
 function getApiReciterTimingInfo(rec) {
-  const hasTiming = Boolean(rec && (rec.has_timing || (rec.timing_available_surahs && rec.timing_available_surahs.length)));
+  const avail = Array.isArray(rec?.timing_available_surahs) ? rec.timing_available_surahs : [];
+  const hasTiming = avail.length > 0;
   const provider = !hasTiming ? null : (rec.timing_provider || "custom");
   return { hasTiming, provider };
 }
@@ -2874,14 +2875,14 @@ Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${ba
 ## Important Rules (100% Static CDN — Do Not Assume Dynamic Query Params)
 - Always use ${base} as the permanent API base URL.
 - No query params (?lang=, ?q=, ?country=, ?ayah=) exist on static .json files: fetch GET /api/v1/catalog.json once (~5 KB Brotli), cache locally, and filter/search in memory using name_en, name_ar, country_en, country_ar, rewayah, rewayah_ar.
-- Poll GET /api/v1/health.json on startup; re-fetch /api/v1/catalog.json only when \`version\` changes (currently ${ver}).
+- Poll GET /api/v1/health.json on startup; re-fetch /api/v1/catalog.json only when \`version\` changes (currently ${ver}), and invalidate cached /timing/* files when \`timings_bundle_hash\` changes.
 - Always pass 3-digit zero-padded surah numbers (001–114) on /audio/* and /timing/* (e.g. /audio/yasser-al-dosari/001 and /timing/yasser-al-dosari/001, NOT /1). /api/v1/text/{surah}.json uses unpadded 1–114.
-- /audio/* and /timing/* are static CDN redirects with no automatic fallback and return standard HTTP 404 on missing files: check \`reciter.stream_available_surahs\`, \`reciter.available_surahs\`, and \`reciter.has_timing\` / \`reciter.timing_available_surahs\` locally first.
+- /timing/* serves static JSON directly from the edge CDN (HTTP 200, Brotli, CORS *, zero redirects). /audio/* returns HTTP 302 redirects to the audio CDN. Missing files return standard HTTP 404: check \`reciter.stream_available_surahs\`, \`reciter.available_surahs\`, and \`reciter.timing_available_surahs\` locally first.
 
 ## Production Best Practices (Performance & Scale)
 - Always call permanent ${base}/audio/* and ${base}/timing/* URLs — never hardcode resolved redirect destinations so apps stay future-proof across CDN upgrades.
 - Stream audio directly from end-user devices (browser/mobile player) instead of proxying audio through a backend server for native HTTP 206 seeking and lowest latency.
-- Cache /api/v1/text/{1..114}.json and /timing/{slug}/{001} permanently on disk/IndexedDB/Cache API after the first fetch.
+- Cache /api/v1/text/{1..114}.json permanently and cache /timing/{slug}/{001} locally (invalidating when health.json \`timings_bundle_hash\` changes).
 - Default to fast-start .m4a (/audio/{slug}/{001}); offer lossless .flac (/audio/flac/{slug}/{001}) as an explicit opt-in.
 - Use reciter.download_all_zip_url for full-reciter archives; cap concurrent per-surah downloads to 1-2 with HTTP 429 (Retry-After) exponential backoff, and commit seek() on slider release.`;
 
@@ -2890,7 +2891,7 @@ Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${ba
 - GET /api/v1/catalog.json — Single bootstrap payload (all reciters, url_templates, and 114 suwar).
 - GET /api/v1/reciters/{slug}.json — Full reciter profile and \`audio_files[]\` manifest.
 - GET /api/v1/suwar.json — All 114 surahs (number, name_ar, name_en, ayahs).
-- GET /api/v1/health.json — Current catalog \`version\`, \`updated\`, \`total_reciters\`, and \`total_surahs\`.
+- GET /api/v1/health.json — Current catalog \`version\`, \`updated\`, \`total_reciters\`, \`total_surahs\`, and \`timings_bundle_hash\`.
 - GET|HEAD /audio/{slug}/{001} — HTTP 302 redirect to fast-start .m4a (HTTP 206 seeking).
 - GET|HEAD /audio/flac/{slug}/{001} — HTTP 302 redirect to lossless 48 kHz .flac master.
 - GET|HEAD /audio/download/{slug}/{001} — HTTP 302 redirect to .m4a attachment download.`;
@@ -2909,7 +2910,7 @@ Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${ba
 - Surah: \`{ number, name_ar, name_en, ayahs }\`
 - Text (/api/v1/text/{1..114}.json): \`{ data: { surah, edition, ayahs: [[ayah_num, [[word_idx, uthmani, clean, global_id], ...]]] } }\`
 - Timing (/timing/{slug}/{001..114}): \`{ surahs: [{ s, a: [[ayah, startTick, [[w, offsetTick, durationTick, flatLetters?]]]] }] }\` (10 ms ticks; or legacy \`{ surah, provider, words, letters? }\`)
-- Note: \`/audio/*\` and \`/timing/*\` return HTTP 302 redirects (follow redirects automatically in fetch/just_audio/Dio/requests; use \`curl -L\`).`;
+- Note: \`/timing/*\` returns direct HTTP 200 static JSON (no redirect). \`/audio/*\` returns HTTP 302 redirects (followed automatically by fetch/just_audio/Dio/requests; use \`curl -L\`).`;
 
   if (scope === "audio") return `${top}\n${audio}\n${types}`;
   if (scope === "timing") return `${top}\n${timing}\n${types}`;
@@ -2984,7 +2985,7 @@ function getApiEndpoints() {
       id: "timing", group: "core", method: "TIMING", badge: "is-timing",
       pathHtml: "/timing/<em>{slug}</em>/<em>{001}</em>",
       title: "Unified Timing (Optional)",
-      note: "Direct CDN HTTP 302 redirect to normalized word & letter timing JSON.",
+      note: "Direct static CDN JSON (HTTP 200, Brotli-compressed) with normalized word & letter timing.",
       desc: "One unified timing endpoint and schema for every timed reciter (3-digit padded 001–114; data attributed to MP3Quran & Quran.com).",
       params: ["reciter", "surah"],
       schema: (rec) => {
@@ -3014,7 +3015,7 @@ function getApiEndpoints() {
         const avail = getAvailableSurahs(rec);
         return {
           slug, name_en: rec.name_en, name_ar: rec.name_ar, server: `${base}/audio/${slug}/`, surah_total: avail.length,
-          audio_files: avail.slice(0, 2).map((n) => ({ surah: n, url: `${base}/audio/${slug}/${padSurah(n)}`, master_url: `${base}/audio/flac/${slug}/${padSurah(n)}`, download_url: `${base}/audio/download/${slug}/${padSurah(n)}`, timing_url: getApiReciterTimingInfo(rec).hasTiming ? `${base}/timing/${slug}/${padSurah(n)}` : null })),
+          audio_files: avail.slice(0, 2).map((n) => ({ surah: n, url: `${base}/audio/${slug}/${padSurah(n)}`, master_url: `${base}/audio/flac/${slug}/${padSurah(n)}`, download_url: `${base}/audio/download/${slug}/${padSurah(n)}`, timing_url: (Array.isArray(rec.timing_available_surahs) && rec.timing_available_surahs.includes(n)) ? `${base}/timing/${slug}/${padSurah(n)}` : null })),
         };
       },
     },
@@ -3054,7 +3055,7 @@ function buildApiCodeSnippet(ep, url, lang) {
     if (lang === "dart") return `// Flutter just_audio follows HTTP 302 & supports HTTP 206 seeking\nawait audioPlayer.setUrl("${url}");\nawait audioPlayer.play();`;
     return `import requests\nr = requests.get("${url}", stream=True)\nr.raise_for_status()\nopen("surah.m4a", "wb").write(r.content)`;
   }
-  if (lang === "curl") return `curl -sL "${url}" | jq .`;
+  if (lang === "curl") return `curl -s "${url}" | jq .`;
   if (lang === "js") return `const res = await fetch("${url}");\nif (!res.ok) throw new Error(\`HTTP \${res.status}\`);\nconst data = await res.json();`;
   if (lang === "dart") return `final res = await http.get(Uri.parse("${url}"));\nif (res.statusCode == 200) {\n  final data = jsonDecode(res.body);\n}`;
   return `import requests\ndata = requests.get("${url}", timeout=15).json()`;
@@ -3790,9 +3791,8 @@ const QuranTiming = (() => {
   function hasReciterTiming(rec, surahNum = null) {
     if (!rec) return false;
     const avail = Array.isArray(rec.timing_available_surahs) ? rec.timing_available_surahs : [];
-    const anyTiming = Boolean(rec.has_timing || avail.length > 0);
-    if (!anyTiming) return false;
-    if (surahNum != null && avail.length > 0) {
+    if (avail.length === 0) return false;
+    if (surahNum != null) {
       return avail.includes(surahNum | 0);
     }
     return true;

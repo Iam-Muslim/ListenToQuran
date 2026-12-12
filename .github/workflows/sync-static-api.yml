@@ -2,11 +2,17 @@ name: Sync Catalog & Static API
 
 on:
   workflow_dispatch:
+    inputs:
+      force_rebuild_timings:
+        description: "Force rebuild of _timings_bundle.zip even if timing hash is unchanged"
+        required: false
+        default: false
+        type: boolean
   repository_dispatch:
     types: [hf-dataset-updated]
   schedule:
-    # Run every 5 hours at :17 (off-minute avoids GitHub Actions top-of-hour cron drops)
-    - cron: "17 */5 * * *"
+    # Once-daily off-peak safety net (03:17 UTC); primary trigger is repository_dispatch / manual run
+    - cron: "17 3 * * *"
 
 permissions:
   contents: write
@@ -34,20 +40,33 @@ jobs:
         run: python3 -m pip install --quiet --upgrade huggingface_hub
 
       - name: Scan Hugging Face Restored-Audios/ and update web/api/v1/catalog.json
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python3 scripts/sync_catalog.py
 
-      - name: Commit & push if web/ changed
+      - name: Rebuild _timings_bundle.zip on HF if timing files changed
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ "${{ inputs.force_rebuild_timings }}" = "true" ]; then
+            python3 scripts/build_timings_bundle.py
+          else
+            python3 scripts/build_timings_bundle.py --if-changed
+          fi
+
+      - name: Commit & push if static API metadata changed
         id: push
         run: |
-          if git diff --quiet web/ && [ -z "$(git status --porcelain web/)" ]; then
+          FILES="web/api/v1/catalog.json web/api/v1/health.json web/openapi.json web/sitemap.xml"
+          if git diff --quiet -- $FILES && [ -z "$(git status --porcelain -- $FILES)" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "No catalog changes detected."
+            echo "No catalog or timing changes detected — skipping commit & Cloudflare Pages deploy."
             exit 0
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A web/
+          git add -- $FILES
           VER=$(python3 -c 'import json; print(json.load(open("web/api/v1/health.json"))["version"])')
           git commit -m "chore(catalog): auto-sync v${VER}"
           git pull --rebase -X theirs origin main
@@ -56,10 +75,10 @@ jobs:
       - name: Write Job Summary
         if: always()
         run: |
-          VER=$(python3 -c 'import json; d=json.load(open("web/api/v1/health.json")); print(f"v{d[\"version\"]} ({d[\"total_reciters\"]} reciters, {d[\"total_surahs\"]} surahs)")' 2>/dev/null || echo "unknown")
+          INFO=$(python3 -c 'import json; d=json.load(open("web/api/v1/health.json")); print(f"v{d.get("version","?")} ({d.get("total_reciters",0)} reciters, {d.get("total_surahs",0)} surahs, timing_hash={d.get("timings_bundle_hash","none")})")' 2>/dev/null || echo "unknown")
           {
-            echo "### Listen2Quran Catalog Auto-Sync"
+            echo "### Listen2Quran Catalog & Timing Auto-Sync"
             echo "- **Master Catalog:** \`https://listen2quraan.pages.dev/api/v1/catalog.json\`"
-            echo "- **Version:** ${VER}"
-            echo "- **Pushed updates:** ${{ steps.push.outputs.changed || 'false' }}"
+            echo "- **Snapshot:** ${INFO}"
+            echo "- **Pushed updates (triggers Pages deploy):** ${{ steps.push.outputs.changed || 'false' }}"
           } >> "$GITHUB_STEP_SUMMARY"

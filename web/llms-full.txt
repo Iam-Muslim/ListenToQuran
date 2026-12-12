@@ -8,7 +8,7 @@ Interactive Docs: `https://listen2quraan.pages.dev/docs.html`
 1. **Always Use Permanent Endpoints:** Call `https://listen2quraan.pages.dev/audio/{slug}/{001}` and `/timing/{slug}/{001}` — never hardcode resolved redirect URLs so your integration stays future-proof across CDN/storage upgrades.
 2. **No Server-Side Query Params:** Do NOT pass `?lang=`, `?q=`, `?country=`, or `?ayah=`. Fetch `/api/v1/catalog.json` once (~5 KB Brotli), cache locally, and filter/search in memory.
 3. **Padding Rule:** `/audio/*` and `/timing/*` require **3-digit zero-padded** surahs (`001`–`114`). `/api/v1/text/{surah}.json` uses **unpadded** surahs (`1`–`114`).
-4. **Follow HTTP 302 Redirects:** `/audio/*` and `/timing/*` redirect directly to CDN files (automatic in `fetch`, `just_audio`, `ExoPlayer`, `AVPlayer`, `Dio`, `requests`; use `curl -L` in CLI).
+4. **Direct Static Timing & Audio Redirects:** `/timing/*` serves static JSON directly (`HTTP 200`, Brotli-compressed, CORS `*`, zero redirects) from Cloudflare's edge CDN. `/audio/*` returns HTTP `302` redirects to CDN audio (automatic in `fetch`, `just_audio`, `ExoPlayer`, `AVPlayer`, `Dio`, `requests`; use `curl -L` in CLI).
 5. **Check Availability Locally:** Check `reciter.stream_available_surahs` (`.m4a`), `reciter.available_surahs` (`.flac`), and `reciter.has_timing` / `reciter.timing_available_surahs` before requesting. Missing files return standard HTTP `404`.
 6. **Versioned Cache Invalidation:** Poll `GET /api/v1/health.json` on app startup; re-fetch `/api/v1/catalog.json` only when `version` changes.
 
@@ -23,11 +23,11 @@ Interactive Docs: `https://listen2quraan.pages.dev/docs.html`
 | `GET\|HEAD` | `/audio/flac/{slug}/{001}` | Lossless 48 kHz `.flac` studio master (opt-in) | Stream/download on explicit user opt-in |
 | `GET\|HEAD` | `/audio/download/{slug}/{001}` | `.m4a` attachment download (`Content-Disposition: attachment`) | Save to offline storage |
 | `GET` | `/api/v1/text/{1..114}.json` | Uthmani Quran text aligned 1-to-1 with timing word indices | Immutable — cache permanently |
-| `GET` | `/timing/{slug}/{001}` | Unified word & letter timing JSON (MP3Quran & Quran.com) | Cache permanently on disk / Cache API |
+| `GET` | `/timing/{slug}/{001}` | Direct static edge word & letter timing JSON (HTTP 200) | Cache locally; invalidate on `health.json` `timings_bundle_hash` |
 
 ## Production Best Practices (Performance & Scale)
 - **Stream Directly from Client Devices:** Pass `/audio/{slug}/{001}` directly to HTML5 `<audio>`, `just_audio`, `ExoPlayer`, or `AVPlayer` instead of proxying audio bytes through a backend server. Direct client streaming gives every user native HTTP `206` byte-range seeking and lowest latency.
-- **Cache Static Payloads Permanently:** Store `/api/v1/text/{surah}.json` and `/timing/{slug}/{001}` on disk, IndexedDB, or the Service Worker Cache API after first load so repeat plays need zero extra requests.
+- **Smart Local Caching:** Store `/api/v1/text/{surah}.json` permanently. Cache `/timing/{slug}/{001}` on disk, IndexedDB, or the Cache API and refresh when `/api/v1/health.json` -> `timings_bundle_hash` changes.
 - **Default to Fast-Start M4A:** Use `/audio/{slug}/{001}` (`.m4a`) for normal playback and downloads; expose `/audio/flac/{slug}/{001}` as an explicit lossless opt-in.
 - **Smart Bulk Downloads & Seeking:** Prefer `reciter.download_all_zip_url` for full-reciter archives instead of firing 114 concurrent file downloads. Keep per-surah offline queues at `1–2` concurrent downloads, honor HTTP `429` (`Retry-After`) with exponential backoff, and commit audio `seek()` on slider release rather than every drag tick.
 
@@ -121,7 +121,7 @@ const audio = new Audio(`${API}/audio/${reciter.slug}/${pad}`);
 audio.play();
 
 // 3. Optional: Load Uthmani text + unified word/letter timing in parallel
-if (reciter.has_timing) {
+if (reciter.timing_available_surahs.includes(surah)) {
   const [textJson, timingJson] = await Promise.all([
     fetch(`${API}/api/v1/text/${surah}.json`).then((r) => r.json()),
     fetch(`${API}/timing/${reciter.slug}/${pad}`).then((r) => r.json()),
@@ -186,7 +186,7 @@ Future<void> playSurahWithTiming(AudioPlayer player, String slug, int surah) asy
   if (responses[0].statusCode == 200 && responses[1].statusCode == 200) {
     final text = jsonDecode(responses[0].body)['data']['ayahs'] as List;
     final timing = jsonDecode(responses[1].body) as Map<String, dynamic>;
-    final words = timing['words'] as List; // [ayah, word_idx, start_ms, end_ms, occ]
+    final words = (timing['words'] as List?) ?? (timing['surahs'] as List?) ?? const []; // flat words or compact surahs[]
     print('Loaded ${text.length} ayahs & ${words.length} timed words');
   }
 }
@@ -200,8 +200,8 @@ curl -s "https://listen2quraan.pages.dev/api/v1/health.json"
 # Download M4A audio (-L follows HTTP 302 redirect)
 curl -L -o 001.m4a "https://listen2quraan.pages.dev/audio/yasser-al-dosari/001"
 
-# Fetch unified timing JSON (-L follows HTTP 302 redirect)
-curl -sL "https://listen2quraan.pages.dev/timing/yasser-al-dosari/001" | jq '.words[:3]'
+# Fetch unified timing JSON (direct HTTP 200 static JSON from Cloudflare edge CDN)
+curl -s "https://listen2quraan.pages.dev/timing/yasser-al-dosari/001" | jq '.words[:3]'
 ```
 
 ## Recipe 4: Resilient Cached Fetch (Retry-After Backoff + Cache API)

@@ -1,6 +1,5 @@
-# Listen2Quran — Zero-Function CDN Audio & Timing Redirects (0 Workers quota, unlimited reciters)
+# Listen2Quran — Zero-Function CDN Audio Redirects (0 Workers quota, unlimited reciters)
 # Requires Hugging Face folders under Restored-Audios/ to match each reciter's exact slug (e.g. yasser-al-dosari)
 /audio/flac/:slug/:surah https://huggingface.co/datasets/TheGreatQuran/Listen2Quran/resolve/main/Restored-Audios/:slug/:surah.flac 302
 /audio/download/:slug/:surah https://huggingface.co/datasets/TheGreatQuran/Listen2Quran/resolve/main/Restored-Audios/:slug/m4a/:surah.m4a?download=true 302
 /audio/:slug/:surah https://huggingface.co/datasets/TheGreatQuran/Listen2Quran/resolve/main/Restored-Audios/:slug/m4a/:surah.m4a 302
-/timing/:slug/:surah https://huggingface.co/datasets/TheGreatQuran/Listen2Quran/resolve/main/Restored-Audios/:slug/timing/:surah.json 302

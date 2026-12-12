@@ -37,6 +37,7 @@ OPUS_SUBFOLDER = "opus"
 TIMING_SUBFOLDER = "timing"
 MP3QURAN_API_BASE = "https://api.mp3quran.net"
 EXCLUDED_FOLDERS = {
+    "_timings_bundle.zip",
     "AbdulBaset_AbdulSamad_Murattal",
 }
 # ==================================================================
@@ -161,90 +162,11 @@ def build_zip_url(master_base: str, zip_name: str | None) -> str | None:
 
 
 
-def _render_seo_html(template: str, *, title: str, og_title: str, description: str, canonical: str) -> str:
-    import html as _html
-    t_esc = _html.escape(title, quote=False)
-    og_t_esc = _html.escape(og_title, quote=True)
-    d_esc = _html.escape(description, quote=True)
-    u_esc = _html.escape(canonical, quote=True)
-    out = re.sub(r"<title>[^<]*</title>", f"<title>{t_esc}</title>", template, count=1)
-    out = re.sub(r'<meta name="description" content="[^"]*"\s*/?>', f'<meta name="description" content="{d_esc}" />', out, count=1)
-    out = re.sub(r'<meta property="og:title" content="[^"]*"\s*/?>', f'<meta property="og:title" content="{og_t_esc}" />', out, count=1)
-    out = re.sub(r'<meta property="og:description" content="[^"]*"\s*/?>', f'<meta property="og:description" content="{d_esc}" />', out, count=1)
-    out = re.sub(r'<meta property="og:url" content="[^"]*"\s*/?>', f'<meta property="og:url" content="{u_esc}" />', out, count=1)
-    out = re.sub(r'<link rel="canonical" href="[^"]*"\s*/?>', f'<link rel="canonical" href="{u_esc}" />', out, count=1)
-    return out
-
-
-def write_static_seo_pages(summaries: list, web_root: Path, pipeline: str = "48 kHz"):
-    """Pre-generates static HTML entry pages for every reciter, /compare, and /api (0 Workers usage)."""
-    index_path = web_root / "index.html"
-    if not index_path.is_file():
-        return
-    template = index_path.read_text(encoding="utf-8")
-    site = "https://listen2quran.app"
-    written = 0
-
-    for r in summaries:
-        slug = str(r.get("slug") or r.get("id") or "").strip()
-        if not slug or "/" in slug or slug in ("api", "audio", "timing", "css", "js", "assets", "compare"):
-            continue
-        name_en = r.get("name_en") or slug
-        name_ar = r.get("name_ar") or ""
-        total = int(r.get("surah_total") or 0)
-        title = f"{name_en} ({name_ar}) — {total} Restored Surahs · Listen2Quran" if name_ar else f"{name_en} — {total} Restored Surahs · Listen2Quran"
-        og_title = f"{name_en} ({name_ar}) · Listen2Quran" if name_ar else f"{name_en} · Listen2Quran"
-        desc = f"Listen to {total} pure 48 kHz noise-free Quran recitations by {name_en} ({name_ar}) — instant streaming and download." if name_ar else f"Listen to {total} pure 48 kHz noise-free Quran recitations by {name_en} — instant streaming and download."
-        page_dir = web_root / slug
-        page_dir.mkdir(parents=True, exist_ok=True)
-        (page_dir / "index.html").write_text(
-            _render_seo_html(template, title=title, og_title=og_title, description=desc, canonical=f"{site}/{slug}"),
-            encoding="utf-8",
-        )
-        written += 1
-
-    # Static /compare/index.html & /api/index.html
-    for sub, title, og_title, desc in [
-        (
-            "compare",
-            "Before & After Audio Comparison · Listen2Quran",
-            "Before & After — Hear the 48 kHz Restoration Difference · Listen2Quran",
-            f"Switch between original Quran recordings and 48 kHz {pipeline} noise-free restored audio at the exact same second.",
-        ),
-        (
-            "api",
-            "Developer API — Free 48 kHz Clean Quran Audio · Listen2Quran",
-            "Listen2Quran Open API — Free 48 kHz Clean Quran Audio",
-            "Free, keyless, zero-quota CDN API for 48 kHz denoised Quran audio and reciter catalog.",
-        ),
-    ]:
-        sub_dir = web_root / sub
-        sub_dir.mkdir(parents=True, exist_ok=True)
-        (sub_dir / "index.html").write_text(
-            _render_seo_html(template, title=title, og_title=og_title, description=desc, canonical=f"{site}/{sub}"),
-            encoding="utf-8",
-        )
-        written += 1
-    print(f"Generated {written} static SEO HTML pages (0% Workers quota).")
-
-
 def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://listen2quraan.pages.dev"):
     """Regenerates all pre-static JSON files in web/api/v1/ so catalog, health, and reciters stay 100% in sync."""
     suwar_path = static_dir / "suwar.json"
     suwar = json.loads(suwar_path.read_text(encoding="utf-8")).get("suwar", []) if suwar_path.is_file() else []
-    reciters_dir = static_dir / "reciters"
-    reciters_dir.mkdir(parents=True, exist_ok=True)
-
-
     published = [r for r in (cat.get("reciters") or []) if r and r.get("published") is not False]
-    active_slugs = {(r.get("slug") or r["id"]) for r in published}
-    for stale_json in reciters_dir.glob("*.json"):
-        if stale_json.stem not in active_slugs:
-            try:
-                stale_json.unlink()
-                print(f"Pruned stale reciter JSON: {stale_json.name}")
-            except OSError:
-                pass
     summaries = []
     for r in published:
         avail = r.get("available_surahs") or list(range(1, 115))
@@ -257,7 +179,7 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
         hf_tree = (r.get("hf_tree_url") or "").rstrip("/")
         timing_base = normalize_mp3quran_url(r.get("timing_base_url")) or None
         timing_avail = r.get("timing_available_surahs") if isinstance(r.get("timing_available_surahs"), list) else []
-        has_timing = bool(timing_avail or timing_base)
+        has_timing = bool(timing_avail)
         timing_provider = (
             None if not has_timing else (
                 "mp3quran_v4" if (timing_base and "mp3quran.net" in timing_base) else (
@@ -305,19 +227,6 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
             "original_pad": r.get("original_pad", 3),
         }
         summaries.append(summary)
-        audio_files = [
-            {
-                "surah": n,
-                "url": f"{origin}/audio/{slug}/{n:03d}",
-                "stream_url": f"{stream_base}/{n:03d}.{stream_fmt}" if (stream_base and n in summary["stream_available_surahs"]) else f"{origin}/audio/{slug}/{n:03d}",
-                "master_url": f"{origin}/audio/flac/{slug}/{n:03d}",
-                "download_url": f"{origin}/audio/download/{slug}/{n:03d}",
-                "timing_url": f"{origin}/timing/{slug}/{n:03d}" if (has_timing and (not timing_avail or n in timing_avail)) else None,
-            }
-            for n in avail
-        ]
-        profile = {**summary, "audio_files": audio_files}
-        (reciters_dir / f"{slug}.json").write_bytes(json.dumps(profile, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
     version = str(cat.get("version") or cat.get("api_version") or "")
     updated = str(cat.get("updated") or cat.get("updated_at") or "")
@@ -344,6 +253,13 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
         "reciters": summaries,
         "suwar": suwar,
     }
+    prev_timings_hash = None
+    health_file = static_dir / "health.json"
+    if health_file.is_file():
+        try:
+            prev_timings_hash = json.loads(health_file.read_text(encoding="utf-8")).get("timings_bundle_hash")
+        except Exception:
+            prev_timings_hash = None
     health_obj = {
         "status": "ok",
         "base_url": origin,
@@ -354,8 +270,10 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
         "total_surahs": total_surahs,
         "source_dataset": f"https://huggingface.co/datasets/{DATASET_REPO}",
     }
+    if prev_timings_hash:
+        health_obj["timings_bundle_hash"] = prev_timings_hash
     (static_dir / "catalog.json").write_bytes(json.dumps(catalog_obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
-    (static_dir / "health.json").write_bytes(json.dumps(health_obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+    health_file.write_bytes(json.dumps(health_obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
     # Generate static web/openapi.json and web/sitemap.xml (0 Function quota)
     web_root = static_dir.parent.parent
@@ -460,7 +378,7 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
                 "get": {
                     "tags": ["Catalog"],
                     "summary": "Lightweight version check for local cache invalidation",
-                    "description": "Poll on app startup; re-fetch /api/v1/catalog.json only when `version` changes.",
+                    "description": "Poll on app startup; re-fetch /api/v1/catalog.json when `version` changes and invalidate cached /timing/* files when `timings_bundle_hash` changes.",
                     "responses": {
                         "200": {
                             "description": "Health & version JSON",
@@ -526,14 +444,14 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
                 "get": {
                     "tags": ["Text & Timing"],
                     "summary": "Optional unified word & letter timing JSON (padded 001-114)",
-                    "description": "HTTP 302 redirect to normalized timing JSON (follows automatically in fetch/Dio/requests; use `curl -L`). Cache permanently on disk/Cache API after first load; same schema for every timed reciter (`letters` included when available).",
+                    "description": "Direct static CDN JSON (HTTP 200, Brotli-compressed, CORS *, zero redirects). Cache locally on disk/Cache API and invalidate when /api/v1/health.json `timings_bundle_hash` changes; same schema for every timed reciter (`letters` included when available).",
                     "parameters": [
                         {"name": "slug", "in": "path", "required": True, "schema": {"type": "string", "example": "yasser-al-dosari"}},
                         {"name": "surah_padded", "in": "path", "required": True, "schema": {"type": "string", "pattern": "^[0-9]{3}$", "example": "001"}},
                     ],
                     "responses": {
                         "200": {
-                            "description": "Unified timing JSON (after following 302 redirect)",
+                            "description": "Unified timing JSON (direct static CDN response)",
                             "content": {"application/json": {"example": {
                                 "surah": 1,
                                 "provider": "mp3quran_v4",
@@ -563,9 +481,9 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
     (web_root / "sitemap.xml").write_text("\n".join(xml_lines) + "\n", encoding="utf-8")
 
     # Generate static per-reciter & section HTML pages (0% Workers quota, full WhatsApp/SEO previews)
-    write_static_seo_pages(summaries, web_root, pipeline or "48 kHz")
+    # Per-reciter SEO HTML, reciters/*.json, and static /timing/* are generated at Cloudflare Pages build time via scripts/build_pages.py
 
-    print(f"Synced static API: catalog.json, health.json, {len(summaries)} reciters/*.json, openapi.json, sitemap.xml")
+    print(f"Synced static API: catalog.json, health.json, openapi.json, sitemap.xml ({len(summaries)} reciters; HTML, reciters/*.json & timing built at deploy time)")
 
 
 CANONICAL_CATALOG_URL = "https://listen2quraan.pages.dev/api/v1/catalog.json"
@@ -844,7 +762,7 @@ def main():
         }
         updated_reciters.append(new_rec)
         changes.append(
-            f"ADDED new reciter: {slug} ({len(avail)} surahs, stream={new_rec['stream_format']}, refined={len(refined_avail)}, timing={'YES' if timing_url else 'NO'})"
+            f"ADDED new reciter: {slug} ({len(avail)} surahs, stream={new_rec['stream_format']}, refined={len(refined_avail)}, timing={len(new_rec['timing_available_surahs'])})"
         )
 
     cat["reciters"] = updated_reciters

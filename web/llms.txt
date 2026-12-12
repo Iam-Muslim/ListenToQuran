@@ -12,13 +12,13 @@ Full Copy-Paste Recipes (JS, Flutter, Python, Caching & Backoff): https://listen
 - **Permanent Base URL:** Always call `https://listen2quraan.pages.dev` endpoints (`/audio/*`, `/timing/*`, `/api/v1/*`) — never hardcode resolved redirect URLs so your app automatically benefits from future edge/CDN upgrades.
 - **No Query Parameters:** `/api/v1/*.json` are static CDN files — do NOT pass `?lang=`, `?q=`, `?country=`, or `?surah=`. Fetch `/api/v1/catalog.json` once (~5 KB Brotli), cache locally, and filter/search in memory.
 - **3-Digit Zero-Padding on `/audio/*` and `/timing/*`:** Always pass `001`–`114` (e.g. `/audio/yasser-al-dosari/001` and `/timing/yasser-al-dosari/001`, NOT `/1`). `/api/v1/text/{surah}.json` uses unpadded `1`–`114`.
-- **Follow Redirects:** `/audio/*` and `/timing/*` return HTTP `302` redirects to the CDN (handled automatically by `fetch`, `just_audio`, `ExoPlayer`, `AVPlayer`, `Dio`, and `requests`; use `curl -L` in CLI).
+- **Direct Static Timing & Audio Redirects:** `/timing/*` serves static JSON directly (`HTTP 200`, Brotli-compressed, CORS `*`, zero redirects) from Cloudflare's edge CDN. `/audio/*` returns HTTP `302` redirects to the audio CDN (handled automatically by `fetch`, `just_audio`, `ExoPlayer`, `AVPlayer`, `Dio`, and `requests`; use `curl -L` in CLI).
 - **Check Availability Locally:** Check `reciter.stream_available_surahs` (`.m4a`), `reciter.available_surahs` (`.flac`), and `reciter.has_timing` / `reciter.timing_available_surahs` before requesting. Missing files return standard HTTP `404`.
 - **Cache Updates:** Poll `GET /api/v1/health.json` on startup; re-fetch `/api/v1/catalog.json` only when `version` changes.
 
 ## Production Best Practices (Fast & Resilient at Scale)
 - **Stream Directly from End-User Devices:** Pass `/audio/{slug}/{001}` straight to the mobile/browser audio player rather than proxying audio through a backend server — preserves native HTTP `206` byte-range seeking, lowest latency, and edge distribution.
-- **Cache Immutable Payloads Permanently:** Store `/api/v1/text/{1..114}.json` and `/timing/{slug}/{001}` locally (disk, IndexedDB, or Cache API) after the first fetch so repeat plays require zero network round-trips.
+- **Smart Local Caching:** Cache `/api/v1/text/{1..114}.json` permanently. Cache `/timing/{slug}/{001}` locally on disk/IndexedDB/Cache API and invalidate when `/api/v1/health.json` -> `timings_bundle_hash` changes.
 - **Default to Fast-Start M4A:** Use `/audio/{slug}/{001}` (`.m4a`) for default playback and downloads; offer lossless `/audio/flac/{slug}/{001}` as an explicit user opt-in.
 - **Bulk Downloads & Seeking:** Use `reciter.download_all_zip_url` for full-reciter archives instead of 114 parallel requests. Cap per-surah download concurrency to `1–2` files, honor HTTP `429` (`Retry-After`) with exponential backoff, and commit audio `seek()` on slider release rather than every drag tick.
 
@@ -26,7 +26,7 @@ Full Copy-Paste Recipes (JS, Flutter, Python, Caching & Backoff): https://listen
 - `GET /api/v1/catalog.json` — Bootstrap payload (~5 KB Brotli): all reciters, `url_templates`, and all 114 suwar.
 - `GET /api/v1/reciters/{slug}.json` — Single reciter profile + `audio_files[]` manifest.
 - `GET /api/v1/suwar.json` — All 114 surahs (`number`, `name_ar`, `name_en`, `ayahs`).
-- `GET /api/v1/health.json` — Current catalog `version`, `updated`, `total_reciters`, `total_surahs`.
+- `GET /api/v1/health.json` — Current catalog `version`, `updated`, `total_reciters`, `total_surahs`, and `timings_bundle_hash`.
 - `GET|HEAD /audio/{slug}/{001}` — Fast-start `.m4a` stream (HTTP 206 byte-range seeking).
 - `GET|HEAD /audio/flac/{slug}/{001}` — Lossless 48 kHz `.flac` master.
 - `GET|HEAD /audio/download/{slug}/{001}` — `.m4a` with `Content-Disposition: attachment`.
