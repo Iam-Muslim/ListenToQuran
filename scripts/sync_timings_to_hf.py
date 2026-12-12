@@ -151,7 +151,8 @@ def main():
         print("ERROR: Set HF_TOKEN environment variable (or attach HF_TOKEN secret in Kaggle).", file=sys.stderr)
         sys.exit(1)
 
-    local_cat = Path(__file__).resolve().parent.parent / "web" / "api" / "v1" / "catalog.json"
+    _base = Path(__file__).resolve().parent.parent if "__file__" in globals() else Path.cwd()
+    local_cat = _base / "web" / "api" / "v1" / "catalog.json"
     if local_cat.is_file():
         print(f"[1/3] Loading catalog.json from {local_cat}...", flush=True)
         cat = json.loads(local_cat.read_text(encoding="utf-8"))
