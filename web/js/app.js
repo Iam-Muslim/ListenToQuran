@@ -817,7 +817,7 @@ const I18N = {
     featureDesc: "بدّل في اللحظة نفسها بين التسجيل الأصلي والملف الصوتي المُنقّى، أو اربط تطبيقك بواجهة API المجانية.",
     compareBtn: "قبل وبعد",
     apiBtn: "واجهة المطورين",
-    backReciters: "← كل القراء",
+    backReciters: "→ كل القراء",
     playFirst: "تشغيل التلاوة",
     downloadAll: "تحميل السور",
     filterSurahs: "ابحث باسم السورة أو رقمها...",
@@ -3504,12 +3504,14 @@ const QuranTiming = (() => {
     }
     const ayahNumbers = Array.from(textMap.keys()).sort((a, b) => a - b);
     const ayahs = [];
+    let lastAyahEnd = 0;
     for (const ayahNum of ayahNumbers) {
       const rawWords = textMap.get(ayahNum);
       const positions = Array.from(rawWords.keys()).sort((a, b) => a - b);
       const bounds = ayahBounds.get(ayahNum);
-      const ayahStart = bounds ? bounds[0] : 0;
+      const ayahStart = bounds ? bounds[0] : lastAyahEnd;
       const ayahEnd = bounds ? bounds[1] : ayahStart;
+      if (ayahEnd > lastAyahEnd) lastAyahEnd = ayahEnd;
       const canonicalWords = [];
       let lastKnownStart = ayahStart;
       for (const pos of positions) {
@@ -3523,13 +3525,27 @@ const QuranTiming = (() => {
     }
     const maxLetterPerOcc = new Map();
     const maxLetterPerWord = new Map();
+    const wordLetterSpans = new Map();
+    const wordLetterSpansFallback = new Map();
     for (const l of flatLetters) {
       const kOcc = packWordOccKey(l.ayah, l.wordPosition, l.occurrence);
       if (l.letterIndex > (maxLetterPerOcc.get(kOcc) || 0)) maxLetterPerOcc.set(kOcc, l.letterIndex);
+      const sOcc = wordLetterSpans.get(kOcc);
+      if (!sOcc) wordLetterSpans.set(kOcc, { minStartMs: l.startMs, maxEndMs: l.endMs });
+      else {
+        if (l.startMs < sOcc.minStartMs) sOcc.minStartMs = l.startMs;
+        if (l.endMs > sOcc.maxEndMs) sOcc.maxEndMs = l.endMs;
+      }
       const kWord = packWordKey(l.ayah, l.wordPosition);
       if (l.letterIndex > (maxLetterPerWord.get(kWord) || 0)) maxLetterPerWord.set(kWord, l.letterIndex);
+      const sWord = wordLetterSpansFallback.get(kWord);
+      if (!sWord) wordLetterSpansFallback.set(kWord, { minStartMs: l.startMs, maxEndMs: l.endMs });
+      else {
+        if (l.startMs < sWord.minStartMs) sWord.minStartMs = l.startMs;
+        if (l.endMs > sWord.maxEndMs) sWord.maxEndMs = l.endMs;
+      }
     }
-    return { surahNumber, ayahs, flatWords: flat, flatLetters, maxLetterPerOcc, maxLetterPerWord };
+    return { surahNumber, ayahs, flatWords: flat, flatLetters, maxLetterPerOcc, maxLetterPerWord, wordLetterSpans, wordLetterSpansFallback };
   }
 
   function parseMinimalTiming(surahNumber, timingJson, textMap) {
@@ -3643,13 +3659,18 @@ const QuranTiming = (() => {
     }
     const flat = [];
     const ayahBounds = new Map();
+    const wordOccCounts = new Map();
     if (Array.isArray(timingJson.words)) {
       for (const item of timingJson.words) {
         if (!Array.isArray(item) || item.length < 4) continue;
         const ayah = item[0] | 0, pos = item[1] | 0, startMs = item[2] | 0, endMs = item[3] | 0;
         const wordText = textMap.get(ayah)?.get(pos);
         if (!wordText) continue;
-        const occ = (item.length >= 5 && typeof item[4] === "number") ? (item[4] | 0) : 1;
+        const wKey = packWordKey(ayah, pos);
+        const explicitOcc = (item.length >= 5 && typeof item[4] === "number") ? (item[4] | 0) : 0;
+        const nextOcc = (wordOccCounts.get(wKey) || 0) + 1;
+        const occ = explicitOcc > 1 ? explicitOcc : nextOcc;
+        wordOccCounts.set(wKey, Math.max(nextOcc, occ));
         flat.push({ ayah, position: pos, text: wordText, startMs, endMs, occurrence: occ });
         const prev = ayahBounds.get(ayah);
         if (!prev) ayahBounds.set(ayah, [startMs, endMs]);
@@ -3676,6 +3697,17 @@ const QuranTiming = (() => {
       if (prev.startMs <= positionMs && positionMs < prev.endMs) return prev;
     }
     return positionMs <= w.endMs + 400 ? w : null;
+  }
+
+  function findLastStartedWord(flatWords, positionMs) {
+    if (!flatWords || !flatWords.length) return null;
+    let lo = 0, hi = flatWords.length - 1, candidate = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (flatWords[mid].startMs <= positionMs) { candidate = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return candidate >= 0 ? flatWords[candidate] : null;
   }
 
   function findActiveAyah(ayahs, positionMs) {
@@ -3826,7 +3858,7 @@ const QuranTiming = (() => {
 
   return {
     toArabicDigits, normalizeForUthmanicFont, parseMp3QuranAyahs,
-    parseUnifiedTiming, hasReciterTiming, findActiveWord, findActiveAyah,
+    parseUnifiedTiming, hasReciterTiming, findActiveWord, findLastStartedWord, findActiveAyah,
     findActiveLetter, findActiveLetterGroup, letterOffsets, computeLetterProgress, fetchSurahTiming,
   };
 })();
@@ -3961,11 +3993,17 @@ const quranTimeline = (() => {
   function applyWordHighlight(el, pw, isActive, isPast, progress) {
     el.classList.toggle("is-active", isActive);
     el.classList.toggle("is-past", !isActive && isPast);
-    if (isActive && pw.maxApiLetters > 0 && progress !== null && progress < 0.999) {
+    if (isActive && pw.maxApiLetters > 0 && progress !== null) {
       const p = Math.max(0, Math.min(1, progress));
-      const edge = p <= 0.001 ? 0 : Math.min(1, p + 0.18);
       el.classList.add("is-sweeping");
-      el.style.backgroundImage = `linear-gradient(to left, #FFFFFF 0%, #FFFFFF ${(p * 100).toFixed(2)}%, rgba(242, 239, 233, 0.42) ${(edge * 100).toFixed(2)}%, rgba(242, 239, 233, 0.42) 100%)`;
+      if (p <= 0.001) {
+        el.style.backgroundImage = "linear-gradient(to left, rgba(242, 239, 233, 0.42) 0%, rgba(242, 239, 233, 0.42) 100%)";
+      } else if (p >= 0.999) {
+        el.style.backgroundImage = "linear-gradient(to left, #FFFFFF 0%, #FFFFFF 100%)";
+      } else {
+        const edge = Math.min(1, p + 0.14);
+        el.style.backgroundImage = `linear-gradient(to left, #FFFFFF 0%, #FFFFFF ${(p * 100).toFixed(2)}%, rgba(242, 239, 233, 0.42) ${(edge * 100).toFixed(2)}%, rgba(242, 239, 233, 0.42) 100%)`;
+      }
     } else {
       el.classList.remove("is-sweeping");
       el.style.backgroundImage = "";
@@ -4080,15 +4118,24 @@ const quranTimeline = (() => {
 
   function computeCachedProgress(w, posMs, bounds, sameWord) {
     if (!data || !data.flatLetters.length || !w) return null;
-    const total = data.maxLetterPerOcc.get(`${w.ayah}:${w.position}:${w.occurrence}`)
-      || data.maxLetterPerWord.get(`${w.ayah}:${w.position}`)
+    const occKey = `${w.ayah}:${w.position}:${w.occurrence}`;
+    const wordKey = `${w.ayah}:${w.position}`;
+    const total = data.maxLetterPerOcc.get(occKey)
+      || data.maxLetterPerWord.get(wordKey)
       || 0;
     if (total <= 0) return null;
+    const wordSpan = data.wordLetterSpans?.get(occKey) || data.wordLetterSpansFallback?.get(wordKey);
+    if (wordSpan) {
+      if (posMs <= wordSpan.minStartMs) return 0;
+      if (posMs >= wordSpan.maxEndMs) return 1;
+    }
     if (!sameWord || !cachedLetterGroup || posMs < cachedLetterGroup.startMs || posMs >= cachedLetterGroup.endMs) {
       cachedLetterGroup = QuranTiming.findActiveLetterGroup(data.flatLetters, w.ayah, w.position, w.occurrence, posMs);
     }
     const g = cachedLetterGroup;
-    if (!g) return null;
+    if (!g) {
+      return sameWord && targetProgress !== null ? targetProgress : 0;
+    }
     const span = g.endMs - g.startMs;
     const withinGroup = span > 15 ? Math.max(0, Math.min(1, (posMs - g.startMs) / span)) : 1.0;
     const firstIdx = Math.max(1, Math.min(total, g.firstIndex));
@@ -4110,9 +4157,14 @@ const quranTimeline = (() => {
       : QuranTiming.findActiveWord(data.flatWords, posMs);
     cachedWord = w;
 
-    const nextAyah = w ? w.ayah : QuranTiming.findActiveAyah(data.ayahs, posMs);
+    const lastW = w || QuranTiming.findLastStartedWord(data.flatWords, posMs);
+    const nextAyah = w ? w.ayah : (lastW ? lastW.ayah : QuranTiming.findActiveAyah(data.ayahs, posMs));
     const ayahForPause = nextAyah !== null ? ayahByNumber.get(nextAyah) : null;
-    const nextPos = w ? w.position : ((ayahForPause && ayahForPause.endMs > 0 && posMs > ayahForPause.endMs) ? 1000000 : null);
+    const nextPos = w
+      ? w.position
+      : (lastW
+          ? lastW.position + 0.5
+          : ((ayahForPause && ayahForPause.endMs > 0 && posMs > ayahForPause.endMs) ? 1000000 : null));
     const nextOcc = w ? w.occurrence : null;
 
     const sameWord = nextPos !== null && nextPos === lastWordPos && nextAyah === lastAyah && nextOcc === lastWordOcc;
@@ -4124,9 +4176,9 @@ const quranTimeline = (() => {
       const nextProgress = computeCachedProgress(w, posMs, activeBounds, true);
       if (nextProgress !== null) {
         const dt = lastFrameTs ? Math.min(100, ts - lastFrameTs) : 16;
-        targetProgress = nextProgress;
-        smoothProgress = smoothProgress + (targetProgress - smoothProgress) * Math.min(1, dt / 22);
-        if (entry && (Math.abs(smoothProgress - lastPaintedProgress) >= 0.003 || smoothProgress >= 0.999)) {
+        targetProgress = Math.max(targetProgress ?? 0, nextProgress);
+        smoothProgress = Math.max(smoothProgress, smoothProgress + (targetProgress - smoothProgress) * Math.min(1, dt / 22));
+        if (entry && (Math.abs(smoothProgress - lastPaintedProgress) >= 0.003 || (smoothProgress >= 0.999 && lastPaintedProgress < 0.999))) {
           lastPaintedProgress = smoothProgress;
           applyWordHighlight(entry.el, entry.pw, true, false, smoothProgress);
         }
@@ -4143,8 +4195,9 @@ const quranTimeline = (() => {
     let nextProgress = w ? computeCachedProgress(w, posMs, activeBounds, false) : null;
     if (sameWord && nextProgress === null && targetProgress !== null) nextProgress = targetProgress;
 
-    const targetChunk = (w && chunks.length)
-      ? chunkIndexForWord(chunks, w.position)
+    const anchorWord = w || lastW;
+    const targetChunk = (anchorWord && anchorWord.ayah === targetAyah && chunks.length)
+      ? chunkIndexForWord(chunks, anchorWord.position)
       : (targetAyah !== displayedAyah ? 0 : displayedChunkIdx);
 
     if (targetAyah !== displayedAyah || targetChunk !== displayedChunkIdx || !activeLineEl) {
@@ -4231,7 +4284,17 @@ const quranTimeline = (() => {
       document.fonts.addEventListener("loadingdone", () => { if (data && state.ayahStripOpen) onResize(); });
     }
   }
-  return { syncTrack, clear, updateVisibility, startLoop, stopLoop, onResize, tick };
+  function onSeek() {
+    stopLoop();
+    cachedWord = null;
+    cachedLetterGroup = null;
+    lastPaintedProgress = -1;
+    targetProgress = null;
+    smoothProgress = 0;
+    if (!data || !state.ayahStripOpen || !state.playerActive || document.hidden) return;
+    tick(performance.now());
+  }
+  return { syncTrack, clear, updateVisibility, startLoop, stopLoop, onResize, onSeek, tick };
 })();
 
 function bindEvents() {
@@ -4362,7 +4425,15 @@ function bindEvents() {
     let bufPct = pct;
     try {
       const b = player.audio.buffered;
-      if (dur > 0 && b && b.length) bufPct = Math.min(100, (b.end(b.length - 1) / dur) * 100);
+      if (dur > 0 && b && b.length) {
+        let bufEnd = cur;
+        for (let i = 0; i < b.length; i++) {
+          if (b.start(i) <= cur + 1 && b.end(i) >= cur - 0.5) {
+            bufEnd = Math.max(bufEnd, b.end(i));
+          }
+        }
+        bufPct = Math.max(pct, Math.min(100, (bufEnd / dur) * 100));
+      }
     } catch (_) {}
     seekEl.style.setProperty("--buf-pct", bufPct.toFixed(2) + "%");
   }
@@ -4436,8 +4507,10 @@ function bindEvents() {
     renderPlayerUI();
   });
   seekEl.addEventListener("input", (e) => {
-    seekEl.style.setProperty("--seek-pct", (Number(e.target.value) / 10).toFixed(2) + "%");
+    const pct = Math.min(100, Math.max(0, Number(e.target.value) / 10));
+    seekEl.style.setProperty("--seek-pct", pct.toFixed(2) + "%");
     if (player.audio.duration) player.seek((Number(e.target.value) / 1000) * player.audio.duration);
+    syncSeekFill();
   });
   $("playerDl")?.addEventListener("click", (e) => {
     if (!state.playingReciter || !state.currentSurah) return;
@@ -4558,7 +4631,10 @@ function bindEvents() {
   });
   player.audio.addEventListener("seeked", () => {
     syncMediaSession(state.playingReciter, state.currentSurah, !player.audio.paused);
-    if (!document.hidden) quranTimeline.tick(performance.now());
+    if (!document.hidden) {
+      syncSeekFill();
+      quranTimeline.onSeek();
+    }
   });
   player.audio.addEventListener("error", () => { if (!document.hidden) setBuffering(false); });
   player.audio.addEventListener("ended", advanceOnTrackEnd);
