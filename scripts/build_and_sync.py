@@ -549,7 +549,7 @@ def cmd_sync(args):
         if p == bundle_repo_path:
             bundle_exists = True
             continue
-        if folder_name in EXCLUDED_FOLDERS:
+        if folder_name in EXCLUDED_FOLDERS or folder_name.endswith("-mp3q"):
             continue
         if len(parts) == 2 and parts[1].lower().endswith(".flac") and sz >= 10_000:
             stem = Path(parts[1]).stem
@@ -596,8 +596,8 @@ def cmd_sync(args):
             else:
                 raw_hf = rec.get("slug") or ""
         folder_name = raw_hf.split("/")[-1]
-        if folder_name in EXCLUDED_FOLDERS:
-            changes.append(f"Removed excluded reciter: {rec['slug']}")
+        if folder_name in EXCLUDED_FOLDERS or folder_name.endswith("-mp3q"):
+            changes.append(f"Removed excluded/staging reciter: {rec['slug']}")
             continue
         if folder_name not in all_folders:
             changes.append(f"Removed empty/deleted reciter: {rec['slug']}")
