@@ -1,5 +1,11 @@
-<<<<<<< HEAD
-{"status":"ok","base_url":"https://listen2quraan.pages.dev","version":"1.31","updated":"2026-12-14","catalog_source":"static-edge","total_reciters":54,"total_surahs":5737,"source_dataset":"https://huggingface.co/datasets/TheGreatQuran/Listen2Quran","timings_bundle_hash":"d8f910c15da0817c"}
-=======
-{"status":"ok","base_url":"https://listen2quraan.pages.dev","version":"1.31","updated":"2026-12-14","catalog_source":"static-edge","total_reciters":56,"total_surahs":5961,"source_dataset":"https://huggingface.co/datasets/TheGreatQuran/Listen2Quran","timings_bundle_hash":"d8f910c15da0817c"}
->>>>>>> 54edc35d08b14e049b616fcb44ee95bb3389ff4e
+{
+    "status": "ok",
+    "base_url": "https://listen2quraan.pages.dev",
+    "version": "1.31",
+    "updated": "2026-12-14",
+    "catalog_source": "static-edge",
+    "total_reciters": 56,
+    "total_surahs": 5961,
+    "source_dataset": "https://huggingface.co/datasets/TheGreatQuran/Listen2Quran",
+    "timings_bundle_hash": "d8f910c15da0817c"
+}
