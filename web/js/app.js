@@ -100,6 +100,11 @@ class QuranAudioEngine {
   constructor() {
     this.audio = new Audio();
     this.audio.preload = "auto";
+    // Passive next-surah HTTP cache preloader (keeps Android screen-off handoff instant)
+    this.preloadAudio = new Audio();
+    this.preloadAudio.preload = "auto";
+    this.preloadAudio.muted = true;
+    this._preloadedUrl = "";
     this.audio.playsInline = true;
     this.audio.setAttribute("playsinline", "");
     this.audio.setAttribute("webkit-playsinline", "");
@@ -118,6 +123,12 @@ class QuranAudioEngine {
     this.abOriginal = new Audio();
     this.abOriginal.crossOrigin = "anonymous";
     this.abOriginal.preload = "auto";
+
+    // Non-CORS direct playback deck for hosts that omit Access-Control-Allow-Headers: range (e.g., Way2Quran).
+    // Never bound to Web Audio MediaElementAudioSourceNode so browsers never silence opaque audio.
+    this.abOriginalDirect = new Audio();
+    this.abOriginalDirect.preload = "auto";
+    this._abOrigUseDirect = false;
 
     this.abMode = "restored";
     this.abPendingMode = null;
@@ -148,8 +159,12 @@ class QuranAudioEngine {
     this._bindABDeckEvents();
   }
 
+  get abOriginalDeck() {
+    return this._abOrigUseDirect ? this.abOriginalDirect : this.abOriginal;
+  }
+
   get abAudio() {
-    return this.abMode === "original" && this.abUrls.original ? this.abOriginal : this.abRestored;
+    return this.abMode === "original" && this.abUrls.original ? this.abOriginalDeck : this.abRestored;
   }
 
   _bindABDeckEvents() {
@@ -161,8 +176,8 @@ class QuranAudioEngine {
     const onDeckReady = (deckName) => {
       this.abReady[deckName] = true;
       this.abError[deckName] = false;
-      const deck = deckName === "original" ? this.abOriginal : this.abRestored;
-      const other = deckName === "original" ? this.abRestored : this.abOriginal;
+      const deck = deckName === "original" ? this.abOriginalDeck : this.abRestored;
+      const other = deckName === "original" ? this.abRestored : this.abOriginalDeck;
 
       // If user clicked this deck while it was still buffering, crossfade cleanly now!
       if (this.abPendingMode === deckName) {
@@ -194,7 +209,7 @@ class QuranAudioEngine {
     const onDeckWaiting = (deckName) => {
       const isActiveDeck = (deckName === "original") === (this.abMode === "original");
       if (isActiveDeck && this.abActive) {
-        const other = deckName === "original" ? this.abRestored : this.abOriginal;
+        const other = deckName === "original" ? this.abRestored : this.abOriginalDeck;
         if (!other.paused) other.pause();
       }
       syncPlayingDeck(deckName);
@@ -203,8 +218,8 @@ class QuranAudioEngine {
     const onDeckPlaying = (deckName) => {
       const isActiveDeck = (deckName === "original") === (this.abMode === "original");
       if (isActiveDeck && this.abActive) {
-        const active = deckName === "original" ? this.abOriginal : this.abRestored;
-        const other = deckName === "original" ? this.abRestored : this.abOriginal;
+        const active = deckName === "original" ? this.abOriginalDeck : this.abRestored;
+        const other = deckName === "original" ? this.abRestored : this.abOriginalDeck;
         const otherName = deckName === "original" ? "restored" : "original";
         if (this.abUrls[otherName] && this.abReady[otherName] && other.paused) {
           const t = active.currentTime || 0;
@@ -256,30 +271,47 @@ class QuranAudioEngine {
       this.onABStateChange?.();
     });
 
-    this.abOriginal.addEventListener("canplay", () => onDeckReady("original"));
-    this.abOriginal.addEventListener("loadedmetadata", () => this.onABStateChange?.());
-    this.abOriginal.addEventListener("waiting", () => onDeckWaiting("original"));
-    this.abOriginal.addEventListener("playing", () => onDeckPlaying("original"));
-    this.abOriginal.addEventListener("pause", () => syncPlayingDeck("original"));
-    this.abOriginal.addEventListener("ended", () => {
-      if (this.abMode === "original") this.stopAB();
-    });
-    this.abOriginal.addEventListener("timeupdate", () => handleTime("original", this.abOriginal));
-    this.abOriginal.addEventListener("error", () => {
-      if (!this._abCorsFallbackOrig && this.abOriginal.crossOrigin && !this._abNodes) {
-        this._abCorsFallbackOrig = true;
-        this._abGraphFailed = true;
-        this.abOriginal.removeAttribute("crossorigin");
-        this.abOriginal.crossOrigin = null;
-        this.abOriginal.src = this.abUrls.original;
-        this.abOriginal.load();
-        return;
-      }
-      this.abError.original = true;
-      this.abReady.original = false;
-      if (this.abPendingMode === "original") this._clearPendingMode();
-      this.onABStateChange?.();
-    });
+    const bindOriginalListeners = (el, isDirect) => {
+      const isLiveDeck = () => Boolean(this._abOrigUseDirect) === isDirect;
+      el.addEventListener("canplay", () => { if (isLiveDeck()) onDeckReady("original"); });
+      el.addEventListener("loadedmetadata", () => { if (isLiveDeck()) this.onABStateChange?.(); });
+      el.addEventListener("waiting", () => { if (isLiveDeck()) onDeckWaiting("original"); });
+      el.addEventListener("playing", () => { if (isLiveDeck()) onDeckPlaying("original"); });
+      el.addEventListener("pause", () => { if (isLiveDeck()) syncPlayingDeck("original"); });
+      el.addEventListener("ended", () => {
+        if (isLiveDeck() && this.abMode === "original") this.stopAB();
+      });
+      el.addEventListener("timeupdate", () => { if (isLiveDeck()) handleTime("original", el); });
+      el.addEventListener("error", () => {
+        if (!isLiveDeck()) return;
+        // If CORS-enabled WebAudio deck fails (e.g. host omits Access-Control-Allow-Headers: range),
+        // fail over cleanly to abOriginalDirect even after _abNodes is already initialized.
+        if (!isDirect && !this._abCorsFallbackOrig && this.abUrls.original) {
+          this._abCorsFallbackOrig = true;
+          this._abOrigUseDirect = true;
+          this.abError.original = false;
+          this.abReady.original = false;
+          try { this.abOriginal.pause(); this.abOriginal.removeAttribute("src"); } catch (_) {}
+          this.abOriginalDirect.src = this.abUrls.original;
+          this.abOriginalDirect.currentTime = 0;
+          this.abOriginalDirect.load();
+          this._applyABGains(true);
+          if (this.abActive || this.abPendingMode === "original") {
+            const t = this.abRestored.currentTime || 0;
+            if (t > 0.1) { try { this.abOriginalDirect.currentTime = t; } catch (_) {} }
+            this.abOriginalDirect.play().catch(() => {});
+          }
+          this.onABStateChange?.();
+          return;
+        }
+        this.abError.original = true;
+        this.abReady.original = false;
+        if (this.abPendingMode === "original") this._clearPendingMode();
+        this.onABStateChange?.();
+      });
+    };
+    bindOriginalListeners(this.abOriginal, false);
+    bindOriginalListeners(this.abOriginalDirect, true);
   }
 
   _ensureABGraph() {
@@ -349,6 +381,35 @@ class QuranAudioEngine {
 
   _applyABGains(instant = false) {
     const isOrig = this.abMode === "original" && Boolean(this.abUrls.original);
+    if (this._abOrigUseDirect) {
+      // Original plays via non-CORS abOriginalDirect; keep WebAudio abOriginal silent
+      this.abOriginalDirect.muted = !isOrig;
+      this.abOriginal.muted = true;
+      if (this._abNodes && this._abCtx) {
+        const now = this._abCtx.currentTime;
+        const { gainRest, gainOrig, trimRest, masterGain } = this._abNodes;
+        gainRest.gain.cancelScheduledValues(now);
+        gainOrig.gain.cancelScheduledValues(now);
+        gainOrig.gain.setValueAtTime(0, now);
+        trimRest.gain.setTargetAtTime(1, now, 0.02);
+        if (instant) {
+          gainRest.gain.setValueAtTime(isOrig ? 0 : 1, now);
+        } else {
+          const dur = 0.028;
+          try {
+            gainRest.gain.setValueCurveAtTime(isOrig ? XFADE_OUT_CURVE : XFADE_IN_CURVE, now, dur);
+          } catch (_) {
+            gainRest.gain.linearRampToValueAtTime(isOrig ? 0 : 1, now + dur);
+          }
+        }
+        masterGain.gain.setTargetAtTime(1, now, 0.01);
+        this.abRestored.muted = false;
+      } else {
+        this.abRestored.muted = isOrig;
+      }
+      return;
+    }
+    this.abOriginalDirect.muted = true;
     if (this._abNodes && this._abCtx) {
       const now = this._abCtx.currentTime;
       const { gainRest, gainOrig, masterGain } = this._abNodes;
@@ -419,8 +480,8 @@ class QuranAudioEngine {
     this._abDriftTimer = setInterval(() => {
       if (!this.abActive || !this.abUrls.original) return;
       const isOrig = this.abMode === "original";
-      const active = isOrig ? this.abOriginal : this.abRestored;
-      const inactive = isOrig ? this.abRestored : this.abOriginal;
+      const active = isOrig ? this.abOriginalDeck : this.abRestored;
+      const inactive = isOrig ? this.abRestored : this.abOriginalDeck;
       if (active.paused || inactive.paused || active.readyState < 2 || inactive.readyState < 2) return;
       const curT = active.currentTime || 0;
       const drift = Math.abs((inactive.currentTime || 0) - curT);
@@ -448,7 +509,8 @@ class QuranAudioEngine {
     try {
       if (this.audio.src !== resolvedHref) {
         this.audio.src = url;
-        this.audio.load();
+        // Do NOT call this.audio.load() before play(): on Android Chrome with screen off,
+        // explicit .load() tears down the active audio focus/wake lock and stalls auto-advance.
       }
       if (startAt > 0) {
         const seekOnce = () => {
@@ -479,6 +541,17 @@ class QuranAudioEngine {
 
   seek(sec) { if (Number.isFinite(sec)) this.audio.currentTime = sec; }
 
+  preloadNext(url) {
+    if (!url) return;
+    const resolved = new URL(url, location.href).href;
+    if (this._preloadedUrl === resolved) return;
+    this._preloadedUrl = resolved;
+    try {
+      this.preloadAudio.src = url;
+      this.preloadAudio.load();
+    } catch (_) {}
+  }
+
   loadAB(restoredUrl, originalUrl, fallbackRestoredUrl = "") {
     this._abLoadToken += 1;
     this.stopAB();
@@ -495,6 +568,10 @@ class QuranAudioEngine {
     };
     this.abReady = { restored: false, original: false };
     this.abError = { restored: false, original: false };
+    // Hosts like media.way2quran.com omit Access-Control-Allow-Headers: range on CORS preflight,
+    // which causes <audio crossorigin="anonymous"> to fail on Range requests. Route them straight
+    // to the non-CORS direct deck so Original starts and seeks immediately with zero failed preflight.
+    this._abOrigUseDirect = /:\/\/media\.way2quran\.com\//i.test(this.abUrls.original);
     this.abMode = "restored";
     this._applyABGains(true);
 
@@ -507,11 +584,15 @@ class QuranAudioEngine {
     }
 
     if (this.abUrls.original) {
-      this.abOriginal.src = this.abUrls.original;
-      this.abOriginal.currentTime = 0;
-      this.abOriginal.load();
+      const targetOrig = this.abOriginalDeck;
+      const unusedOrig = this._abOrigUseDirect ? this.abOriginal : this.abOriginalDirect;
+      try { unusedOrig.pause(); unusedOrig.removeAttribute("src"); } catch (_) {}
+      targetOrig.src = this.abUrls.original;
+      targetOrig.currentTime = 0;
+      targetOrig.load();
     } else {
-      this.abOriginal.removeAttribute("src");
+      try { this.abOriginal.removeAttribute("src"); } catch (_) {}
+      try { this.abOriginalDirect.removeAttribute("src"); } catch (_) {}
     }
     this.onABStateChange?.();
   }
@@ -519,7 +600,7 @@ class QuranAudioEngine {
   async toggleABPlay() {
     this.audio.pause();
     const active = this.abAudio;
-    const secondary = this.abMode === "original" ? this.abRestored : this.abOriginal;
+    const secondary = this.abMode === "original" ? this.abRestored : this.abOriginalDeck;
     const secondaryUrl = this.abMode === "original" ? this.abUrls.restored : this.abUrls.original;
     if (!this.abUrls[this.abMode]) return false;
 
@@ -551,6 +632,7 @@ class QuranAudioEngine {
         this.abActive = false;
         this.abRestored.pause();
         this.abOriginal.pause();
+        this.abOriginalDirect.pause();
         this.onABStateChange?.();
         throw err;
       }
@@ -562,6 +644,7 @@ class QuranAudioEngine {
       }
       this.abRestored.pause();
       this.abOriginal.pause();
+      this.abOriginalDirect.pause();
       this.onABStateChange?.();
       return false;
     }
@@ -576,8 +659,9 @@ class QuranAudioEngine {
       return true;
     }
 
-    const outgoing = this.abMode === "original" ? this.abOriginal : this.abRestored;
-    const incoming = mode === "original" ? this.abOriginal : this.abRestored;
+    if (this.abError[mode]) return false;
+    const outgoing = this.abMode === "original" ? this.abOriginalDeck : this.abRestored;
+    const incoming = mode === "original" ? this.abOriginalDeck : this.abRestored;
     const curT = outgoing.currentTime || 0;
 
     this._ensureABGraph();
@@ -624,14 +708,15 @@ class QuranAudioEngine {
   seekAB(sec) {
     if (!Number.isFinite(sec)) return;
     const dRest = Number.isFinite(this.abRestored.duration) ? this.abRestored.duration : Infinity;
-    const dOrig = this.abUrls.original && Number.isFinite(this.abOriginal.duration) ? this.abOriginal.duration : Infinity;
+    const origDeck = this.abOriginalDeck;
+    const dOrig = this.abUrls.original && Number.isFinite(origDeck.duration) ? origDeck.duration : Infinity;
     const maxSafe = Math.min(dRest, dOrig);
     const clamped = Number.isFinite(maxSafe) ? Math.max(0, Math.min(maxSafe - 0.15, sec)) : Math.max(0, sec);
     if (this.abRestored.readyState >= 1 && Number.isFinite(this.abRestored.duration)) {
       try { this.abRestored.currentTime = Math.min(this.abRestored.duration - 0.05, clamped); } catch (_) {}
     }
-    if (this.abUrls.original && this.abOriginal.readyState >= 1 && Number.isFinite(this.abOriginal.duration)) {
-      try { this.abOriginal.currentTime = Math.min(this.abOriginal.duration - 0.05, clamped); } catch (_) {}
+    if (this.abUrls.original && origDeck.readyState >= 1 && Number.isFinite(origDeck.duration)) {
+      try { origDeck.currentTime = Math.min(origDeck.duration - 0.05, clamped); } catch (_) {}
     }
     if (typeof resetABWaveform === "function") resetABWaveform();
     this.onABTimeUpdate?.(clamped, this.abAudio.duration || 0);
@@ -675,11 +760,13 @@ class QuranAudioEngine {
     };
 
     const rest = calcRms(anaRest, this._abRestTimeBuf, true);
-    const orig = this.abUrls.original ? calcRms(anaOrig, this._abOrigTimeBuf, false) : { rms: 0, db: -72, pct: 0 };
-    this._updateLevelMatchTrim(rest.rms, orig.rms);
+    const orig = (this.abUrls.original && !this._abOrigUseDirect)
+      ? calcRms(anaOrig, this._abOrigTimeBuf, false)
+      : { rms: 0, db: -72, pct: 0 };
+    if (!this._abOrigUseDirect) this._updateLevelMatchTrim(rest.rms, orig.rms);
     return {
       freqRest: this._abFreqRestBuf,
-      freqOrig: this.abUrls.original ? this._abFreqOrigBuf : null,
+      freqOrig: (this.abUrls.original && !this._abOrigUseDirect) ? this._abFreqOrigBuf : null,
       rest,
       orig,
     };
@@ -702,6 +789,7 @@ class QuranAudioEngine {
     }
     this.abRestored.pause();
     this.abOriginal.pause();
+    this.abOriginalDirect.pause();
     this.onABStateChange?.();
   }
 }
@@ -751,8 +839,13 @@ const I18N = {
     navCompare: "Before & After",
     navApi: "API",
     dirTitle: "Listen to the Great Quran",
-    dirSub: "Unlike standard audio files shared online, these recordings are cleaned from microphone hiss, hum, and background noise—so you hear the reciter's voice clearly and comfortably.",
-    heroCompareBtn: "Hear the Difference",
+    dirSub: "Pure recitations — zero noise, zero echo, gentle on the ear.",
+    heroSamplePlay: "Hear a sample",
+    heroSamplePause: "Pause sample",
+    heroSampleOrig: "Original",
+    heroSamplePure: "Pure",
+    heroSampleHint: "Switch mid-play to hear noise & echo vanish",
+    heroCompareBtn: "Full Compare Studio",
     searchReciters: "Search reciters...",
     resumeFrom: "Resume from",
     resume: "Resume",
@@ -806,8 +899,13 @@ const I18N = {
     navCompare: "قبل وبعد",
     navApi: "واجهة API",
     dirTitle: "استمع إلى القرآن العظيم",
-    dirSub: "بخلاف التسجيلات المنتشرة على الإنترنت، نُقّيت هذه الملفات الصوتية من ضوضاء التسجيل والتشويش الخلفي، لتسمع صوت القارئ بوضوحٍ تام وراحة للأذن.",
-    heroCompareBtn: "اسمع الفرق",
+    dirSub: "تلاوات نقية بلا ضوضاء ولا صدى ولا مؤثرات — صوت صافٍ ومريح للأذن.",
+    heroSamplePlay: "اسمع الفرق الآن",
+    heroSamplePause: "إيقاف العينة",
+    heroSampleOrig: "الأصلي",
+    heroSamplePure: "النقي",
+    heroSampleHint: "بدّل أثناء التشغيل لتسمع اختفاء الضوضاء والصدى",
+    heroCompareBtn: "استوديو المقارنة الكامل",
     searchReciters: "ابحث عن قارئ...",
     resumeFrom: "استكمل من",
     resume: "متابعة",
@@ -969,7 +1067,7 @@ function syncDocumentMeta(path) {
   const brand = t("brand");
   const cleanPath = String(path || "/").split("?")[0];
   let title = isAr
-    ? `${brand} — تلاوات قرآنية نقية 48 kHz`
+    ? `${brand} — تلاوات نقية 48 kHz`
     : `${brand} — Pure 48 kHz Restored Quran Recitations`;
   if (state.view === "reciter" && state.viewedReciter) {
     const recName = isAr ? state.viewedReciter.name_ar : state.viewedReciter.name_en;
@@ -1856,7 +1954,7 @@ function buildReciterCard(rec, idx, isAr) {
       <div class="nameplate-ar" lang="ar" dir="rtl">${escapeHtml(rec.name_ar)}</div>
       <button type="button" class="quick-play-btn" aria-label="Play ${escapeHtml(rec.name_en)}">${isRecPlaying ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : SVG_PLAY}</button>
     </div>
-    ${isAr ? "" : `<div class="reciter-name">${escapeHtml(rec.name_en)}</div>`}
+    <div class="reciter-name">${escapeHtml(isAr ? rec.name_ar : rec.name_en)}</div>
     <div class="reciter-meta">${escapeHtml(metaText)}</div>
   `;
   card.querySelector(".quick-play-btn").addEventListener("click", (e) => {
@@ -2175,6 +2273,16 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   state.currentSurah = num;
   state.compareReciterId = rec.id;
   state.compareSurah = num;
+  if (startAt <= 0 && !document.hidden) {
+    const seekElInit = $("seekBar");
+    if (seekElInit) {
+      seekElInit.value = "0";
+      seekElInit.style.setProperty("--seek-pct", "0%");
+      seekElInit.style.setProperty("--buf-pct", "0%");
+    }
+    const trInit = $("timeReadout");
+    if (trInit) trInit.textContent = "0:00 / 0:00";
+  }
 
   // CRITICAL FOR MOBILE SCREEN-OFF / MINIMIZED CONTINUITY:
   // Reassign audio.src and call audio.play() SYNCHRONOUSLY BEFORE any DOM, history, or fetch work
@@ -2206,6 +2314,9 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
     await playPromise;
     state.pendingAutoplay = false;
     state._pendingBgResume = false;
+    if (!player.audio.paused && player.audio.readyState >= 3) {
+      $("playPauseBtn")?.classList.remove("is-loading");
+    }
     syncMediaSession(rec, num, true);
     if (!document.hidden) {
       renderPlayerUI();
@@ -2250,16 +2361,25 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
       }
     }
     if (document.hidden && opts.fromEnded) {
-      // Transient background network/autoplay hiccup: retry once on canplay or when visible.
+      // Transient background network/autoplay hiccup: retry on ready events and short backoff timers.
       state._pendingBgResume = true;
+      syncMediaSession(rec, num, true);
       const retryOnReady = () => {
         if (!state._pendingBgResume || state.currentSurah !== num || state.playingReciter !== rec) return;
+        if (!player.audio.paused) {
+          state._pendingBgResume = false;
+          return;
+        }
         player.audio.play().then(() => {
           state._pendingBgResume = false;
+          $("playPauseBtn")?.classList.remove("is-loading");
           syncMediaSession(rec, num, true);
         }).catch(() => {});
       };
       player.audio.addEventListener("canplay", retryOnReady, { once: true });
+      player.audio.addEventListener("loadeddata", retryOnReady, { once: true });
+      setTimeout(retryOnReady, 1500);
+      setTimeout(retryOnReady, 4000);
       return;
     }
     if (!opts.autoplay && !document.hidden) showToast(t("audioError"));
@@ -4400,8 +4520,9 @@ function bindEvents() {
   const playBtn = $("playPauseBtn");
 
   function syncSeekFill() {
-    const dur = player.audio.duration || 0;
-    const cur = player.audio.currentTime || 0;
+    const dur = Number.isFinite(player.audio.duration) ? player.audio.duration : 0;
+    const cur = Number.isFinite(player.audio.currentTime) ? player.audio.currentTime : 0;
+    if (dur <= 0) seekEl.value = "0";
     const pct = dur > 0 ? Math.min(100, Math.max(0, (cur / dur) * 100)) : 0;
     const pctStr = pct.toFixed(2) + "%";
     seekEl.style.setProperty("--seek-pct", pctStr);
@@ -4553,32 +4674,39 @@ function bindEvents() {
   };
 
   player.audio.addEventListener("timeupdate", () => {
-    const cur = player.audio.currentTime || 0;
-    const dur = player.audio.duration || 0;
+    const cur = Number.isFinite(player.audio.currentTime) ? player.audio.currentTime : 0;
+    const dur = Number.isFinite(player.audio.duration) ? player.audio.duration : 0;
     const curSec = Math.floor(cur);
 
-    // Background / screen-off seamless handoff: advance 0.25s before audio goes dry so
-    // mobile Chrome & Safari never tear down the active audio wake lock before `ended` fires.
-    if (document.hidden && !state.loop && !player.audio.paused && dur > 3 && cur > 1 && (dur - cur) <= 0.25) {
+    // Clear stuck loading spinner if playback is actively progressing
+    if (playBtn.classList.contains("is-loading") && !player.audio.paused && player.audio.readyState >= 3) {
+      setBuffering(false);
+    }
+
+    // Background / screen-off seamless handoff: advance 0.65s before audio goes dry
+    // (Android Chrome throttles screen-off timeupdate to ~0.5-1.0s) so the active audio
+    // wake lock and foreground MediaSession never tear down before `ended` fires.
+    if (document.hidden && !state.loop && !player.audio.paused && dur > 3 && cur > 1 && (dur - cur) <= 0.65) {
       advanceOnTrackEnd();
       return;
     }
 
     if (!document.hidden) {
-      const timeStr = `${formatTime(cur)} / ${formatTime(dur)}`;
+      const timeStr = dur > 0 ? `${formatTime(cur)} / ${formatTime(dur)}` : "0:00 / 0:00";
       if (timeStr !== lastTimeStr) {
         lastTimeStr = timeStr;
         timeReadoutEl.textContent = timeStr;
       }
-      if (dur > 0) seekEl.value = String(Math.round((cur / dur) * 1000));
+      seekEl.value = dur > 0 ? String(Math.round((cur / dur) * 1000)) : "0";
       syncSeekFill();
     }
     if (state.playingReciter && state.currentSurah && curSec > 3 && curSec % 5 === 0 && curSec !== lastSavedSec) {
       lastSavedSec = curSec;
       safeSet("l2q_last", JSON.stringify({ recId: state.playingReciter.id, num: state.currentSurah, time: curSec }));
     }
-    // Zero-bandwidth next-surah edge pre-warm: 1 lightweight HEAD in the final 15s (0 audio bytes)
-    if (!state.loop && isHostedEdgeOrigin() && state.playingReciter && state.currentSurah && dur > 0 && cur >= 2 && (dur - cur) <= 15) {
+    // Preload next surah into browser HTTP cache during the final 20s while the audio wake lock
+    // is active, so Android screen-off auto-advance starts immediately without network sleep.
+    if (!state.loop && state.playingReciter && state.currentSurah && dur > 0 && cur >= 2 && (dur - cur) <= 20) {
       const avail = getAvailableSurahs(state.playingReciter);
       const idx = avail.indexOf(state.currentSurah);
       if (idx >= 0 && avail.length > 1) {
@@ -4587,7 +4715,10 @@ function bindEvents() {
         const warmKey = `${slug}:${nextNum}`;
         if (lastWarmedNextKey !== warmKey) {
           lastWarmedNextKey = warmKey;
-          fetch(`/audio/${slug}/${padSurah(nextNum)}`, { method: "HEAD", redirect: "manual" }).catch(() => {});
+          player.preloadNext(getStreamUrl(state.playingReciter, nextNum));
+          if (isHostedEdgeOrigin()) {
+            fetch(`/audio/${slug}/${padSurah(nextNum)}`, { method: "HEAD", redirect: "manual" }).catch(() => {});
+          }
         }
       }
     }
@@ -4600,18 +4731,19 @@ function bindEvents() {
   player.audio.addEventListener("waiting", () => { if (!document.hidden) setBuffering(true); });
   player.audio.addEventListener("playing", () => {
     syncMediaSession(state.playingReciter, state.currentSurah, true);
+    setBuffering(false);
     if (!document.hidden) {
-      setBuffering(false);
       if (state.view === "reciter") renderSurahs();
       quranTimeline.startLoop();
     }
   });
-  player.audio.addEventListener("canplay", () => { if (!document.hidden) setBuffering(false); });
+  player.audio.addEventListener("canplay", () => { setBuffering(false); });
+  player.audio.addEventListener("canplaythrough", () => { setBuffering(false); });
   player.audio.addEventListener("pause", () => {
     if (player._isSwitchingTrack) return;
     syncMediaSession(state.playingReciter, state.currentSurah, false);
+    setBuffering(false);
     if (!document.hidden) {
-      setBuffering(false);
       if (state.view === "reciter") renderSurahs();
       quranTimeline.stopLoop();
     }
@@ -4623,7 +4755,7 @@ function bindEvents() {
       quranTimeline.onSeek();
     }
   });
-  player.audio.addEventListener("error", () => { if (!document.hidden) setBuffering(false); });
+  player.audio.addEventListener("error", () => { setBuffering(false); });
   player.audio.addEventListener("ended", advanceOnTrackEnd);
   if ("mediaSession" in navigator) {
     try {
@@ -4662,6 +4794,91 @@ function bindEvents() {
 
   // Compare Studio controls (dual-deck 0 ms crossfade + hold-to-peek + interactive canvas scrub)
   player.onABStateChange = () => updateCompareStatusUI();
+
+  // Inline Hero A/B Sample Toggle (plays real Original vs Pure audio mid-sentence on homepage)
+  {
+    const playEl = $("heroSamplePlayBtn");
+    const origEl = $("heroSampleOrigBtn");
+    const pureEl = $("heroSamplePureBtn");
+    const wrapEl = document.querySelector(".hero-ab-wrap");
+    let heroSampleLoaded = false;
+    let heroSampleActive = false;
+
+    const syncHeroSampleUI = () => {
+      if (!playEl || !origEl || !pureEl) return;
+      const isPlaying = heroSampleActive && player.abActive && !player.abAudio.paused;
+      const isOrig = player.abMode === "original";
+      origEl.classList.toggle("is-active", isOrig);
+      origEl.setAttribute("aria-selected", String(isOrig));
+      pureEl.classList.toggle("is-active", !isOrig);
+      pureEl.setAttribute("aria-selected", String(!isOrig));
+      if (wrapEl) wrapEl.classList.toggle("is-playing", isPlaying);
+      const iconSpan = playEl.querySelector(".hero-ab-icon");
+      const lblSpan = playEl.querySelector("[data-i18n]");
+      if (iconSpan) iconSpan.innerHTML = isPlaying ? SVG_PAUSE : SVG_PLAY;
+      if (lblSpan) lblSpan.textContent = isPlaying ? t("heroSamplePause") : t("heroSamplePlay");
+    };
+
+    const ensureHeroSampleLoaded = () => {
+      if (heroSampleLoaded) return true;
+      const recs = state.catalog?.reciters || [];
+      const rec = recs.find((r) => r.slug === "minshawi" && r.original_base_url)
+        || recs.find((r) => r.slug === "husary" && r.original_base_url)
+        || recs.find((r) => r.original_base_url);
+      if (!rec) return false;
+      const surah = 1;
+      const restUrl = getStreamUrl(rec, surah);
+      const fallbackUrl = getFallbackAudioUrl(rec, surah, false);
+      const origUrl = getOriginalUrl(rec, surah);
+      if (!restUrl || !origUrl) return false;
+      player.loadAB(restUrl, origUrl, fallbackUrl);
+      heroSampleLoaded = true;
+      return true;
+    };
+
+    if (playEl && origEl && pureEl) {
+      playEl.addEventListener("click", async () => {
+        if (!ensureHeroSampleLoaded()) return;
+        try { if (!player.audio.paused) player.audio.pause(); } catch (_) {}
+        heroSampleActive = true;
+        try { await player.toggleABPlay(); } catch (_) {}
+        syncHeroSampleUI();
+      });
+      origEl.addEventListener("click", async () => {
+        if (!ensureHeroSampleLoaded()) return;
+        try { if (!player.audio.paused) player.audio.pause(); } catch (_) {}
+        heroSampleActive = true;
+        player.setABMode("original");
+        if (!player.abActive || player.abAudio.paused) {
+          try { await player.toggleABPlay(); } catch (_) {}
+        }
+        syncHeroSampleUI();
+      });
+      pureEl.addEventListener("click", async () => {
+        if (!ensureHeroSampleLoaded()) return;
+        try { if (!player.audio.paused) player.audio.pause(); } catch (_) {}
+        heroSampleActive = true;
+        player.setABMode("restored");
+        if (!player.abActive || player.abAudio.paused) {
+          try { await player.toggleABPlay(); } catch (_) {}
+        }
+        syncHeroSampleUI();
+      });
+      player.audio.addEventListener("play", () => {
+        if (heroSampleActive) {
+          heroSampleActive = false;
+          syncHeroSampleUI();
+        }
+      });
+      const prevABStateCb = player.onABStateChange;
+      player.onABStateChange = () => {
+        if (typeof prevABStateCb === "function") prevABStateCb();
+        syncHeroSampleUI();
+      };
+      syncHeroSampleUI();
+    }
+  }
+
   player.onABTimeUpdate = (cur, dur) => updateCompareProgressUI(cur, dur);
 
   $("compareReciterSel").addEventListener("change", (e) => {
@@ -4704,6 +4921,9 @@ function bindEvents() {
         renderPlayerUI();
         syncSurahPlayingCards();
         quranTimeline.syncTrack(state.playingReciter, state.currentSurah);
+      }
+      if (state.playerActive && !player.audio.paused && player.audio.readyState >= 3 && playBtn.classList.contains("is-loading")) {
+        setBuffering(false);
       }
       if (state.playerActive && state.ayahStripOpen && !player.audio.paused) {
         quranTimeline.startLoop();

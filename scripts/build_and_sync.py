@@ -41,6 +41,92 @@ REFINED_SUBFOLDER = "flac_refined"
 OPUS_SUBFOLDER = "opus"
 TIMING_SUBFOLDER = "timing"
 MP3QURAN_API_BASE = "https://api.mp3quran.net"
+
+CURATED_RECITER_OVERRIDES = {
+    "abdulrahman-al-zawawi": {
+        "name_en": "Abdulrahman Al-Zawawi",
+        "name_ar": "عبدالرحمن الزواوي",
+        "original_source_name": "Way2Quran",
+        "timing_provider": "custom",
+    },
+    "ahmed-mandour": {
+        "name_en": "Ahmed Mandour",
+        "name_ar": "أحمد مندور",
+        "original_source_name": "Listen2Quran Archive",
+        "original_base_url": "https://huggingface.co/datasets/TheGreatQuran/Listen2Quran/resolve/main/Restored-Audios/ahmed-mandour/original",
+        "original_pad": 3,
+        "timing_provider": "custom",
+    },
+    "muhammad-abadh": {
+        "name_en": "Mohammed Obadah",
+        "name_ar": "محمد عبادة",
+        "original_source_name": "Way2Quran",
+        "timing_provider": "custom",
+    },
+    "amer-al-kazemi": {
+        "name_en": "Amer Al-Kazemi",
+        "name_ar": "عامر الكاظمي",
+        "original_source_name": "Way2Quran",
+        "timing_provider": "custom",
+    },
+    "fatih-sefercik": {
+        "name_en": "Fatih Sefercik",
+        "name_ar": "فاتح سفرجيك",
+        "original_source_name": "Way2Quran",
+        "timing_provider": "custom",
+    },
+    "muhammad-ahmed-badr": {
+        "name_en": "Muhammad Ahmed Badr",
+        "name_ar": "محمد أحمد بدر",
+        "original_source_name": "Archive.org",
+        "original_source_page": "https://archive.org/details/aaa002_20200aaa331_a202003a",
+        "original_base_url": "https://archive.org/download/aaa002_20200aaa331_a202003a",
+        "original_pad": 3,
+        "timing_provider": "custom",
+    },
+    "abdulbaset-abdulsamad": {
+        "name_en": "AbdulBaset AbdulSamad",
+        "name_ar": "عبدالباسط عبدالصمد",
+    },
+    "abdulbaset-mujawwad": {
+        "name_en": "AbdulBaset AbdulSamad (Mujawwad)",
+        "name_ar": "عبدالباسط عبدالصمد (مجود)",
+        "style": "Mujawwad",
+        "style_en": "Mujawwad",
+        "style_ar": "مجود",
+        "timing_base_url": "https://api.mp3quran.net/v4/recitations/abdulbasit-abdulsamad/r1",
+        "timing_provider": "mp3quran_v4",
+    },
+    "slaah-bukhatir": {
+        "name_en": "Salah Bukhatir",
+        "name_ar": "صلاح بو خاطر",
+    },
+    "salah-al-budair": {
+        "name_en": "Salah Al Budair",
+        "name_ar": "صلاح البدير",
+    },
+    "husary": {
+        "original_source_name": "MP3Quran",
+        "original_source_page": "https://mp3quran.net",
+        "original_base_url": "https://cdn.mp3quran.net/audio/mahmoud-husary/r1",
+        "original_pad": 3,
+        "timing_base_url": "https://api.mp3quran.net/v4/recitations/mahmoud-husary/r1",
+        "timing_provider": "mp3quran_v4",
+    },
+    "minshawi": {
+        "original_source_name": "MP3Quran",
+        "original_source_page": "https://mp3quran.net",
+        "original_base_url": "https://cdn.mp3quran.net/audio/muhammad-minshawi/r1",
+        "original_pad": 3,
+        "timing_base_url": "https://api.mp3quran.net/v4/recitations/muhammad-minshawi/r1",
+        "timing_provider": "mp3quran_v4",
+    },
+    "yasser-al-dosari": {
+        "timing_base_url": "https://api.mp3quran.net/v4/recitations/yasser-dosari/r1",
+        "timing_provider": "mp3quran_v4",
+    },
+}
+
 EXCLUDED_FOLDERS = {
     "_timings_bundle.zip",
     "AbdulBaset_AbdulSamad_Murattal",
@@ -191,7 +277,7 @@ def write_static_api_files(cat: dict, static_dir: Path, origin: str = "https://l
             None if not has_timing else (
                 "mp3quran_v4" if (timing_base and "mp3quran.net" in timing_base) else (
                     "quran_com_v4" if (timing_base and "quran.com" in timing_base) else (
-                        existing_tp if existing_tp in ("mp3quran_v4", "quran_com_v4") else (
+                        existing_tp if existing_tp in ("mp3quran_v4", "quran_com_v4", "custom") else (
                             "mp3quran_v4" if orig_src_lower == "mp3quran" else (
                                 "quran_com_v4" if orig_src_lower == "quran.com" else "custom"
                             )
@@ -690,6 +776,12 @@ def cmd_sync(args):
         if rec.get("timing_available_surahs") != timing_avail:
             changes.append(f"{rec['slug']}: timing_files {len(rec.get('timing_available_surahs') or [])} -> {len(timing_avail)}/{len(avail)}")
         rec["timing_available_surahs"] = timing_avail
+        ovr = CURATED_RECITER_OVERRIDES.get(rec.get("slug") or rec.get("id") or folder_name)
+        if ovr:
+            for k, v in ovr.items():
+                if rec.get(k) != v:
+                    changes.append(f"{rec.get('slug') or rec.get('id')}: {k} -> {v}")
+                    rec[k] = v
         updated_reciters.append(rec)
 
     # 4. Auto-add any brand-new reciter folders discovered on HF
@@ -720,8 +812,13 @@ def cmd_sync(args):
             m_qc = re.search(r"https?://quran\.com/reciters/(\d+)", attr_txt)
             if m_mp3:
                 orig_base = m_mp3.group(1).rstrip("/")
-                orig_source = "MP3Quran"
-                timing_url, name_ar = lookup_mp3quran_v4_by_server(orig_base)
+                if "mp3quran.net" in orig_base.lower():
+                    orig_source = "MP3Quran"
+                    timing_url, name_ar = lookup_mp3quran_v4_by_server(orig_base)
+                elif "way2quran.com" in orig_base.lower():
+                    orig_source = "Way2Quran"
+                else:
+                    orig_source = "Custom"
             elif m_qc:
                 rec_id = m_qc.group(1)
                 orig_source = "Quran.com"
@@ -787,6 +884,9 @@ def cmd_sync(args):
             "is_default": False,
             "channels": 1,
         }
+        ovr = CURATED_RECITER_OVERRIDES.get(slug)
+        if ovr:
+            new_rec.update(ovr)
         updated_reciters.append(new_rec)
         changes.append(
             f"ADDED new reciter: {slug} ({len(avail)} surahs, stream={new_rec['stream_format']}, refined={len(refined_avail)}, timing={len(new_rec['timing_available_surahs'])})"

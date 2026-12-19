@@ -34,7 +34,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" media="print" onload="this.media='all'" />
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" /></noscript>
   <style>:root { --hero-bg: url("/assets/hero-banner.webp?v=71"); --feature-bg: url("/assets/feature-banner.webp?v=71"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=106" />
+  <link rel="stylesheet" href="/css/style.css?v=107" />
 </head>
 <body>
 
@@ -67,12 +67,26 @@
       <div class="hero-banner">
         <div class="hero-content">
           <h1 data-i18n="dirTitle">Listen to the Great Quran</h1>
-          <p data-i18n="dirSub">Unlike standard audio files shared online, these recordings are cleaned from microphone hiss, hum, and background noise—so you hear the reciter's voice clearly and comfortably.</p>
+          <p data-i18n="dirSub">Pure recitations — zero noise, zero echo, gentle on the ear.</p>
+
+          <div class="hero-ab-wrap">
+            <div class="hero-ab-bar" role="group" aria-label="Before and After sample">
+              <button id="heroSamplePlayBtn" type="button" class="hero-ab-play">
+                <span class="hero-ab-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg></span>
+                <span data-i18n="heroSamplePlay">Hear a sample</span>
+              </button>
+              <div class="hero-ab-seg" role="tablist" aria-label="Audio mode">
+                <button id="heroSampleOrigBtn" type="button" class="hero-ab-opt" role="tab" aria-selected="false" data-i18n="heroSampleOrig">Original</button>
+                <button id="heroSamplePureBtn" type="button" class="hero-ab-opt is-active" role="tab" aria-selected="true" data-i18n="heroSamplePure">Pure</button>
+              </div>
+            </div>
+            <div id="heroSampleHint" class="hero-ab-hint" data-i18n="heroSampleHint">Switch mid-play to hear noise &amp; echo vanish</div>
+          </div>
 
           <div class="hero-actions">
-            <button id="heroCompareBtn" type="button" class="hero-cta-btn" data-nav="compare">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 5v14"/><path d="M14 9v6"/><path d="M18 7v10"/><path d="M22 12h-1"/></svg>
-              <span data-i18n="heroCompareBtn">Hear the Difference</span>
+            <button id="heroCompareBtn" type="button" class="hero-compare-link" data-nav="compare">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 5v14"/><path d="M14 9v6"/><path d="M18 7v10"/><path d="M22 12h-1"/></svg>
+              <span data-i18n="heroCompareBtn">Full Compare Studio</span>
             </button>
             <a id="heroQuranLabBtn" class="hero-quranlab-btn" href="https://quranlab.ai/models" target="_blank" rel="noopener" dir="ltr">
               <svg class="quranlab-mark" width="13" height="12" viewBox="0 0 52 48" fill="currentColor" aria-hidden="true"><rect x="0" y="17" width="7" height="14" rx="3.5"/><rect x="11" y="8" width="7" height="32" rx="3.5"/><rect x="22" y="0" width="7" height="48" rx="3.5"/><rect x="33" y="8" width="7" height="32" rx="3.5"/><rect x="44" y="17" width="7" height="14" rx="3.5"/></svg>
@@ -490,6 +504,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/catalog.json">/api/v1/catalog.json</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=119"></script>
+  <script defer src="/js/app.js?v=122"></script>
 </body>
 </html>
