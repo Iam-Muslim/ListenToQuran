@@ -4801,13 +4801,12 @@ function bindEvents() {
     const origEl = $("heroSampleOrigBtn");
     const pureEl = $("heroSamplePureBtn");
     const wrapEl = document.querySelector(".hero-ab-wrap");
-    let heroSampleLoaded = false;
     let heroSampleActive = false;
 
     const syncHeroSampleUI = () => {
       if (!playEl || !origEl || !pureEl) return;
       const isPlaying = heroSampleActive && player.abActive && !player.abAudio.paused;
-      const isOrig = player.abMode === "original";
+      const isOrig = player.abPendingMode ? player.abPendingMode === "original" : player.abMode === "original";
       origEl.classList.toggle("is-active", isOrig);
       origEl.setAttribute("aria-selected", String(isOrig));
       pureEl.classList.toggle("is-active", !isOrig);
@@ -4820,7 +4819,6 @@ function bindEvents() {
     };
 
     const ensureHeroSampleLoaded = () => {
-      if (heroSampleLoaded) return true;
       const recs = state.catalog?.reciters || [];
       const rec = recs.find((r) => r.slug === "minshawi" && r.original_base_url)
         || recs.find((r) => r.slug === "husary" && r.original_base_url)
@@ -4831,8 +4829,10 @@ function bindEvents() {
       const fallbackUrl = getFallbackAudioUrl(rec, surah, false);
       const origUrl = getOriginalUrl(rec, surah);
       if (!restUrl || !origUrl) return false;
+      if (player.abUrls.restored === restUrl && player.abUrls.original === origUrl && !player.abError.restored) {
+        return true;
+      }
       player.loadAB(restUrl, origUrl, fallbackUrl);
-      heroSampleLoaded = true;
       return true;
     };
 
@@ -4848,7 +4848,7 @@ function bindEvents() {
         if (!ensureHeroSampleLoaded()) return;
         try { if (!player.audio.paused) player.audio.pause(); } catch (_) {}
         heroSampleActive = true;
-        player.setABMode("original");
+        player.switchABMode("original");
         if (!player.abActive || player.abAudio.paused) {
           try { await player.toggleABPlay(); } catch (_) {}
         }
@@ -4858,7 +4858,7 @@ function bindEvents() {
         if (!ensureHeroSampleLoaded()) return;
         try { if (!player.audio.paused) player.audio.pause(); } catch (_) {}
         heroSampleActive = true;
-        player.setABMode("restored");
+        player.switchABMode("restored");
         if (!player.abActive || player.abAudio.paused) {
           try { await player.toggleABPlay(); } catch (_) {}
         }
