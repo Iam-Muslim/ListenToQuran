@@ -1,17 +1,31 @@
-const SHELL_CACHE = "listen2quran-shell-v123";
+// The build stamps every ?v= and the shell cache name from the file contents (stamp_asset_versions).
+const SHELL_CACHE = "listen2quran-shell-253c137f";
 const DATA_CACHE = "listen2quran-data-v3";
 const SHELL_ASSETS = [
-  "/", "/index.html", "/css/style.css?v=107", "/js/app.js?v=123",
-  "/assets/logo.png?v=71", "/assets/favicon.png?v=71", "/assets/hero-banner.webp?v=71"
+  "/", "/css/style.css?v=80edfb18", "/js/app.js?v=62484972",
+  "/assets/logo.png?v=4ba6ff78", "/assets/favicon.png?v=befab633", "/assets/hero-banner.webp?v=58016043",
 ];
 
-function isJsonResponse(res) {
-  return Boolean(res && res.ok && (res.headers.get("content-type") || "").toLowerCase().includes("application/json"));
+const hasType = (res, type) => res.ok && (res.headers.get("content-type") || "").toLowerCase().includes(type);
+
+async function fetchAndCache(e, cacheName, { key = e.request, canCache = (res) => res.ok } = {}) {
+  const res = await fetch(e.request);
+  // Redirected responses are rejected by browsers when replayed for a navigation, so never store them.
+  if (canCache(res) && !res.redirected) {
+    const copy = res.clone();
+    e.waitUntil(caches.open(cacheName).then((c) => c.put(key, copy)).catch(() => {}));
+  }
+  return res;
 }
+const cached = async (key, cacheName) => (await caches.open(cacheName)).match(key);
+const cacheFirst = async (e, cacheName, opts) =>
+  (await cached(e.request, cacheName)) || fetchAndCache(e, cacheName, opts);
+const networkFirst = (e, opts) =>
+  fetchAndCache(e, SHELL_CACHE, opts).catch(async () => (await cached(opts?.key || e.request, SHELL_CACHE)) || Response.error());
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
-    caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL_ASSETS).catch(() => {})).then(() => self.skipWaiting())
+    caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL_ASSETS)).catch(() => {}).then(() => self.skipWaiting())
   );
 });
 
@@ -24,86 +38,29 @@ self.addEventListener("activate", (e) => {
 });
 
 self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== self.location.origin) return;
+  const { request } = e;
+  const { origin, pathname } = new URL(request.url);
+  if (request.method !== "GET" || origin !== self.location.origin) return;
+  const json = { canCache: (res) => hasType(res, "application/json") };
 
-  // Cache-First for immutable Uthmani surah text (0 repeat network round-trips)
-  if (url.pathname.startsWith("/api/v1/text/")) {
-    e.respondWith(
-      caches.open(DATA_CACHE).then((cache) =>
-        cache.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-          if (isJsonResponse(res)) cache.put(e.request, res.clone());
-          return res;
-        }))
-      )
-    );
+  // Uthmani text never changes: cache-first, zero repeat requests.
+  if (pathname.startsWith("/api/v1/text/")) {
+    e.respondWith(cacheFirst(e, DATA_CACHE, json));
+  // Timing: instant from cache, refreshed quietly in the background.
+  } else if (pathname.startsWith("/timing/")) {
+    const fresh = fetchAndCache(e, DATA_CACHE, json);
+    e.waitUntil(fresh.catch(() => {}));
+    e.respondWith(cached(request, DATA_CACHE).then((hit) => hit || fresh));
+  // Audio, analytics and the rest of the API go straight to the network.
+  } else if (/^\/(api\/v1|audio|cdn-cgi)\//.test(pathname)) {
     return;
+  } else if (/^\/(css|js|assets)\//.test(pathname)) {
+    e.respondWith(cacheFirst(e, SHELL_CACHE));
+  // Every app route shares one shell ("/"); the API docs page is a separate document.
+  } else if (request.mode === "navigate") {
+    const key = /^\/docs(\.html)?$/.test(pathname) ? "/docs" : "/";
+    e.respondWith(networkFirst(e, { key, canCache: (res) => hasType(res, "text/html") }));
+  } else {
+    e.respondWith(networkFirst(e));
   }
-
-  // Stale-While-Revalidate for /timing/* (0 ms instant play + silent updates when timings change)
-  if (url.pathname.startsWith("/timing/")) {
-    e.respondWith(
-      caches.open(DATA_CACHE).then((cache) =>
-        cache.match(e.request).then((hit) => {
-          const net = fetch(e.request).then((res) => {
-            if (isJsonResponse(res)) cache.put(e.request, res.clone());
-            return res;
-          });
-          if (hit) {
-            e.waitUntil(net.catch(() => {}));
-            return hit;
-          }
-          return net;
-        })
-      )
-    );
-    return;
-  }
-
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/audio/")) return;
-
-  // Cache-First for versioned static assets (zero redundant reloads/round-trips)
-  if (url.pathname.startsWith("/css/") || url.pathname.startsWith("/js/") || url.pathname.startsWith("/assets/")) {
-    e.respondWith(
-      caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(SHELL_CACHE).then((c) => c.put(e.request, copy));
-        }
-        return res;
-      }))
-    );
-    return;
-  }
-
-  // Network-First for SPA HTML navigations; cache single app shell under /index.html
-  if (e.request.mode === "navigate") {
-    e.respondWith(
-      fetch(e.request)
-        .then((res) => {
-          const ct = (res.headers.get("content-type") || "").toLowerCase();
-          if (res.ok && ct.includes("text/html")) {
-            const copy = res.clone();
-            const isStandalone = url.pathname === "/docs.html";
-            caches.open(SHELL_CACHE).then((c) => c.put(isStandalone ? e.request : "/index.html", copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match((url.pathname === "/docs.html") ? e.request : "/index.html"))
-    );
-    return;
-  }
-
-  // Network-First for other same-origin static files
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(SHELL_CACHE).then((c) => c.put(e.request, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(e.request))
-  );
 });

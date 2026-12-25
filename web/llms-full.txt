@@ -2,15 +2,16 @@
 
 Base URL: `https://listen2quraan.pages.dev` (free, keyless, CORS `*`, 100% static CDN)
 OpenAPI 3.1: `https://listen2quraan.pages.dev/openapi.json`
-Interactive Docs: `https://listen2quraan.pages.dev/docs.html`
+Interactive Docs: `https://listen2quraan.pages.dev/docs`
 
 ## Critical Rules (Read First)
 1. **Always Use Permanent Endpoints:** Call `https://listen2quraan.pages.dev/audio/{slug}/{001}` and `/timing/{slug}/{001}` — never hardcode resolved redirect URLs so your integration stays future-proof across CDN/storage upgrades.
 2. **No Server-Side Query Params:** Do NOT pass `?lang=`, `?q=`, `?country=`, or `?ayah=`. Fetch `/api/v1/catalog.json` once (~5 KB Brotli), cache locally, and filter/search in memory.
 3. **Padding Rule:** `/audio/*` and `/timing/*` require **3-digit zero-padded** surahs (`001`–`114`). `/api/v1/text/{surah}.json` uses **unpadded** surahs (`1`–`114`).
 4. **Direct Static Timing & Audio Redirects:** `/timing/*` serves static JSON directly (`HTTP 200`, Brotli-compressed, CORS `*`, zero redirects) from Cloudflare's edge CDN. `/audio/*` returns HTTP `302` redirects to CDN audio (automatic in `fetch`, `just_audio`, `ExoPlayer`, `AVPlayer`, `Dio`, `requests`; use `curl -L` in CLI).
-5. **Check Availability Locally:** Check `reciter.stream_available_surahs` (`.m4a`), `reciter.available_surahs` (`.flac`), and `reciter.has_timing` / `reciter.timing_available_surahs` before requesting. Missing files return standard HTTP `404`.
-6. **Versioned Cache Invalidation:** Poll `GET /api/v1/health.json` on app startup; re-fetch `/api/v1/catalog.json` only when `version` changes.
+5. **Recover From the 1-Hour Link Limit:** The `/audio/*` URL never expires, but the CDN link it redirects to stops working (HTTP `403`) 1 hour after it was issued. A surah longer than that, or one left paused, can therefore stop partway in players that keep using the redirected link. On a playback error partway, load the same `/audio/*` URL again and continue from the same second. Never store or cache the redirected link.
+6. **Check Availability Locally:** Check `reciter.stream_available_surahs` (`.m4a`), `reciter.available_surahs` (`.flac`), and `reciter.has_timing` / `reciter.timing_available_surahs` before requesting. Missing files return standard HTTP `404`.
+7. **Versioned Cache Invalidation:** Poll `GET /api/v1/health.json` on app startup; re-fetch `/api/v1/catalog.json` only when `version` changes.
 
 ## Complete Endpoints Reference (9 Total)
 | Method | Endpoint | Purpose | Caching |
@@ -117,8 +118,20 @@ const surah = 1;
 const pad = String(surah).padStart(3, "0");
 
 // 2. Play fast-start M4A directly from the client (HTTP 206 seeking)
-const audio = new Audio(`${API}/audio/${reciter.slug}/${pad}`);
+const audioUrl = `${API}/audio/${reciter.slug}/${pad}`;
+const audio = new Audio(audioUrl);
 audio.play();
+
+// The CDN link behind /audio/* lasts 1 hour. If a long surah fails partway, load the URL again at the same second
+let lastRetry = 0;
+audio.addEventListener("error", () => {
+  const at = audio.currentTime;
+  if (!at || Date.now() - lastRetry < 10000) return; // never started, or the network is down
+  lastRetry = Date.now();
+  audio.src = audioUrl;
+  audio.currentTime = at;
+  audio.play();
+});
 
 // 3. Optional: Load Uthmani text + unified word/letter timing in parallel
 if (reciter.timing_available_surahs.includes(surah)) {
@@ -179,18 +192,32 @@ if (reciter.timing_available_surahs.includes(surah)) {
 
 ## Recipe 2: Flutter / Dart (`http` + `just_audio`)
 ```dart
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 
 const apiBase = 'https://listen2quraan.pages.dev';
+StreamSubscription<PlayerException>? _recovery;
 
 Future<void> playSurahWithTiming(AudioPlayer player, String slug, int surah) async {
   final pad = surah.toString().padLeft(3, '0');
+  final audioUrl = '$apiBase/audio/$slug/$pad';
+
+  // The CDN link behind /audio/* lasts 1 hour. If a long surah fails partway, load the URL again
+  // at the same second (just_audio goes on playing by itself if it was playing)
+  var lastRetry = DateTime(0);
+  await _recovery?.cancel();
+  _recovery = player.errorStream.listen((_) {
+    final at = player.position;
+    if (at == Duration.zero || DateTime.now().difference(lastRetry).inSeconds < 10) return;
+    lastRetry = DateTime.now();
+    player.setUrl(audioUrl, initialPosition: at).ignore();
+  });
 
   // Stream M4A directly (just_audio follows HTTP 302 & supports HTTP 206 seeking)
-  await player.setUrl('$apiBase/audio/$slug/$pad');
-  await player.play();
+  await player.setUrl(audioUrl);
+  unawaited(player.play()); // completes only when playback ends, so do not await it
 
   // Optional: fetch Uthmani text + unified timing in parallel (cache on disk in production)
   final responses = await Future.wait([

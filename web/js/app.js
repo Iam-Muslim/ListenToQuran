@@ -4,6 +4,9 @@ function safeGet(k, fb = null) {
 function safeSet(k, v) {
   try { localStorage.setItem(k, v); } catch (_) {}
 }
+function safeGetJson(k) {
+  try { return JSON.parse(safeGet(k) || "null"); } catch (_) { return null; }
+}
 function copyTextToClipboard(text) {
   if (!text) return Promise.resolve(false);
   if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -68,7 +71,6 @@ const SURAHS = [
   [109,"الكافرون","Al-Kafirun",6],[110,"النصر","An-Nasr",3],[111,"المسد","Al-Masad",5],
   [112,"الإخلاص","Al-Ikhlas",4],[113,"الفلق","Al-Falaq",5],[114,"الناس","An-Nas",6]
 ];
-const MADANI_SURAHS = new Set([2,3,4,5,8,9,13,22,24,33,47,48,49,55,57,58,59,60,61,62,63,64,65,66,76,98,99,110]);
 const padSurah = (n, len = 3) => (len > 0 ? String(n).padStart(len, "0") : String(n));
 function normalizeAr(str) {
   return String(str || "")
@@ -104,7 +106,21 @@ class QuranAudioEngine {
     this.preloadAudio = new Audio();
     this.preloadAudio.preload = "auto";
     this.preloadAudio.muted = true;
-    this._preloadedUrl = "";
+    this._preloaded = { url: "", link: "", at: 0 };
+    this._trackUrl = "";
+    // The CDN's signed links stop working after an hour, so a long surah can lose its download half
+    // way. Continue from the same second through a new link, but never twice within ten seconds.
+    let wantsPlay = false;
+    let lastRecovery = 0;
+    this.audio.addEventListener("play", () => { wantsPlay = true; });
+    this.audio.addEventListener("pause", () => { if (!this.audio.error) wantsPlay = false; });
+    this.audio.addEventListener("error", () => {
+      this._preloaded.link = "";
+      const { currentTime } = this.audio;
+      if (!wantsPlay || !currentTime || Date.now() - lastRecovery < 10000) return;
+      lastRecovery = Date.now();
+      this.playTrack(this._trackUrl, currentTime).catch(() => {});
+    });
     this.audio.playsInline = true;
     this.audio.setAttribute("playsinline", "");
     this.audio.setAttribute("webkit-playsinline", "");
@@ -379,7 +395,12 @@ class QuranAudioEngine {
     }
   }
 
+  // Seconds the meters run ahead of the speakers. The direct deck bypasses Web Audio and cannot be
+  // delayed, so beside it the restored deck must not be delayed either.
+  get abLookahead() { return this._abNodes && !this._abOrigUseDirect ? AB_LOOKAHEAD_SEC : 0; }
+
   _applyABGains(instant = false) {
+    if (this._abNodes) this._abNodes.delayRest.delayTime.value = this.abLookahead;
     const isOrig = this.abMode === "original" && Boolean(this.abUrls.original);
     if (this._abOrigUseDirect) {
       // Original plays via non-CORS abOriginalDirect; keep WebAudio abOriginal silent
@@ -504,25 +525,23 @@ class QuranAudioEngine {
       this.audio.removeEventListener("loadedmetadata", this._pendingSeekHandler);
       this._pendingSeekHandler = null;
     }
-    const resolvedHref = new URL(url, location.href).href;
     this._isSwitchingTrack = true;
     try {
-      if (this.audio.src !== resolvedHref) {
-        this.audio.src = url;
-        // Do NOT call this.audio.load() before play(): on Android Chrome with screen off,
-        // explicit .load() tears down the active audio focus/wake lock and stalls auto-advance.
+      // Do NOT call this.audio.load() before play(): on Android Chrome with screen off,
+      // explicit .load() tears down the active audio focus/wake lock and stalls auto-advance.
+      if (this._trackUrl !== url || !this.audio.src || this.audio.error) {
+        const { url: warmUrl, link, at } = this._preloaded;
+        this.audio.src = (warmUrl === url && Date.now() - at < 1800000 && link) || url;
       }
-      if (startAt > 0) {
-        const seekOnce = () => {
-          this._pendingSeekHandler = null;
-          if (this.audio.duration && startAt < this.audio.duration - 2) this.audio.currentTime = startAt;
-          this.audio.removeEventListener("loadedmetadata", seekOnce);
-        };
-        if (this.audio.readyState >= 1) seekOnce();
-        else {
-          this._pendingSeekHandler = seekOnce;
-          this.audio.addEventListener("loadedmetadata", seekOnce);
-        }
+      this._trackUrl = url;
+      const seekToStart = () => {
+        this._pendingSeekHandler = null;
+        if (startAt < this.audio.duration - 2) this.audio.currentTime = startAt;
+      };
+      if (this.audio.readyState >= 1) seekToStart();
+      else if (startAt > 0) {
+        this._pendingSeekHandler = seekToStart;
+        this.audio.addEventListener("loadedmetadata", seekToStart, { once: true });
       }
       return await this.audio.play();
     } finally {
@@ -541,13 +560,14 @@ class QuranAudioEngine {
 
   seek(sec) { if (Number.isFinite(sec)) this.audio.currentTime = sec; }
 
-  preloadNext(url) {
-    if (!url) return;
-    const resolved = new URL(url, location.href).href;
-    if (this._preloadedUrl === resolved) return;
-    this._preloadedUrl = resolved;
+  // The dataset answers every request with a new signed CDN link, and the browser can only reuse a
+  // download made through the same link. So find the link once, preload it, and play that one.
+  async preloadNext(url) {
     try {
-      this.preloadAudio.src = url;
+      const res = await fetch(url, { method: "HEAD" });
+      if (!res.ok) return;
+      this._preloaded = { url, link: res.url, at: Date.now() };
+      this.preloadAudio.src = res.url;
       this.preloadAudio.load();
     } catch (_) {}
   }
@@ -555,10 +575,14 @@ class QuranAudioEngine {
   loadAB(restoredUrl, originalUrl, fallbackRestoredUrl = "") {
     this._abLoadToken += 1;
     this.stopAB();
+    if (this._abCorsFallbackRest) {
+      // One file without CORS must not switch the live meters off for every later track.
+      this.abRestored.crossOrigin = "anonymous";
+      this._abGraphFailed = false;
+    }
     this._abFallbackTried = false;
     this._abCorsFallbackRest = false;
     this._abCorsFallbackOrig = false;
-    this._clearPendingMode();
     this._abEmaRest = 0;
     this._abEmaOrig = 0;
     this.abUrls = {
@@ -718,7 +742,7 @@ class QuranAudioEngine {
     if (this.abUrls.original && origDeck.readyState >= 1 && Number.isFinite(origDeck.duration)) {
       try { origDeck.currentTime = Math.min(origDeck.duration - 0.05, clamped); } catch (_) {}
     }
-    if (typeof resetABWaveform === "function") resetABWaveform();
+    resetABWaveform();
     this.onABTimeUpdate?.(clamped, this.abAudio.duration || 0);
   }
 
@@ -752,7 +776,7 @@ class QuranAudioEngine {
       // Denoised uses a crisp silence gate + expanded dynamic curve;
       // Original keeps a low floor so background hiss/noise stays visible in pauses.
       const floor = isDenoised ? 0.014 : 0.0008;
-      const ceiling = isDenoised ? 0.42 : 0.42;
+      const ceiling = 0.42;
       const gamma = isDenoised ? 1.15 : 0.85;
       const norm = rms <= floor ? 0 : Math.max(0, Math.min(1, (rms - floor) / (ceiling - floor)));
       const pct = norm === 0 ? 0 : Math.pow(norm, gamma) * 100;
@@ -819,6 +843,10 @@ function safeHttpUrl(u) {
 }
 
 const CANONICAL_API_BASE = "https://listen2quraan.pages.dev";
+const SITE_ORIGIN = "https://listen2quran.app";
+const IS_HOSTED = [SITE_ORIGIN, CANONICAL_API_BASE].includes(location.origin);
+const API_BASE = IS_HOSTED ? "" : CANONICAL_API_BASE; // local previews read the live API
+const DEFAULT_SURAH = 76;
 const SOURCE_DATASET_URL = "https://huggingface.co/datasets/TheGreatQuran/Listen2Quran";
 const SVG_PLAY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
 const SVG_PAUSE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
@@ -828,7 +856,7 @@ const SVG_BM_FILL = '<svg width="14" height="14" viewBox="0 0 24 24" fill="curre
 const SVG_LAMP_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e6be6a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" fill="rgba(230,190,106,0.28)"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>';
 const SVG_LAMP_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>';
 const SVG_SPINNER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
-
+const EQ_BARS = '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>';
 
 const I18N = {
   en: {
@@ -865,7 +893,6 @@ const I18N = {
     noResults: "No matching results.",
     viewMore: "View more",
     selectSurah: "Select a surah to play",
-    compareTitle: "Before & After",
     restored: "Denoised",
     original: "Original",
     playSample: "Play",
@@ -883,11 +910,9 @@ const I18N = {
     copied: "Copied",
     linkCopied: "Link copied",
     audioError: "Could not load audio.",
-    compareKicker: "A/B Studio Monitor · Zero-Gap Crossfade",
     holdOriginal: "Hold for Original",
     visWave: "Wave",
     visSpectrum: "Spectrum",
-    abKbdHint: "Space play · A / B switch · L loop 10s · ← → seek",
     mutedToast: "Muted",
     unmutedToast: "Unmuted",
   },
@@ -925,7 +950,6 @@ const I18N = {
     noResults: "لم نعثر على نتائج مطابقة.",
     viewMore: "عرض المزيد",
     selectSurah: "اختر سورة للاستماع",
-    compareTitle: "قبل وبعد",
     restored: "الصوت المُنقّى",
     original: "التسجيل الأصلي",
     playSample: "تشغيل",
@@ -943,11 +967,9 @@ const I18N = {
     copied: "تم النسخ",
     linkCopied: "تم نسخ الرابط",
     audioError: "تعذّر تشغيل الصوت حالياً، حاول مرة أخرى.",
-    compareKicker: "مقارنة استوديو فورية · تبديل بلا أي انقطاع",
     holdOriginal: "اضغط مطولاً للأصلي",
     visWave: "الموجة",
     visSpectrum: "الطيف",
-    abKbdHint: "Space تشغيل · A / B تبديل · L تكرار 10ث · ← → تقديم",
     mutedToast: "تم كتم الصوت",
     unmutedToast: "تم تشغيل الصوت",
   },
@@ -958,30 +980,29 @@ const player = new QuranAudioEngine();
 
 const state = {
   catalog: null,
-  lang: safeGet("l2q_lang", "en"),
-  theme: safeGet("l2q_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+  lang: safeGet("l2q_lang") === "ar" ? "ar" : "en",
+  theme: document.documentElement.dataset.theme, // already resolved by the inline script in <head>
   view: "home",
   viewedReciter: null,
   playingReciter: null,
   playerActive: false,
   resumeCandidate: null,
+  isIntro: false,
   pendingAutoplay: false,
-  didAutoStart: false,
   currentSurah: null,
   loop: false,
-  bookmarks: (() => { try { return JSON.parse(safeGet("l2q_bookmarks", "[]")); } catch (_) { return []; } })(),
+  bookmarks: [safeGetJson("l2q_bookmarks")].filter(Array.isArray).flat(),
   reciterFilter: "all",
   reciterLimit: null,
   compareReciterId: null,
-  compareSurah: 76,
-  abLoading: false,
+  compareSurah: DEFAULT_SURAH,
   abVisMode: "wave",
   ayahStripOpen: safeGet("l2q_ayah_strip", "1") !== "0",
   apiEndpoint: "catalog",
   apiConsoleTab: "response",
   apiRespMode: "body",
   apiModalScope: "full",
-  apiParams: { reciter: null, surah: 1, level: "letter", lang: "en", recommended: false, format: "m4a" },
+  apiParams: { reciter: null, surah: 1, format: "m4a" },
   apiLiveCache: {},
 };
 
@@ -1001,10 +1022,9 @@ function getAvailableSurahs(rec) {
   if (rec && Array.isArray(rec.available_surahs) && rec.available_surahs.length) return rec.available_surahs;
   return Array.from({ length: 114 }, (_, i) => i + 1);
 }
-function normalizeDisplayNameEn(name) {
-  const s = String(name || "").trim();
-  if (!s || s !== s.toLowerCase()) return s;
-  return s.replace(/\b([a-z])/g, (m) => m.toUpperCase());
+function pickSurah(rec, preferred = DEFAULT_SURAH) {
+  const avail = getAvailableSurahs(rec);
+  return avail.includes(preferred) ? preferred : avail[0];
 }
 let reciterLookupCatalog = null;
 let reciterLookupMap = new Map();
@@ -1019,24 +1039,11 @@ function ensureReciterIndex() {
   }
 }
 function getReciterById(id) {
-  if (!id || !state.catalog) return null;
   ensureReciterIndex();
   return reciterLookupMap.get(String(id).toLowerCase()) || null;
 }
 function getReciterSlug(rec) {
   return rec ? (rec.slug || rec.id) : "";
-}
-function canUseHistoryPath() {
-  return location.protocol === "http:" || location.protocol === "https:";
-}
-function getCanonicalSiteOrigin() {
-  return isHostedEdgeOrigin() ? location.origin : "https://listen2quran.app";
-}
-function getValidApiEndpointIds() {
-  if (!state._apiEpIds) {
-    state._apiEpIds = new Set(getApiEndpoints().map((e) => e.id));
-  }
-  return state._apiEpIds;
 }
 function buildRoutePath(view = state.view, opts = {}) {
   if (view === "reciter") {
@@ -1062,18 +1069,18 @@ function buildRoutePath(view = state.view, opts = {}) {
   }
   return "/";
 }
-function syncDocumentMeta(path) {
+let currentPath = location.pathname;
+function syncDocumentMeta(path = currentPath) {
+  currentPath = path;
   const isAr = state.lang === "ar";
   const brand = t("brand");
-  const cleanPath = String(path || "/").split("?")[0];
   let title = isAr
     ? `${brand} — تلاوات نقية 48 kHz`
     : `${brand} — Pure 48 kHz Restored Quran Recitations`;
   if (state.view === "reciter" && state.viewedReciter) {
     const recName = isAr ? state.viewedReciter.name_ar : state.viewedReciter.name_en;
-    const segs = cleanPath.slice(1).split("/").filter(Boolean);
-    const pathSurah = segs.length >= 2 ? Number(segs[1]) : NaN;
-    const s = (Number.isInteger(pathSurah) && pathSurah >= 1 && pathSurah <= 114) ? SURAHS[pathSurah - 1] : null;
+    const pathSurah = Number(path.split("/")[2]);
+    const s = SURAHS[pathSurah - 1];
     title = s
       ? `${isAr ? s[1] : s[2]} (${pathSurah}) — ${recName} · ${brand}`
       : `${recName} · ${brand}`;
@@ -1087,80 +1094,62 @@ function syncDocumentMeta(path) {
   } else if (state.view === "api") {
     title = `${t("apiTitle")} · ${brand}`;
   }
-  document.title = title;
-  const canonicalEl = document.querySelector('link[rel="canonical"]');
-  if (canonicalEl && cleanPath) {
-    canonicalEl.setAttribute("href", `https://listen2quran.app${cleanPath}`);
-  }
+  const playing = state.playingReciter && !player.audio.paused ? SURAHS[state.currentSurah - 1] : null;
+  document.title = playing
+    ? `▶ ${state.currentSurah}. ${isAr ? playing[1] : playing[2]} · ${isAr ? state.playingReciter.name_ar : state.playingReciter.name_en}`
+    : title;
+  document.querySelector('link[rel="canonical"]')?.setAttribute("href", SITE_ORIGIN + path);
 }
 function syncUrl(path, { replace = false } = {}) {
   syncDocumentMeta(path);
-  if (!canUseHistoryPath()) return;
-  const current = location.pathname + location.search;
-  if (current === path) return;
-  const routeState = {
-    view: state.view,
-    reciterId: state.viewedReciter?.id || null,
-    surah: state.currentSurah || null,
-    compareReciterId: state.compareReciterId || null,
-    compareSurah: state.compareSurah || null,
-    apiEndpoint: state.apiEndpoint || "catalog",
-  };
-  try {
-    if (replace) history.replaceState(routeState, "", path);
-    else history.pushState(routeState, "", path);
-  } catch (_) {}
+  if (location.pathname + location.search === path) return;
+  history[replace ? "replaceState" : "pushState"](null, "", path);
 }
-function parseLocationRoute(pathname = location.pathname, search = location.search) {
-  const cleanPath = String(pathname || "/").replace(/\/+$/, "") || "/";
-  const segments = cleanPath === "/" ? [] : cleanPath.slice(1).split("/").map((s) => {
+const isApiEndpoint = (id) => API_ENDPOINTS.some((e) => e.id === id);
+const isSurahNumber = (n) => Number.isInteger(n) && n >= 1 && n <= 114;
+// `unknown` marks a link this catalog cannot resolve (an old cached catalog may just be missing it).
+function parseLocationRoute() {
+  const segments = location.pathname.split("/").filter(Boolean).map((s) => {
     try { return decodeURIComponent(s); } catch (_) { return s; }
   });
-  const params = new URLSearchParams(search || "");
+  const params = new URLSearchParams(location.search);
 
   // 1. Clean path routes (highest precedence)
   if (segments.length > 0) {
     const first = segments[0].toLowerCase();
     if (first === "compare") {
-      const rec = segments[1] ? getReciterById(segments[1]) : null;
-      const rawSurah = segments[2] !== undefined ? Number(segments[2]) : NaN;
-      const surah = (Number.isInteger(rawSurah) && rawSurah >= 1 && rawSurah <= 114) ? rawSurah : null;
-      return { view: "compare", reciter: rec, surah };
+      const rec = getReciterById(segments[1]);
+      const surah = Number(segments[2]);
+      return { view: "compare", reciter: rec, surah: isSurahNumber(surah) ? surah : null, unknown: Boolean(segments[1] && !rec) };
     }
     if (first === "api") {
-      if (segments[1] && segments[1].toLowerCase() === "v1") {
-        return { view: "home", unknown: true };
-      }
-      const validIds = getValidApiEndpointIds();
-      const reqEp = segments[1] ? segments[1].toLowerCase() : null;
-      const endpoint = (reqEp && validIds.has(reqEp)) ? reqEp : "catalog";
-      return { view: "api", endpoint };
+      const endpoint = (segments[1] || "").toLowerCase();
+      if (endpoint === "v1") return { view: "home", unknown: true };
+      return { view: "api", endpoint: isApiEndpoint(endpoint) ? endpoint : "catalog" };
     }
     const rec = getReciterById(segments[0]);
     if (rec) {
-      const rawSurah = segments[1] !== undefined ? Number(segments[1]) : NaN;
-      const avail = getAvailableSurahs(rec);
-      const validSurah = (Number.isInteger(rawSurah) && avail.includes(rawSurah)) ? rawSurah : null;
-      return { view: "reciter", reciter: rec, surah: validSurah };
+      const surah = Number(segments[1]);
+      const available = getAvailableSurahs(rec).includes(surah);
+      return { view: "reciter", reciter: rec, surah: available ? surah : null, unknown: !available && isSurahNumber(surah) };
     }
     return { view: "home", unknown: true };
   }
 
   // 2. Legacy query-string compatibility (?view=..., ?reciter=...&surah=...)
   const qView = (params.get("view") || "").toLowerCase();
-  const qRec = params.get("reciter") ? getReciterById(params.get("reciter")) : null;
+  const qRec = getReciterById(params.get("reciter"));
   const qSurahNum = Number(params.get("surah"));
-  const qSurah = (Number.isInteger(qSurahNum) && qSurahNum >= 1 && qSurahNum <= 114) ? qSurahNum : null;
+  const qSurah = isSurahNumber(qSurahNum) ? qSurahNum : null;
   if (qView === "compare") return { view: "compare", reciter: qRec, surah: qSurah };
   if (qView === "api") {
     const reqEp = (params.get("ep") || "").toLowerCase();
-    return { view: "api", endpoint: getValidApiEndpointIds().has(reqEp) ? reqEp : "catalog" };
+    return { view: "api", endpoint: isApiEndpoint(reqEp) ? reqEp : "catalog" };
   }
   if (qRec) {
-    const avail = getAvailableSurahs(qRec);
-    return { view: "reciter", reciter: qRec, surah: (qSurah && avail.includes(qSurah)) ? qSurah : null };
+    return { view: "reciter", reciter: qRec, surah: getAvailableSurahs(qRec).includes(qSurah) ? qSurah : null };
   }
-  return { view: "home", unknown: Boolean(search && (params.has("view") || params.has("reciter") || params.has("surah"))) };
+  return { view: "home", unknown: ["view", "reciter", "surah"].some((k) => params.has(k)) };
 }
 function preActivateInitialView() {
   // Prevent 1-frame Home flash on cold load for /compare and /api routes
@@ -1177,25 +1166,14 @@ function preActivateInitialView() {
   $("view-" + earlyView)?.classList.add("is-active");
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.nav === earlyView));
 }
-function applyRouteFromLocation({ fromPopState = false, isInitial = false } = {}) {
-  if (!state.catalog) return false;
+function applyRouteFromLocation({ fromPopState = false } = {}) {
   const route = parseLocationRoute();
-  const defRec = getReciterById(state.catalog.default_reciter_id) || state.catalog.reciters[0];
-  const defaultSurah = state.catalog.default_surah || 76;
 
   if (route.view === "compare") {
-    const targetRec = route.reciter || getReciterById(state.compareReciterId) || defRec;
-    const avail = getAvailableSurahs(targetRec);
-    const chosenSurah = (route.surah && avail.includes(route.surah))
-      ? route.surah
-      : (avail.includes(defaultSurah) ? defaultSurah : avail[0]);
+    const targetRec = route.reciter || getReciterById(state.compareReciterId) || state.catalog.reciters[0];
+    const chosenSurah = getAvailableSurahs(targetRec).includes(route.surah) ? route.surah : pickSurah(targetRec);
     state.compareReciterId = targetRec.id;
     state.compareSurah = chosenSurah;
-    if (isInitial) {
-      state.playingReciter = targetRec;
-      state.currentSurah = chosenSurah;
-      renderPlayerUI();
-    }
     const targetPath = buildRoutePath("compare", { reciter: targetRec, surah: chosenSurah });
     showView("compare", { preserveCompareSelection: true, fromPopState, skipHistory: true, routePath: targetPath });
     syncUrl(targetPath, { replace: true });
@@ -1203,7 +1181,7 @@ function applyRouteFromLocation({ fromPopState = false, isInitial = false } = {}
   }
 
   if (route.view === "api") {
-    state.apiEndpoint = route.endpoint || "catalog";
+    state.apiEndpoint = route.endpoint;
     const targetPath = buildRoutePath("api", { endpoint: state.apiEndpoint });
     showView("api", { fromPopState, skipHistory: true, routePath: targetPath });
     syncUrl(targetPath, { replace: true });
@@ -1225,15 +1203,12 @@ function applyRouteFromLocation({ fromPopState = false, isInitial = false } = {}
       renderReciterHeader();
       renderSurahs();
       showView("reciter", { fromPopState, skipHistory: true, includeSurah: true, surah: route.surah, routePath: targetPath });
-      if (fromPopState && trackChanged) {
-        if (!player.audio.paused) {
-          playSurah(rec, route.surah, 0, { replaceHistory: true });
-        } else {
-          try { player.audio.removeAttribute("src"); player.audio.load(); } catch (_) {}
-          renderPlayerUI();
-          syncSurahPlayingCards();
-        }
+      if (fromPopState && trackChanged && !player.audio.paused) {
+        playSurah(rec, route.surah, 0, { replaceHistory: true });
       } else {
+        if (fromPopState && trackChanged) {
+          try { player.audio.removeAttribute("src"); player.audio.load(); } catch (_) {}
+        }
         renderPlayerUI();
         syncSurahPlayingCards();
         quranTimeline.syncTrack(rec, route.surah);
@@ -1290,72 +1265,29 @@ function getReciterPalette(rec) {
   return RECITER_PALETTES[hash % RECITER_PALETTES.length];
 }
 function hasStreamForSurah(rec, num) {
-  if (!rec || !rec.stream_base_url) return false;
-  if (Array.isArray(rec.stream_available_surahs)) {
-    return rec.stream_available_surahs.includes(num);
-  }
-  return true;
+  return Boolean(rec.stream_base_url) && (rec.stream_available_surahs || []).includes(num);
 }
-function hasRefinedForSurah(rec, num) {
-  if (!rec || !rec.refined_base_url) return false;
-  if (Array.isArray(rec.refined_available_surahs)) {
-    return rec.refined_available_surahs.includes(num);
-  }
-  return false;
-}
-function isHostedEdgeOrigin() {
-  return location.hostname === "listen2quran.app" || location.hostname === "listen2quraan.pages.dev";
-}
+// The file itself on the dataset CDN: the fast-start stream, else the refined .flac, else the .flac master.
+// The site always plays this address, so listening costs Cloudflare no requests at all.
 function getDirectStreamUrl(rec, num) {
-  const pad = padSurah(num);
-  if (hasStreamForSurah(rec, num) && (rec.stream_format || "m4a").toLowerCase() === "m4a") {
-    return `${rec.stream_base_url.replace(/\/$/, "")}/${pad}.m4a`;
-  }
-  if (hasRefinedForSurah(rec, num)) {
-    return `${rec.refined_base_url.replace(/\/$/, "")}/${pad}.flac`;
-  }
-  const masterBase = (rec.master_base_url || rec.base_url || "").replace(/\/$/, "");
-  if (masterBase) {
-    return `${masterBase}/${pad}.${(rec.master_format || "flac").replace(/^\./, "")}`;
-  }
-  const slug = rec.slug || rec.id;
-  const serverBase = (rec.server || `/audio/${slug}/`).replace(/\/$/, "");
-  return `${serverBase}/${pad}`;
+  const file = (base, ext) => `${String(base).replace(/\/$/, "")}/${padSurah(num)}.${ext}`;
+  if (hasStreamForSurah(rec, num)) return file(rec.stream_base_url, rec.stream_format || "m4a");
+  if (rec.refined_base_url && (rec.refined_available_surahs || []).includes(num)) return file(rec.refined_base_url, "flac");
+  return file(rec.master_base_url, rec.master_format || "flac");
 }
-function getFallbackAudioUrl(rec, num, forDownload = false) {
-  const pad = padSurah(num);
-  const slug = rec.slug || rec.id;
-  if (forDownload) {
-    if (hasRefinedForSurah(rec, num)) {
-      return withAttachmentParam(`${rec.refined_base_url.replace(/\/$/, "")}/${pad}.flac`);
-    }
-    const serverBase = (rec.server || `/audio/${slug}/`).replace(/\/$/, "");
-    return `${CANONICAL_API_BASE}/audio/download/${slug}/${pad}`;
-  }
-  return getDirectStreamUrl(rec, num);
-}
-function getStreamUrl(rec, num) {
-  if (!hasStreamForSurah(rec, num)) {
-    return getDirectStreamUrl(rec, num);
-  }
-  const slug = rec.slug || rec.id;
-  if (isHostedEdgeOrigin()) {
-    return `/audio/${slug}/${padSurah(num)}`;
-  }
-  return `${CANONICAL_API_BASE}/audio/${slug}/${padSurah(num)}`;
+// The permanent /audio/ address (an .m4a redirect), when the surah has one. Only a second try if the first fails.
+function getFallbackStreamUrl(rec, num) {
+  return hasStreamForSurah(rec, num) && rec.stream_format === "m4a"
+    ? `${API_BASE}/audio/${getReciterSlug(rec)}/${padSurah(num)}`
+    : getDirectStreamUrl(rec, num);
 }
 function withAttachmentParam(url) {
-  if (!url) return "";
-  if (url.includes("huggingface.co") && !url.includes("download=true")) {
-    return url + (url.includes("?") ? "&download=true" : "?download=true");
-  }
-  return url;
+  return url.includes("huggingface.co") && !url.includes("download=true")
+    ? `${url}${url.includes("?") ? "&" : "?"}download=true`
+    : url;
 }
 function getDownloadUrl(rec, num) {
-  if (hasStreamForSurah(rec, num)) {
-    return withAttachmentParam(`${rec.stream_base_url.replace(/\/$/, "")}/${padSurah(num)}.${rec.stream_format || "m4a"}`);
-  }
-  return getFallbackAudioUrl(rec, num, true);
+  return withAttachmentParam(getDirectStreamUrl(rec, num));
 }
 function getReciterDownloadAllUrl(rec) {
   if (!rec) return "#";
@@ -1369,15 +1301,14 @@ function getReciterDownloadAllUrl(rec) {
   }
   return rec.stream_base_url || "#";
 }
+// Web Analytics counts route changes only, so a download is reported as a short visit to a virtual path.
+// It hears replaceState where the Navigation API exists; pushState is the fallback for older browsers.
 function trackDownloadBeacon(rec, surah = null) {
-  try {
-    const slug = String(rec?.slug || rec?.id || "").trim().toLowerCase();
-    if (!slug) return;
-    const prev = location.pathname + location.search + location.hash;
-    const vpath = surah ? `/${slug}/${surah}/download` : `/${slug}/download`;
-    history.pushState(history.state, "", vpath);
-    setTimeout(() => history.replaceState(history.state, "", prev), 300);
-  } catch (_) {}
+  const vpath = `/${getReciterSlug(rec)}${surah ? `/${surah}` : ""}/download`;
+  history[window.navigation ? "replaceState" : "pushState"](null, "", vpath);
+  setTimeout(() => {
+    if (location.pathname === vpath) history.replaceState(null, "", currentPath);
+  }, 300);
 }
 const bulkDownloader = (() => {
   const MIN_VALID_BYTES = 4096;
@@ -1609,7 +1540,8 @@ const bulkDownloader = (() => {
         const s = SURAHS[num - 1];
         const pad = padSurah(num);
         const title = safeName(isAr ? s?.[1] : s?.[2]);
-        const fmt = hasStreamForSurah(rec, num) ? (rec.stream_format || "m4a") : "flac";
+        const url = getDirectStreamUrl(rec, num);
+        const fmt = url.split(".").pop();
         const fileName = title ? `${pad} - ${title}.${fmt}` : `${pad}.${fmt}`;
 
         // Skip already-downloaded files (instant resume)
@@ -1628,7 +1560,7 @@ const bulkDownloader = (() => {
           const fileHandle = await targetDir.getFileHandle(fileName, { create: true });
           createdNew = true;
           await streamSurahWithRangeResume(
-            getDirectStreamUrl(rec, num),
+            url,
             fileHandle,
             controller.signal,
             (delta) => { offline = false; totalBytes += delta; emit(false); },
@@ -1748,13 +1680,12 @@ const bulkDownloader = (() => {
     }
   }
 
-  return { downloadToFolder, openDirPickerSafe, syncButton, handleClick, safeName };
+  return { syncButton, handleClick };
 })();
 function downloadSurahDirect(rec, num) {
   if (!rec || !num) return;
   trackDownloadBeacon(rec, num);
-  const url = getDownloadUrl(rec, num);
-  if (url) location.href = url;
+  location.href = getDownloadUrl(rec, num);
 }
 function getOriginalUrl(rec, num) {
   if (!rec.original_base_url) return "";
@@ -1793,10 +1724,7 @@ function applyLang() {
   });
   if ($("reciterSearch")) $("reciterSearch").placeholder = t("searchReciters");
   if ($("surahSearch")) $("surahSearch").placeholder = t("filterSurahs");
-  const catalogUpdated = state.catalog?.updated || state.catalog?.updated_at;
-  if ($("footerDate")) {
-    $("footerDate").textContent = catalogUpdated ? `${t("footerUpdated")} ${catalogUpdated}` : "";
-  }
+  $("footerDate").textContent = state.catalog?.updated ? `${t("footerUpdated")} ${state.catalog.updated}` : "";
   safeSet("l2q_lang", state.lang);
   renderReciters();
   if (state.viewedReciter) {
@@ -1811,13 +1739,10 @@ function applyLang() {
     drawABOverview(true);
     startABVisualizer();
   }
-  if (state.view === "api") {
-    if (typeof renderApiReciterSelect === "function") renderApiReciterSelect();
-    openApiView();
-  }
+  if (state.view === "api") renderApi();
   renderResumeBar();
   updateHeroStats();
-  syncDocumentMeta(canUseHistoryPath() ? location.pathname : buildRoutePath(state.view));
+  if (state.catalog) syncDocumentMeta(); // until then the page keeps the title it was served with
   requestAnimationFrame(updateNavIndicator);
 }
 
@@ -1855,19 +1780,20 @@ function showView(view, opts = {}) {
     b.classList.toggle("is-active", active);
   });
   requestAnimationFrame(updateNavIndicator);
-  if (prevView === "compare" && view !== "compare") {
+  if (prevView !== view) {
+    // Audio whose controls live on the page being left must not keep playing without them.
     player.stopAB();
     stopABVisualizer();
-
+    $("apiLiveAudio").pause();
   }
   if (view === "compare") {
-    if (!opts.preserveCompareSelection && state.playingReciter && state.currentSurah) {
+    if (!opts.preserveCompareSelection && state.playerActive) {
       state.compareReciterId = state.playingReciter.id;
       state.compareSurah = state.currentSurah;
     }
     openCompareView();
   }
-  if (view === "api") openApiView();
+  if (view === "api") renderApi();
   if (!opts.fromPopState && !opts.skipHistory) {
     const nextPath = opts.routePath || buildRoutePath(view, {
       includeSurah: opts.includeSurah !== undefined ? opts.includeSurah : (view === "reciter" && Boolean(opts.surah)),
@@ -1899,23 +1825,14 @@ function openReciter(recId, opts = {}) {
 }
 
 function renderResumeBar() {
-  const bar = $("resumeBar");
-  if (!bar) return;
-  try {
-    const saved = state.resumeCandidate || JSON.parse(safeGet("l2q_last") || "null");
-    if (!saved || !state.catalog) { bar.style.display = "none"; return; }
-    const rec = getReciterById(saved.recId);
-    if (!rec || !saved.num) { bar.style.display = "none"; return; }
-    const s = SURAHS[saved.num - 1];
-    if (!s) { bar.style.display = "none"; return; }
-    const isAr = state.lang === "ar";
-    const timeStr = saved.time > 0 ? ` · ${formatTime(saved.time)}` : "";
-    $("resumeTitle").textContent = `${saved.num}. ${isAr ? s[1] : s[2]}`;
-    $("resumeMeta").textContent = `${isAr ? rec.name_ar : rec.name_en}${timeStr}`;
-    bar.style.display = "flex";
-  } catch (_) {
-    bar.style.display = "none";
-  }
+  const saved = state.resumeCandidate;
+  const rec = getReciterById(saved?.recId);
+  const s = rec && getAvailableSurahs(rec).includes(saved.num) ? SURAHS[saved.num - 1] : null;
+  $("resumeBar").style.display = s ? "flex" : "none";
+  if (!s) return;
+  const isAr = state.lang === "ar";
+  $("resumeTitle").textContent = `${saved.num}. ${isAr ? s[1] : s[2]}`;
+  $("resumeMeta").textContent = `${isAr ? rec.name_ar : rec.name_en}${saved.time > 0 ? ` · ${formatTime(saved.time)}` : ""}`;
 }
 
 function getReciterCols() {
@@ -1940,19 +1857,19 @@ function getReciterPageSize() {
   return cols * rows;
 }
 
-function buildReciterCard(rec, idx, isAr) {
-  const avail = getAvailableSurahs(rec);
+function buildReciterCard(rec) {
+  const isAr = state.lang === "ar";
   const card = document.createElement("a");
   const isRecPlaying = state.playerActive && state.playingReciter?.id === rec.id && !player.audio.paused;
   card.className = "reciter-card" + (isRecPlaying ? " is-now-playing" : "");
   card.href = buildRoutePath("reciter", { reciter: rec, includeSurah: false });
   card.dataset.recId = rec.id;
   const [pTop, pBot] = getReciterPalette(rec);
-  const metaText = `${avail.length} ${t("surahsCount")}`;
+  const metaText = `${getAvailableSurahs(rec).length} ${t("surahsCount")}`;
   card.innerHTML = `
     <div class="nameplate" style="background: linear-gradient(155deg, ${pTop} 0%, ${pBot} 100%);">
       <div class="nameplate-ar" lang="ar" dir="rtl">${escapeHtml(rec.name_ar)}</div>
-      <button type="button" class="quick-play-btn" aria-label="Play ${escapeHtml(rec.name_en)}">${isRecPlaying ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : SVG_PLAY}</button>
+      <button type="button" class="quick-play-btn" aria-label="Play ${escapeHtml(rec.name_en)}">${isRecPlaying ? EQ_BARS : SVG_PLAY}</button>
     </div>
     <div class="reciter-name">${escapeHtml(isAr ? rec.name_ar : rec.name_en)}</div>
     <div class="reciter-meta">${escapeHtml(metaText)}</div>
@@ -1960,12 +1877,8 @@ function buildReciterCard(rec, idx, isAr) {
   card.querySelector(".quick-play-btn").addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (state.playerActive && state.playingReciter?.id === rec.id && state.currentSurah) {
-      player.togglePlay().then(renderPlayerUI).catch(() => showToast(t("audioError")));
-      return;
-    }
-    const targetNum = avail.includes(76) ? 76 : avail[0];
-    playSurah(rec, targetNum);
+    if (state.playerActive && state.playingReciter?.id === rec.id) togglePlayback();
+    else playSurah(rec, pickSurah(rec));
   });
   card.addEventListener("click", (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -1976,19 +1889,23 @@ function buildReciterCard(rec, idx, isAr) {
   return card;
 }
 
-function renderReciters(opts) {
-  if (!state.catalog) return;
-  const appendFrom = opts && typeof opts.appendFrom === "number" ? opts.appendFrom : -1;
-  const q = normalizeAr($("reciterSearch").value || "");
-  const isAr = state.lang === "ar";
-  const grid = $("reciterGrid");
-  const f = state.reciterFilter || "all";
-  const list = state.catalog.reciters.filter((r) => {
-    const avail = getAvailableSurahs(r);
-    if (f === "recommended" && !r.recommended) return false;
-    if (!q) return true;
-    return normalizeAr(`${r.name_en} ${r.name_ar}`).includes(q);
+function syncReciterPlayingCards() {
+  const playingId = state.playerActive && !player.audio.paused ? state.playingReciter.id : null;
+  document.querySelectorAll("#reciterGrid .reciter-card").forEach((card) => {
+    const playing = card.dataset.recId === playingId;
+    if (card.classList.toggle("is-now-playing", playing) !== Boolean(card.querySelector(".eq-bars"))) {
+      card.querySelector(".quick-play-btn").innerHTML = playing ? EQ_BARS : SVG_PLAY;
+    }
   });
+}
+
+function renderReciters({ appendFrom = 0 } = {}) {
+  if (!state.catalog) return;
+  const q = normalizeAr($("reciterSearch").value);
+  const grid = $("reciterGrid");
+  const list = state.catalog.reciters.filter((r) => (
+    (state.reciterFilter !== "recommended" || r.recommended) && normalizeAr(`${r.name_en} ${r.name_ar}`).includes(q)
+  ));
   if ($("reciterCountPill")) $("reciterCountPill").textContent = String(list.length);
   const moreWrap = $("reciterMoreWrap");
   if (!list.length) {
@@ -2010,20 +1927,8 @@ function renderReciters(opts) {
       moreWrap.setAttribute("aria-hidden", "true");
     }
   }
-  const frag = document.createDocumentFragment();
-  if (appendFrom >= 0 && appendFrom < visible.length) {
-    const added = visible.slice(appendFrom);
-    added.forEach((rec, i) => {
-      frag.appendChild(buildReciterCard(rec, appendFrom + i, isAr, i));
-    });
-    grid.appendChild(frag);
-    return;
-  }
-  grid.innerHTML = "";
-  visible.forEach((rec, idx) => {
-    frag.appendChild(buildReciterCard(rec, idx, isAr, -1));
-  });
-  grid.appendChild(frag);
+  if (!appendFrom) grid.innerHTML = "";
+  grid.append(...visible.slice(appendFrom).map(buildReciterCard));
 }
 
 function renderReciterHeader() {
@@ -2067,28 +1972,25 @@ function renderReciterHeader() {
   }
 }
 
+const surahBadgeHtml = (num, playing) => playing
+  ? EQ_BARS
+  : `<span class="surah-badge-num">${num}</span><span class="surah-badge-play" aria-hidden="true">${SVG_PLAY}</span>`;
+
 function syncSurahPlayingCards() {
-  const container = $("surahContainer");
-  const rec = state.viewedReciter;
-  if (!container || !rec) return;
-  const activeNum = state.playingReciter?.id === rec.id ? state.currentSurah : null;
-  const isPaused = player.audio.paused;
-  container.querySelectorAll(".surah-card.is-playing").forEach((el) => {
-    const n = Number(el.dataset.surah);
-    if (n !== activeNum) {
-      el.classList.remove("is-playing");
-      const badge = el.querySelector(".surah-num");
-      if (badge) badge.innerHTML = `<span class="num-txt">${n}</span><span class="play-glyph">${SVG_PLAY}</span>`;
-    }
+  const activeNum = state.viewedReciter && state.playingReciter?.id === state.viewedReciter.id ? state.currentSurah : null;
+  document.querySelectorAll("#surahContainer .surah-card").forEach((card) => {
+    const num = Number(card.dataset.surah);
+    const active = num === activeNum;
+    const playing = active && !player.audio.paused;
+    card.classList.toggle("is-playing", active);
+    const badge = card.querySelector(".surah-badge");
+    if (Boolean(badge.querySelector(".eq-bars")) !== playing) badge.innerHTML = surahBadgeHtml(num, playing);
   });
-  if (activeNum) {
-    const cur = container.querySelector(`.surah-card[data-surah="${activeNum}"]`);
-    if (cur) {
-      cur.classList.add("is-playing");
-      const badge = cur.querySelector(".surah-num");
-      if (badge) badge.innerHTML = `<span class="num-txt">${activeNum}</span><span class="play-glyph">${isPaused ? SVG_PLAY : SVG_PAUSE}</span>`;
-    }
-  }
+}
+
+function activateSurah(rec, num) {
+  if (state.playingReciter?.id === rec.id && state.currentSurah === num) togglePlayback();
+  else playSurah(rec, num);
 }
 
 function renderSurahs(force = false) {
@@ -2134,7 +2036,7 @@ function renderSurahs(force = false) {
     row.innerHTML = `
       <span class="surah-progress" aria-hidden="true"></span>
       <div class="surah-left">
-        <span class="surah-badge">${playingNow ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : `<span class="surah-badge-num">${num}</span><span class="surah-badge-play" aria-hidden="true">${SVG_PLAY}</span>`}</span>
+        <span class="surah-badge">${surahBadgeHtml(num, playingNow)}</span>
         <div class="surah-meta">
           <div class="surah-en">${isAr ? ar : en}</div>
           <div class="surah-ayahs">${ayahs} ${t("ayahs")}</div>
@@ -2144,7 +2046,7 @@ function renderSurahs(force = false) {
         ${isAr ? "" : `<span class="surah-ar" lang="ar" dir="rtl">${ar}</span>`}
         <div class="surah-actions">
           <button type="button" class="surah-action bm-btn ${saved ? "is-saved" : ""}" aria-label="Save">${saved ? SVG_BM_FILL : SVG_BM}</button>
-          <a class="surah-action dl-btn" href="${dlUrl}" target="_blank" rel="noopener" aria-label="${t("downloadSurah")}">${SVG_DL}</a>
+          <a class="surah-action dl-btn" href="${escapeHtml(dlUrl)}" target="_blank" rel="noopener" aria-label="${t("downloadSurah")}">${SVG_DL}</a>
         </div>
       </div>
     `;
@@ -2167,14 +2069,13 @@ function renderSurahs(force = false) {
         bm.innerHTML = nowSaved ? SVG_BM_FILL : SVG_BM;
         return;
       }
-      playSurah(state.viewedReciter, num);
+      activateSurah(state.viewedReciter, num);
     });
     container.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" && e.key !== " ") return;
-      const card = e.target.closest(".surah-card");
-      if (!card || !state.viewedReciter) return;
+      // Only the card itself: its save and download buttons handle their own keys.
+      if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches(".surah-card")) return;
       e.preventDefault();
-      playSurah(state.viewedReciter, Number(card.dataset.surah));
+      activateSurah(state.viewedReciter, Number(e.target.dataset.surah));
     });
   }
 }
@@ -2219,34 +2120,48 @@ function renderPlayerUI() {
     $("playPauseBtn").innerHTML = isPlaying ? SVG_PAUSE : SVG_PLAY;
   }
   $("playPauseBtn").classList.toggle("is-playing", isPlaying);
-  $("playPauseBtn").classList.toggle("awaiting-gesture", false);
+  $("playPauseBtn").setAttribute("aria-label", t(isPlaying ? "pauseSample" : "playSample"));
   $("loopBtn").classList.toggle("is-active", state.loop);
-  if (state.view === "home") renderReciters();
+  syncReciterPlayingCards();
   // Sync phone lock-screen / Bluetooth / OS media controls & browser tab title
   syncMediaSession(rec, num, isPlaying);
+}
 
+function togglePlayback() {
+  const rec = state.playingReciter;
+  const { src, error, currentTime } = player.audio;
+  if (!rec) {
+    const first = state.catalog?.reciters[0];
+    if (first) playSurah(first, getAvailableSurahs(first)[0]);
+  } else if (!src || error) {
+    playSurah(rec, state.currentSurah, error ? currentTime : 0);
+  } else {
+    player.togglePlay().then(renderPlayerUI).catch((err) => {
+      if (err?.name !== "AbortError") showToast(t("audioError")); // AbortError: paused again before it started
+    });
+  }
 }
 
 let _lastMediaSessionKey = "";
 function syncMediaSession(rec, num, isPlaying) {
-  if (!rec || !num) return;
-  const isAr = state.lang === "ar";
-  const s = SURAHS[num - 1];
-  const surahTitle = `${num}. ${isAr ? s[1] : s[2]}`;
-  const recName = isAr ? rec.name_ar : rec.name_en;
-  document.title = isPlaying
-    ? `▶ ${surahTitle} · ${recName}`
-    : (isAr ? "استمع للقرآن - استمع إلى القرآن العظيم" : "Listen2Quran - Listen to the Great Quran");
-  if ("mediaSession" in navigator) {
+  if (state.catalog) syncDocumentMeta();
+  if (!("mediaSession" in navigator)) return;
+  if (!rec || !num) {
+    _lastMediaSessionKey = "";
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.playbackState = "none";
+  } else {
+    const isAr = state.lang === "ar";
+    const s = SURAHS[num - 1];
     try {
       const metaKey = `${rec.id}:${num}:${state.lang}`;
       if (metaKey !== _lastMediaSessionKey) {
         _lastMediaSessionKey = metaKey;
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: surahTitle,
-          artist: recName,
+          title: `${num}. ${isAr ? s[1] : s[2]}`,
+          artist: isAr ? rec.name_ar : rec.name_en,
           album: "Listen2Quran · 48 kHz Restored",
-          artwork: [{ src: "/assets/logo.png?v=71", sizes: "192x192", type: "image/png" }],
+          artwork: [{ src: "/assets/logo.png?v=4ba6ff78", sizes: "192x192", type: "image/png" }],
         });
       }
       navigator.mediaSession.playbackState = isPlaying ? "playing" : "paused";
@@ -2267,7 +2182,9 @@ function syncMediaSession(rec, num, isPlaying) {
 
 async function playSurah(rec, num, startAt = 0, opts = {}) {
   if (!rec) return;
+  const isCurrent = () => state.playingReciter?.id === rec.id && state.currentSurah === num;
   state.playerActive = true;
+  state.isIntro = Boolean(opts.autoplay);
   if (!opts.autoplay) state.pendingAutoplay = false;
   state.playingReciter = rec;
   state.currentSurah = num;
@@ -2287,8 +2204,8 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
   // CRITICAL FOR MOBILE SCREEN-OFF / MINIMIZED CONTINUITY:
   // Reassign audio.src and call audio.play() SYNCHRONOUSLY BEFORE any DOM, history, or fetch work
   // so Android Chrome & iOS Safari keep the active hardware audio session & wake lock unbroken.
-  const streamUrl = getStreamUrl(rec, num);
-  const fallbackUrl = getFallbackAudioUrl(rec, num, false);
+  const streamUrl = getDirectStreamUrl(rec, num);
+  const fallbackUrl = getFallbackStreamUrl(rec, num);
   const playPromise = player.playTrack(streamUrl, startAt);
   syncMediaSession(rec, num, true);
 
@@ -2323,16 +2240,17 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
       syncSurahPlayingCards();
     }
   } catch (err) {
-    if ((err && err.name === "AbortError") || state.currentSurah !== num || state.playingReciter !== rec) return;
-    if (err && err.name === "NotAllowedError" && opts.autoplay) {
+    if (err?.name === "AbortError" || !isCurrent()) return;
+    if (err?.name === "NotAllowedError" && opts.autoplay) {
       state.pendingAutoplay = true;
       if (!document.hidden) renderPlayerUI();
       const unlockAutoplay = (ev) => {
         document.removeEventListener("pointerdown", unlockAutoplay, true);
         document.removeEventListener("keydown", unlockAutoplay, true);
         if (!state.pendingAutoplay || !state.playerActive || !player.audio.paused) return;
-        const tgt = ev && ev.target;
-        if (tgt && tgt.closest && tgt.closest(".quick-play-btn, .surah-card, #playPauseBtn, #playerCloseBtn, #resumeBtn, [data-nav]")) return;
+        // These controls start or stop audio themselves; so do the Space and K shortcuts.
+        if (ev.target.closest?.(".quick-play-btn, .hero-ab-wrap, .surah-card, #playPauseBtn, #playerCloseBtn, #resumeBtn, [data-nav]")) return;
+        if (ev.key === " " || ev.key?.toLowerCase() === "k") return;
         state.pendingAutoplay = false;
         player.audio.play().then(renderPlayerUI).catch(() => {});
       };
@@ -2352,8 +2270,8 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
         }
         return;
       } catch (fallbackErr) {
-        if ((fallbackErr && fallbackErr.name === "AbortError") || state.currentSurah !== num || state.playingReciter !== rec) return;
-        if (fallbackErr && fallbackErr.name === "NotAllowedError" && opts.autoplay) {
+        if (fallbackErr?.name === "AbortError" || !isCurrent()) return;
+        if (fallbackErr?.name === "NotAllowedError" && opts.autoplay) {
           state.pendingAutoplay = true;
           if (!document.hidden) renderPlayerUI();
           return;
@@ -2365,7 +2283,7 @@ async function playSurah(rec, num, startAt = 0, opts = {}) {
       state._pendingBgResume = true;
       syncMediaSession(rec, num, true);
       const retryOnReady = () => {
-        if (!state._pendingBgResume || state.currentSurah !== num || state.playingReciter !== rec) return;
+        if (!state._pendingBgResume || !isCurrent()) return;
         if (!player.audio.paused) {
           state._pendingBgResume = false;
           return;
@@ -2396,10 +2314,8 @@ function stepSurah(delta, opts = {}) {
   playSurah(rec, avail[nextIdx], 0, opts);
 }
 
-// ── Compare Page (Fixed Audio + Live Status Pill + Zero Button Jumping) ──
-// Shared Compare state + lazy loader for /js/compare.js
+// ── Before & After page ──────────────────────────────────────────────────
 const AB_WINDOW_SEC = 12;
-// Lazy-loaded Before & After A/B Waveform Studio module
 function renderCompareSelectors() {
   if (!state.catalog) return;
   const isAr = state.lang === "ar";
@@ -2414,9 +2330,8 @@ function populateCompareSurahs() {
   const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
   if (!rec) return;
   const isAr = state.lang === "ar";
-  const avail = getAvailableSurahs(rec);
-  if (!avail.includes(state.compareSurah)) state.compareSurah = avail.includes(76) ? 76 : avail[0];
-  $("compareSurahSel").innerHTML = avail.map((num) => {
+  state.compareSurah = pickSurah(rec, state.compareSurah);
+  $("compareSurahSel").innerHTML = getAvailableSurahs(rec).map((num) => {
     const s = SURAHS[num - 1];
     return `<option value="${num}">${num}. ${isAr ? s[1] : s[2]}</option>`;
   }).join("");
@@ -2432,34 +2347,31 @@ function renderComparePresets() {
   const pool = recommended.length
     ? recommended
     : state.catalog.reciters.filter((r) => r.original_base_url).slice(0, 4);
-  const defaultSurah = state.catalog.default_surah || 76;
-  const items = pool.map((rec) => ({ rec, surah: defaultSurah }));
 
   wrap.innerHTML = "";
-  items.forEach((p) => {
-    const avail = getAvailableSurahs(p.rec);
-    const num = avail.includes(p.surah) ? p.surah : avail[0];
-    const active = state.compareReciterId === p.rec.id;
+  pool.forEach((rec) => {
+    const active = state.compareReciterId === rec.id;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ab-preset-chip" + (active ? " is-active" : "");
-    const [pTop] = getReciterPalette(p.rec);
-    const fullName = isAr ? p.rec.name_ar : p.rec.name_en;
+    const [pTop] = getReciterPalette(rec);
+    const fullName = isAr ? rec.name_ar : rec.name_en;
     const parts = fullName.trim().split(/\s+/);
     const pillLabel = (!isAr && parts.length >= 3) ? `${parts[0]} ${parts[parts.length - 1]}` : fullName;
     btn.title = fullName;
     btn.innerHTML = `<span class="ab-preset-dot" style="background:${escapeHtml(pTop)}" aria-hidden="true"></span><span>${escapeHtml(pillLabel)}</span>`;
-    btn.addEventListener("click", () => {
-      const wasPlaying = player.abActive && !player.abAudio.paused;
-      state.compareReciterId = p.rec.id;
-      const nextAvail = getAvailableSurahs(p.rec);
-      state.compareSurah = nextAvail.includes(state.compareSurah) ? state.compareSurah : num;
-      renderCompare();
-      syncUrl(buildRoutePath("compare"), { replace: true });
-      if (wasPlaying) player.toggleABPlay().catch(() => {});
-    });
+    btn.addEventListener("click", () => selectCompareTrack(rec.id));
     wrap.appendChild(btn);
   });
+}
+
+function selectCompareTrack(recId, num = state.compareSurah) {
+  const wasPlaying = player.abActive && !player.abAudio.paused;
+  state.compareReciterId = recId;
+  state.compareSurah = num;
+  renderCompare();
+  syncUrl(buildRoutePath("compare"), { replace: true });
+  if (wasPlaying) player.toggleABPlay().catch(() => {});
 }
 
 function updateCompareStatusUI() {
@@ -2556,8 +2468,7 @@ let abVisColorBlend = 0;
 let abLastOverviewKey = "";
 let abLastCenterSec = -1;
 
-// 100% Real-Time Live AnalyserNode Stream (1x streaming ONLY — ZERO extra downloads!)
-// AB_LIVE_* constants defined above alongside AB_LOOKAHEAD_SEC
+// Live waveform data comes from the playing audio itself, so nothing extra is downloaded.
 const abRestLive = new Float32Array(AB_LIVE_SLOTS);
 const abOrigLive = new Float32Array(AB_LIVE_SLOTS);
 let abLiveHasData = false;
@@ -2697,7 +2608,7 @@ function startABVisualizer() {
 
     const activeDeck = player.abAudio;
     const rawTime = activeDeck.currentTime || 0;
-    const curTime = player._abNodes ? Math.max(0, rawTime - AB_LOOKAHEAD_SEC) : rawTime;
+    const curTime = Math.max(0, rawTime - player.abLookahead);
     const curSec = Math.floor(curTime);
     const pillClockEl = $("abPillClock");
     const pillLeftEl = $("abPillLeft");
@@ -2705,9 +2616,6 @@ function startABVisualizer() {
     if (pillClockEl && curSec !== abLastCenterSec) {
       abLastCenterSec = curSec;
       pillClockEl.textContent = formatTime(curTime);
-    } else if (!pillClockEl && centerTimeEl && curSec !== abLastCenterSec) {
-      abLastCenterSec = curSec;
-      centerTimeEl.textContent = formatTime(curTime);
     }
     const outLabel = isOrig ? t("original") : t("restored");
     const inLabel = t("original");
@@ -2816,6 +2724,7 @@ function startABVisualizer() {
     if (centerTimeEl) centerTimeEl.style.display = "";
     if (dbPillEl) dbPillEl.classList.remove("is-show");
     let liveAmp = 0;
+    const restShift = player.abLookahead ? 0 : AB_LIVE_INCOMING; // no look-ahead: the newest bar is the one heard now
     if (meter) {
       abRestAccum = Math.max(abRestAccum, meter.rest.pct / 100);
       abOrigAccum = Math.max(abOrigAccum, player.abUrls.original ? (meter.orig.pct / 100) : 0);
@@ -2831,7 +2740,7 @@ function startABVisualizer() {
         abOrigAccum = 0;
         abLiveHasData = true;
       }
-      liveAmp = isOrig ? abOrigLive[AB_LIVE_OUTGOING - 1] : abRestLive[AB_LIVE_OUTGOING - 1];
+      liveAmp = isOrig ? abOrigLive[AB_LIVE_OUTGOING - 1] : abRestLive[AB_LIVE_OUTGOING - 1 + restShift];
     }
 
     // Continuous 1-to-1 single-direction filter belt (1x streaming ONLY, full edge-to-edge):
@@ -2854,7 +2763,7 @@ function startABVisualizer() {
       if (absDist > halfW) continue;
       const isIncomingOrig = signedSlots > 0;
       const showOrigBar = isOrig || isIncomingOrig;
-      const val = abLiveHasData ? (showOrigBar ? abOrigLive[i] : abRestLive[i]) : 0;
+      const val = abLiveHasData ? (showOrigBar ? abOrigLive[i] : abRestLive[i + restShift]) : 0;
       if (val <= (showOrigBar ? 0.004 : 0.008)) continue;
 
       // When Original is active or held, both sides render Original (filter bypassed);
@@ -2925,9 +2834,8 @@ function renderCompare() {
   renderCompareSelectors();
   const rec = getReciterById(state.compareReciterId) || state.catalog.reciters[0];
   state.compareReciterId = rec.id;
-  const num = state.compareSurah || 76;
-  const restoredUrl = getStreamUrl(rec, num);
-  const fallbackRestoredUrl = getFallbackAudioUrl(rec, num, false);
+  const num = state.compareSurah;
+  const restoredUrl = getDirectStreamUrl(rec, num);
   const originalUrl = getOriginalUrl(rec, num);
 
   const sameTrack =
@@ -2937,8 +2845,7 @@ function renderCompare() {
 
   $("abDlLink").href = getDownloadUrl(rec, num);
   if (!sameTrack) {
-    player.loadAB(restoredUrl, originalUrl, fallbackRestoredUrl);
-    state.abLoading = false;
+    player.loadAB(restoredUrl, originalUrl, getFallbackStreamUrl(rec, num));
     abLastTimeStr = "";
     abLastCenterSec = -1;
     abLastOverviewKey = "";
@@ -2950,24 +2857,15 @@ function renderCompare() {
   drawABOverview(true);
 }
 
-// ── Developer API Page (2026 Pro Workbench — Live Explorer + Split AI Menu) ──
-
 function openCompareView() {
   renderCompare();
   startABVisualizer();
 }
 
-// Lazy-loaded Developer API Workbench module
-function getApiReciter(slugOrId) {
-  if (!state.catalog || !state.catalog.reciters?.length) return null;
-  return state.catalog.reciters.find((r) => (r.slug || r.id) === slugOrId || r.id === slugOrId) || state.catalog.reciters[0];
-}
-
+// ── Developer API page ───────────────────────────────────────────────────
 function getApiReciterTimingInfo(rec) {
-  const avail = Array.isArray(rec?.timing_available_surahs) ? rec.timing_available_surahs : [];
-  const hasTiming = avail.length > 0;
-  const provider = !hasTiming ? null : (rec.timing_provider || "custom");
-  return { hasTiming, provider };
+  const hasTiming = Boolean(rec.timing_available_surahs?.length);
+  return { hasTiming, provider: hasTiming ? (rec.timing_provider || "custom") : null };
 }
 
 function buildApiAiPrompt(scope) {
@@ -2978,7 +2876,7 @@ function buildApiAiPrompt(scope) {
 Primary Role: Clean, denoised 48 kHz Quran audio & reciter catalog (text & timing sync are optional).
 Base URL: ${base}
 Auth & CORS: Free, keyless, 100% static CDN + edge redirects, Access-Control-Allow-Origin: *, HTTP 206 byte-range seeking.
-Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${base}/llms-full.txt
+Docs: ${base}/docs · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${base}/llms-full.txt
 
 ## Important Rules (100% Static CDN — Do Not Assume Dynamic Query Params)
 - Always use ${base} as the permanent API base URL.
@@ -2989,6 +2887,7 @@ Docs: ${base}/docs.html · OpenAPI 3.1: ${base}/openapi.json · Full guide: ${ba
 
 ## Production Best Practices (Performance & Scale)
 - Always call permanent ${base}/audio/* and ${base}/timing/* URLs — never hardcode resolved redirect destinations so apps stay future-proof across CDN upgrades.
+- The CDN link behind /audio/* stops working (HTTP 403) after 1 hour; the /audio/* URL itself never expires. If a long surah fails partway, load the same /audio/* URL again and continue from the same second. Never store the redirected link.
 - Stream audio directly from end-user devices (browser/mobile player) instead of proxying audio through a backend server for native HTTP 206 seeking and lowest latency.
 - Cache /api/v1/text/{1..114}.json permanently and cache /timing/{slug}/{001} locally (invalidating when health.json \`timings_bundle_hash\` changes).
 - Default to fast-start .m4a (/audio/{slug}/{001}); offer lossless .flac (/audio/flac/{slug}/{001}) as an explicit opt-in.
@@ -3034,7 +2933,7 @@ function apiHighlightJson(obj) {
   });
 }
 
-function getApiEndpoints() {
+const API_ENDPOINTS = (() => {
   const base = CANONICAL_API_BASE;
   return [
     {
@@ -3062,7 +2961,7 @@ function getApiEndpoints() {
       pathHtml: "/audio/<em>{slug}</em>/<em>{001}</em>",
       title: "Audio Stream",
       note: "Direct CDN HTTP 302 redirect to fast-start M4A (or /audio/flac/ and /audio/download/).",
-      desc: "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Always use 3-digit padded surah numbers (001–114).",
+      desc: "Pass directly to HTML5 <audio>, Flutter just_audio, ExoPlayer, or AVPlayer. Always use 3-digit padded surah numbers (001–114). The CDN link behind it lasts 1 hour: if a long surah fails partway, load this URL again at the same second.",
       params: ["reciter", "surah", "format"],
       buildUrl: (p) => {
         const pad = padSurah(p.surah);
@@ -3154,35 +3053,45 @@ function getApiEndpoints() {
       }),
     },
   ];
-}
+})();
 
 function buildApiCodeSnippet(ep, url, lang) {
   if (ep.id === "audio") {
-    if (lang === "curl") return `curl -L -o surah.m4a "${url}"`;
-    if (lang === "js") return `const audio = new Audio("${url}");\naudio.play();`;
-    if (lang === "dart") return `// Flutter just_audio follows HTTP 302 & supports HTTP 206 seeking\nawait audioPlayer.setUrl("${url}");\nawait audioPlayer.play();`;
-    return `import requests\nr = requests.get("${url}", stream=True)\nr.raise_for_status()\nopen("surah.m4a", "wb").write(r.content)`;
+    const file = url.includes("/audio/flac/") ? "surah.flac" : "surah.m4a";
+    if (lang === "curl") return `curl -L -o ${file} "${url}"`;
+    if (lang === "js") return `const url = "${url}";
+const audio = new Audio(url);
+audio.play();
+
+// The CDN link behind it lasts 1 hour. If a long surah fails partway, load the URL again at the same second
+let lastRetry = 0;
+audio.addEventListener("error", () => {
+  const at = audio.currentTime;
+  if (!at || Date.now() - lastRetry < 10000) return;
+  lastRetry = Date.now();
+  audio.src = url;
+  audio.currentTime = at;
+  audio.play();
+});`;
+    if (lang === "dart") return `// Flutter just_audio follows HTTP 302 & supports HTTP 206 seeking
+const url = "${url}";
+
+// The CDN link behind it lasts 1 hour. If a long surah fails partway, load the URL again at the same second
+var lastRetry = DateTime(0);
+audioPlayer.errorStream.listen((_) {
+  final at = audioPlayer.position;
+  if (at == Duration.zero || DateTime.now().difference(lastRetry).inSeconds < 10) return;
+  lastRetry = DateTime.now();
+  audioPlayer.setUrl(url, initialPosition: at).ignore();
+});
+await audioPlayer.setUrl(url);
+audioPlayer.play();`;
+    return `import requests\nr = requests.get("${url}", stream=True)\nr.raise_for_status()\nopen("${file}", "wb").write(r.content)`;
   }
   if (lang === "curl") return `curl -s "${url}" | jq .`;
   if (lang === "js") return `const res = await fetch("${url}");\nif (!res.ok) throw new Error(\`HTTP \${res.status}\`);\nconst data = await res.json();`;
   if (lang === "dart") return `final res = await http.get(Uri.parse("${url}"));\nif (res.statusCode == 200) {\n  final data = jsonDecode(res.body);\n}`;
   return `import requests\ndata = requests.get("${url}", timeout=15).json()`;
-}
-
-function renderApiReciterSelect() {
-  if (!state.catalog?.reciters?.length) return;
-  if (!state.apiParams.reciter) {
-    const first = state.catalog.reciters[0];
-    state.apiParams.reciter = first.slug || first.id;
-    try {
-      const qs = new URLSearchParams(location.search);
-      const ep = qs.get("ep");
-      if (ep) state.apiEndpoint = ep;
-      if (qs.get("view") === "api" || ep) {
-        setTimeout(() => { if (state.view !== "api") showView("api", { fromPopState: true }); }, 0);
-      }
-    } catch (_) {}
-  }
 }
 
 function renderApiParams(ep) {
@@ -3196,7 +3105,7 @@ function renderApiParams(ep) {
     const opts = state.catalog.reciters.map((r) => {
       const sl = r.slug || r.id;
       const ti = getApiReciterTimingInfo(r);
-      return `<option value="${sl}" ${sl === state.apiParams.reciter ? "selected" : ""}>${isAr ? r.name_ar : r.name_en}${ti.hasTiming ? "" : " (no timing)"}</option>`;
+      return `<option value="${escapeHtml(sl)}" ${sl === state.apiParams.reciter ? "selected" : ""}>${escapeHtml(isAr ? r.name_ar : r.name_en)}${ti.hasTiming ? "" : " (no timing)"}</option>`;
     }).join("");
     rows.push(`<div class="api-param-row"><div class="api-param-info"><span class="api-param-name">slug</span><span class="api-param-type">path · string</span><span class="api-param-req">required</span></div><select id="apiPRec" class="api-param-select">${opts}</select></div>`);
   }
@@ -3215,18 +3124,16 @@ function renderApiParams(ep) {
 
 function renderApi(keepParams = false) {
   if (!state.catalog?.reciters?.length) return;
-  renderApiReciterSelect();
+  const rec = getReciterById(state.apiParams.reciter) || state.catalog.reciters[0];
+  state.apiParams.reciter = getReciterSlug(rec);
   if ($("apiBaseUrl")) $("apiBaseUrl").textContent = CANONICAL_API_BASE;
 
-  const endpoints = getApiEndpoints();
-  const ep = endpoints.find((e) => e.id === state.apiEndpoint) || endpoints[0];
-  state.apiEndpoint = ep.id;
-  const rec = getApiReciter(state.apiParams.reciter);
+  const ep = API_ENDPOINTS.find((e) => e.id === state.apiEndpoint);
   const url = ep.buildUrl(state.apiParams);
 
   const coreEl = $("apiCoreEpList");
   if (coreEl && !coreEl.childElementCount) {
-    const renderGrp = (grp) => endpoints.filter((e) => e.group === grp).map((item) => `
+    const renderGrp = (grp) => API_ENDPOINTS.filter((e) => e.group === grp).map((item) => `
       <button type="button" class="api-ep-row" data-api-ep="${item.id}">
         <span class="api-ep-badge ${item.badge}">${item.method}</span>
         <div class="api-ep-body">
@@ -3235,8 +3142,8 @@ function renderApi(keepParams = false) {
         </div>
       </button>
     `).join("");
-    const coreEps = endpoints.filter((e) => e.group === "core");
-    const refEps = endpoints.filter((e) => e.group === "ref");
+    const coreEps = API_ENDPOINTS.filter((e) => e.group === "core");
+    const refEps = API_ENDPOINTS.filter((e) => e.group === "ref");
     if ($("apiCoreCount")) $("apiCoreCount").textContent = String(coreEps.length);
     if ($("apiRefCount")) $("apiRefCount").textContent = String(refEps.length);
     coreEl.innerHTML = renderGrp("core");
@@ -3246,7 +3153,7 @@ function renderApi(keepParams = false) {
         catalog: "/catalog", audio: "/audio", timing: "/timing", text: "/text",
         reciter: "/reciters/{slug}", suwar: "/suwar", health: "/health"
       };
-      $("apiMobileRail").innerHTML = endpoints.map((item) => `
+      $("apiMobileRail").innerHTML = API_ENDPOINTS.map((item) => `
         <button type="button" class="api-rail-chip ${item.badge}" dir="ltr" data-api-ep="${item.id}" role="tab" aria-selected="false">
           <span class="api-rail-dot" aria-hidden="true"></span>
           <span>${shortName[item.id] || item.id}</span>
@@ -3307,9 +3214,8 @@ function renderApi(keepParams = false) {
       const sample = ep.sample(state.apiParams, rec);
       const sampleHeaders = { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": "public, max-age=600" };
       const payload = state.apiRespMode === "headers" ? sampleHeaders : sample;
-      const is404 = sample && sample.error;
-      pill.textContent = is404 ? "404 Example" : "Example";
-      pill.className = `api-stat-pill ${is404 ? "is-err" : ""}`;
+      pill.textContent = "Example";
+      pill.className = "api-stat-pill";
       pre.innerHTML = apiHighlightJson(payload);
       pre.dataset.raw = JSON.stringify(payload, null, 2);
     }
@@ -3322,10 +3228,22 @@ function renderApi(keepParams = false) {
   }
 }
 
+// Long lists are cut in the console so a 114-surah answer stays readable.
+function shortenApiResponse(data) {
+  const cut = (obj, key, keep, label = key) => (
+    Array.isArray(obj?.[key]) && obj[key].length > keep + 2
+      ? { ...obj, [key]: [...obj[key].slice(0, keep), `... (${obj[key].length} ${label})`] }
+      : obj
+  );
+  for (const [key, keep] of [["words", 6], ["letters", 6], ["suwar", 4], ["reciters", 3], ["audio_files", 3]]) data = cut(data, key, keep);
+  if (data?.data?.ayahs) data = { ...data, data: cut(data.data, "ayahs", 3) };
+  if (data?.surahs?.[0]?.a) data = { ...data, surahs: data.surahs.map((s) => cut(s, "a", 2, "ayahs")) };
+  return data;
+}
+
 async function runApiLiveRequest() {
-  const endpoints = getApiEndpoints();
-  const ep = endpoints.find((e) => e.id === state.apiEndpoint);
-  if (!ep || ep.id === "audio") return;
+  const ep = API_ENDPOINTS.find((e) => e.id === state.apiEndpoint);
+  if (ep.id === "audio") return;
   const url = ep.buildUrl(state.apiParams);
   const btn = $("apiSendBtn");
   if (btn) { btn.disabled = true; btn.textContent = "Sending…"; }
@@ -3340,22 +3258,9 @@ async function runApiLiveRequest() {
     const kb = (new Blob([rawText]).size / 1024).toFixed(1) + " KB";
     let data;
     try { data = JSON.parse(rawText); } catch (_) { data = { status: res.status, error: res.statusText || "Non-JSON response" }; }
-    if (data?.words?.length > 10 || data?.letters?.length > 10) {
-      data = {
-        ...data,
-        ...(data.words?.length > 10 ? { words: [...data.words.slice(0, 6), `... (${data.words.length} words)`] } : {}),
-        ...(data.letters?.length > 10 ? { letters: [...data.letters.slice(0, 6), `... (${data.letters.length} letters)`] } : {}),
-      };
-    } else if (data?.data?.ayahs?.length > 4) {
-      data = { ...data, data: { ...data.data, ayahs: [...data.data.ayahs.slice(0, 3), `... (${data.data.ayahs.length} ayahs)`] } };
-    } else if (data?.suwar?.length > 8) {
-      data = { ...data, suwar: [...data.suwar.slice(0, 4), `... (${data.suwar.length} suwar)`] };
-    } else if (data?.reciters?.length > 5 && ep.id === "catalog") {
-      data = { ...data, reciters: [...data.reciters.slice(0, 3), `... (${data.reciters.length} reciters)`] };
-    }
     const headers = {};
     for (const [k, v] of res.headers.entries()) headers[k] = v;
-    state.apiLiveCache[url] = { ok: res.ok, status: `${res.status}${res.ok ? " OK" : ""}`, ms, size: kb, data, headers };
+    state.apiLiveCache[url] = { ok: res.ok, status: `${res.status}${res.ok ? " OK" : ""}`, ms, size: kb, data: shortenApiResponse(data), headers };
     renderApi(true);
     showToast(`HTTP ${res.status} · ${ms} ms · ${kb}`);
   } catch (_) {
@@ -3366,14 +3271,7 @@ async function runApiLiveRequest() {
   }
 }
 
-// ── Event Wiring & Pro Audio Micro-Interactions ──────────────────────────
-
-// ── Modern Custom Dropdown Engine (Replaces OS <select> popups) ──────────
-
-function openApiView() {
-  renderApi();
-}
-function ensureApiModule() { return Promise.resolve(); }
+// ── Searchable dropdowns that replace the native <select> popups ─────────
 const SVG_CHEV = '<svg class="l2q-dd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const SVG_CHECK = '<svg class="l2q-dd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 const customSelects = new Map();
@@ -3562,7 +3460,6 @@ function initCustomSelects() {
   enhanceSelect($("compareSurahSel"));
   document.addEventListener("click", () => closeAllDropdowns());
 }
-
 
 // ── Exact 1-to-1 Port of Flutter TimingSystem + QuranTimelineBar ─────────
 const QuranTiming = (() => {
@@ -3828,31 +3725,18 @@ const QuranTiming = (() => {
     return candidate >= 0 ? ayahs[candidate].ayahNumber : null;
   }
 
-  function findActiveLetter(flatLetters, positionMs) {
-    if (!flatLetters || !flatLetters.length) return null;
-    let lo = 0, hi = flatLetters.length - 1, candidate = -1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (flatLetters[mid].startMs <= positionMs) { candidate = mid; lo = mid + 1; }
-      else hi = mid - 1;
-    }
-    if (candidate < 0) return null;
-    const l = flatLetters[candidate];
-    return positionMs <= l.endMs + 180 ? l : null;
-  }
-
   const STANDALONE_SMALL = new Set(["\u0670", "\u06E5", "\u06E6", "\u06E7", "\u06E8", "\u0654"]);
   const isLetterChar = (ch) => /\p{Lo}/u.test(ch) || STANDALONE_SMALL.has(ch);
 
-  function letterOffsets(word, isQpc = true) {
+  function letterOffsets(word) {
     const out = [];
     for (let i = 0; i < word.length; i++) {
       const ch = word[i];
       if (!isLetterChar(ch)) continue;
-      if (isQpc && ch === "\u0654" && i > 0 && word[i - 1] === "\u064a") continue;
+      if (ch === "\u0654" && i > 0 && word[i - 1] === "\u064a") continue;
       out.push(i);
-      if (isQpc && ch === "\u0623" && word[i + 1] === "\u0653") out.push(i);
-      if (isQpc && word === "لِيَسُـُٔواْ" && ch === "س") out.push(i);
+      if (ch === "\u0623" && word[i + 1] === "\u0653") out.push(i);
+      if (word === "لِيَسُـُٔواْ" && ch === "س") out.push(i);
     }
     return out;
   }
@@ -3884,29 +3768,6 @@ const QuranTiming = (() => {
     return { firstIndex, lastIndex, startMs: l.startMs, endMs: l.endMs };
   }
 
-  function computeLetterProgress(data, w, posMs, letterBounds = null) {
-    if (!data || !data.flatLetters.length || !w) return null;
-    const total = data.maxLetterPerOcc.get(packWordOccKey(w.ayah, w.position, w.occurrence))
-      || data.maxLetterPerWord.get(packWordKey(w.ayah, w.position))
-      || 0;
-    if (total <= 0) return null;
-    const g = findActiveLetterGroup(data.flatLetters, w.ayah, w.position, w.occurrence, posMs);
-    if (!g) return null;
-    const span = g.endMs - g.startMs;
-    const withinGroup = span > 15 ? Math.max(0, Math.min(1, (posMs - g.startMs) / span)) : 1.0;
-    const firstIdx = Math.max(1, Math.min(total, g.firstIndex));
-    const lastIdx = Math.max(firstIdx, Math.min(total, g.lastIndex));
-    let startFrac, endFrac;
-    if (Array.isArray(letterBounds) && letterBounds.length === total + 1) {
-      startFrac = letterBounds[firstIdx - 1];
-      endFrac = letterBounds[lastIdx];
-    } else {
-      startFrac = (firstIdx - 1) / total;
-      endFrac = lastIdx / total;
-    }
-    return Math.max(0, Math.min(1, startFrac + (endFrac - startFrac) * withinGroup));
-  }
-
   async function fetchJsonSafe(url) {
     try {
       const res = await fetch(url);
@@ -3917,8 +3778,7 @@ const QuranTiming = (() => {
 
   async function fetchSurahTextMap(surahNum) {
     if (textCache.has(surahNum)) return textCache.get(surahNum);
-    const apiBase = isHostedEdgeOrigin() ? "" : CANONICAL_API_BASE;
-    const json = await fetchJsonSafe(`${apiBase}/api/v1/text/${surahNum}.json`);
+    const json = await fetchJsonSafe(`${API_BASE}/api/v1/text/${surahNum}.json`);
     const map = parseMp3QuranAyahs(json?.data?.ayahs);
     if (map.size > 0) {
       if (textCache.size >= 8) textCache.delete(textCache.keys().next().value);
@@ -3927,24 +3787,17 @@ const QuranTiming = (() => {
     return map;
   }
 
-  function hasReciterTiming(rec, surahNum = null) {
-    if (!rec) return false;
-    const avail = Array.isArray(rec.timing_available_surahs) ? rec.timing_available_surahs : [];
-    if (avail.length === 0) return false;
-    if (surahNum != null) {
-      return avail.includes(surahNum | 0);
-    }
-    return true;
+  function hasReciterTiming(rec, surahNum) {
+    return Boolean(rec?.timing_available_surahs?.includes(surahNum));
   }
 
   function fetchSurahTiming(rec, surahNum) {
-    if (!hasReciterTiming(rec, surahNum) || !surahNum) return Promise.resolve(null);
+    if (!hasReciterTiming(rec, surahNum)) return Promise.resolve(null);
     const slug = getReciterSlug(rec);
     const key = `${slug}:${surahNum}`;
     if (memCache.has(key)) return Promise.resolve(memCache.get(key));
     if (inFlight.has(key)) return inFlight.get(key);
-    const apiBase = isHostedEdgeOrigin() ? "" : CANONICAL_API_BASE;
-    const timingUrl = `${apiBase}/timing/${encodeURIComponent(slug)}/${padSurah(surahNum)}`;
+    const timingUrl = `${API_BASE}/timing/${encodeURIComponent(slug)}/${padSurah(surahNum)}`;
     const promise = (async () => {
       const [timingJson, textMap] = await Promise.all([
         fetchJsonSafe(timingUrl),
@@ -3964,9 +3817,8 @@ const QuranTiming = (() => {
   }
 
   return {
-    toArabicDigits, normalizeForUthmanicFont, parseMp3QuranAyahs,
-    parseUnifiedTiming, hasReciterTiming, findActiveWord, findLastStartedWord, findActiveAyah,
-    findActiveLetter, findActiveLetterGroup, letterOffsets, computeLetterProgress, fetchSurahTiming,
+    toArabicDigits, hasReciterTiming, findActiveWord, findLastStartedWord, findActiveAyah,
+    findActiveLetterGroup, letterOffsets, fetchSurahTiming,
   };
 })();
 
@@ -4024,7 +3876,7 @@ const quranTimeline = (() => {
     const fullRect = el.getBoundingClientRect();
     if (!fullRect || fullRect.width <= 0.5) return null;
     entry.boundsMeasured = true;
-    const offsets = QuranTiming.letterOffsets(text, true);
+    const offsets = QuranTiming.letterOffsets(text);
     if (offsets.length !== expectedLetters) return null;
     const bounds = new Array(expectedLetters + 1).fill(0);
     const range = document.createRange();
@@ -4331,6 +4183,7 @@ const quranTimeline = (() => {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
   }
   function clear() {
+    loadToken++; // drop any timing file still downloading for the previous track
     stopLoop();
     data = null; trackKey = ""; ayahByNumber = new Map(); ayahChunkCache.clear();
     cachedWord = null; cachedLetterGroup = null; lastPaintedProgress = -1;
@@ -4341,7 +4194,8 @@ const quranTimeline = (() => {
   }
   async function syncTrack(rec, surahNum) {
     updateVisibility();
-    if (!surahNum || !QuranTiming.hasReciterTiming(rec, surahNum)) { clear(); return; }
+    // A closed strip downloads no text or timing; opening it calls this again.
+    if (!state.ayahStripOpen || !QuranTiming.hasReciterTiming(rec, surahNum)) { clear(); return; }
     const nextKey = `${getReciterSlug(rec)}:${surahNum}`;
     if (nextKey === trackKey && data) {
       if (!player.audio.paused && state.ayahStripOpen) startLoop();
@@ -4366,6 +4220,7 @@ const quranTimeline = (() => {
       if (stage) stage.innerHTML = "";
       $("ayahStrip")?.classList.add("is-hidden");
       $("timingToggleBtn")?.classList.add("is-hidden");
+      document.body.classList.remove("has-ayah-strip");
       return;
     }
     data = loaded;
@@ -4385,7 +4240,7 @@ const quranTimeline = (() => {
     }
     tick(performance.now());
   }
-  if (typeof document !== "undefined" && document.fonts) {
+  if (document.fonts) {
     document.fonts.ready.then(() => { if (data && state.ayahStripOpen) onResize(); }).catch(() => {});
     if (typeof document.fonts.addEventListener === "function") {
       document.fonts.addEventListener("loadingdone", () => { if (data && state.ayahStripOpen) onResize(); });
@@ -4401,7 +4256,7 @@ const quranTimeline = (() => {
     if (!data || !state.ayahStripOpen || !state.playerActive || document.hidden) return;
     tick(performance.now());
   }
-  return { syncTrack, clear, updateVisibility, startLoop, stopLoop, onResize, onSeek, tick };
+  return { syncTrack, clear, updateVisibility, startLoop, stopLoop, onResize, onSeek };
 })();
 
 function bindEvents() {
@@ -4500,19 +4355,14 @@ function bindEvents() {
   });
 
   $("resumeBtn").addEventListener("click", () => {
-    try {
-      const saved = state.resumeCandidate || JSON.parse(safeGet("l2q_last") || "null");
-      const rec = saved && getReciterById(saved.recId);
-      if (rec && saved.num) {
-        state.resumeCandidate = null;
-        if ($("resumeBar")) $("resumeBar").style.display = "none";
-        playSurah(rec, saved.num, saved.time || 0);
-      }
-    } catch (_) {}
-  });
-  $("resumeDismissBtn")?.addEventListener("click", () => {
+    const { recId, num, time } = state.resumeCandidate;
     state.resumeCandidate = null;
-    if ($("resumeBar")) $("resumeBar").style.display = "none";
+    renderResumeBar();
+    playSurah(getReciterById(recId), num, Number(time) || 0);
+  });
+  $("resumeDismissBtn").addEventListener("click", () => {
+    state.resumeCandidate = null;
+    renderResumeBar();
   });
 
   // Main player controls
@@ -4551,18 +4401,7 @@ function bindEvents() {
     else renderPlayerUI();
   }
 
-  playBtn.addEventListener("click", () => {
-    if (!state.playingReciter && state.catalog?.reciters?.length) {
-      const rec = getReciterById(state.catalog.default_reciter_id) || state.catalog.reciters[0];
-      playSurah(rec, state.catalog.default_surah || getAvailableSurahs(rec)[0]);
-      return;
-    }
-    if (state.playingReciter && state.currentSurah && !player.audio.src) {
-      playSurah(state.playingReciter, state.currentSurah, 0);
-      return;
-    }
-    player.togglePlay().then(renderPlayerUI).catch(() => showToast(t("audioError")));
-  });
+  playBtn.addEventListener("click", togglePlayback);
   $("prevBtn").addEventListener("click", () => stepSurah(-1));
   $("nextBtn").addEventListener("click", () => stepSurah(1));
   {
@@ -4588,13 +4427,6 @@ function bindEvents() {
   }
   $("scrollTopBtn")?.addEventListener("click", () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
-  });
-  window.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      const target = state.view === "reciter" ? $("surahSearch") : $("reciterSearch");
-      if (target) { target.focus(); target.select(); }
-    }
   });
   $("playerCloseBtn")?.addEventListener("click", () => {
     try { player.audio.pause(); } catch (_) {}
@@ -4628,7 +4460,7 @@ function bindEvents() {
   $("abShareBtn")?.addEventListener("click", () => {
     const rec = getReciterById(state.compareReciterId) || state.catalog?.reciters?.[0];
     if (!rec) return;
-    const shareUrl = `${getCanonicalSiteOrigin()}${buildRoutePath("compare", { reciter: rec, surah: state.compareSurah })}`;
+    const shareUrl = `${IS_HOSTED ? location.origin : SITE_ORIGIN}${buildRoutePath("compare", { reciter: rec, surah: state.compareSurah })}`;
     if (navigator.share) {
       const sObj = SURAHS[(state.compareSurah || 1) - 1]; navigator.share({ title: `${state.lang === "ar" ? rec.name_ar : rec.name_en} — ${state.lang === "ar" ? sObj[1] : sObj[2]}`, url: shareUrl }).catch(() => {});
     } else {
@@ -4644,7 +4476,7 @@ function bindEvents() {
   });
   $("shareBtn").addEventListener("click", () => {
     if (!state.playingReciter || !state.currentSurah) return;
-    const shareUrl = `${getCanonicalSiteOrigin()}${buildRoutePath("reciter", { reciter: state.playingReciter, surah: state.currentSurah, includeSurah: true })}`;
+    const shareUrl = `${IS_HOSTED ? location.origin : SITE_ORIGIN}${buildRoutePath("reciter", { reciter: state.playingReciter, surah: state.currentSurah, includeSurah: true })}`;
     copyTextToClipboard(shareUrl).then((ok) => { if (ok) showToast(t("linkCopied")); });
   });
 
@@ -4657,7 +4489,7 @@ function bindEvents() {
   });
 
   let lastWarmedNextKey = "";
-  let lastSavedSec = -1;
+  let lastSavedKey = "";
   let lastTimeStr = "";
   let lastAutoAdvancedTrack = "";
   let lastAutoAdvancedAt = 0;
@@ -4700,8 +4532,11 @@ function bindEvents() {
       seekEl.value = dur > 0 ? String(Math.round((cur / dur) * 1000)) : "0";
       syncSeekFill();
     }
-    if (state.playingReciter && state.currentSurah && curSec > 3 && curSec % 5 === 0 && curSec !== lastSavedSec) {
-      lastSavedSec = curSec;
+    // The automatic intro must not replace the place the visitor stopped at last time.
+    const isTheirChoice = !(state.isIntro && state.resumeCandidate);
+    const saveKey = `${state.currentSurah}:${curSec}`;
+    if (state.playingReciter && isTheirChoice && curSec > 3 && curSec % 5 === 0 && saveKey !== lastSavedKey) {
+      lastSavedKey = saveKey;
       safeSet("l2q_last", JSON.stringify({ recId: state.playingReciter.id, num: state.currentSurah, time: curSec }));
     }
     // Preload next surah into browser HTTP cache during the final 20s while the audio wake lock
@@ -4715,14 +4550,13 @@ function bindEvents() {
         const warmKey = `${slug}:${nextNum}`;
         if (lastWarmedNextKey !== warmKey) {
           lastWarmedNextKey = warmKey;
-          player.preloadNext(getStreamUrl(state.playingReciter, nextNum));
-          if (isHostedEdgeOrigin()) {
-            fetch(`/audio/${slug}/${padSurah(nextNum)}`, { method: "HEAD", redirect: "manual" }).catch(() => {});
-          }
+          player.preloadNext(getDirectStreamUrl(state.playingReciter, nextNum));
         }
       }
     }
   });
+  player.audio.addEventListener("play", () => $("apiLiveAudio").pause());
+  $("apiLiveAudio").addEventListener("play", () => player.audio.pause());
   player.audio.addEventListener("progress", () => { if (!document.hidden) syncSeekFill(); });
   player.audio.addEventListener("loadedmetadata", () => {
     if (!document.hidden) syncSeekFill();
@@ -4760,20 +4594,10 @@ function bindEvents() {
   if ("mediaSession" in navigator) {
     try {
       navigator.mediaSession.setActionHandler("play", () => {
-        if (player.audio.paused) {
-          player.togglePlay().then(() => {
-            syncMediaSession(state.playingReciter, state.currentSurah, true);
-            if (!document.hidden) renderPlayerUI();
-          }).catch(() => {});
-        }
+        if (player.audio.paused) togglePlayback();
       });
       navigator.mediaSession.setActionHandler("pause", () => {
-        if (!player.audio.paused) {
-          player.togglePlay().then(() => {
-            syncMediaSession(state.playingReciter, state.currentSurah, false);
-            if (!document.hidden) renderPlayerUI();
-          }).catch(() => {});
-        }
+        if (!player.audio.paused) togglePlayback();
       });
       navigator.mediaSession.setActionHandler("previoustrack", () => stepSurah(-1, { replaceHistory: true }));
       navigator.mediaSession.setActionHandler("nexttrack", () => stepSurah(1, { replaceHistory: true }));
@@ -4825,45 +4649,27 @@ function bindEvents() {
         || recs.find((r) => r.original_base_url);
       if (!rec) return false;
       const surah = 1;
-      const restUrl = getStreamUrl(rec, surah);
-      const fallbackUrl = getFallbackAudioUrl(rec, surah, false);
+      const restUrl = getDirectStreamUrl(rec, surah);
       const origUrl = getOriginalUrl(rec, surah);
-      if (!restUrl || !origUrl) return false;
       if (player.abUrls.restored === restUrl && player.abUrls.original === origUrl && !player.abError.restored) {
         return true;
       }
-      player.loadAB(restUrl, origUrl, fallbackUrl);
+      player.loadAB(restUrl, origUrl, getFallbackStreamUrl(rec, surah));
       return true;
     };
 
     if (playEl && origEl && pureEl) {
-      playEl.addEventListener("click", async () => {
+      const playSample = async (mode) => {
         if (!ensureHeroSampleLoaded()) return;
-        try { if (!player.audio.paused) player.audio.pause(); } catch (_) {}
+        player.audio.pause();
         heroSampleActive = true;
-        try { await player.toggleABPlay(); } catch (_) {}
+        if (mode) player.switchABMode(mode);
+        if (!mode || !player.abActive || player.abAudio.paused) await player.toggleABPlay().catch(() => {});
         syncHeroSampleUI();
-      });
-      origEl.addEventListener("click", async () => {
-        if (!ensureHeroSampleLoaded()) return;
-        try { if (!player.audio.paused) player.audio.pause(); } catch (_) {}
-        heroSampleActive = true;
-        player.switchABMode("original");
-        if (!player.abActive || player.abAudio.paused) {
-          try { await player.toggleABPlay(); } catch (_) {}
-        }
-        syncHeroSampleUI();
-      });
-      pureEl.addEventListener("click", async () => {
-        if (!ensureHeroSampleLoaded()) return;
-        try { if (!player.audio.paused) player.audio.pause(); } catch (_) {}
-        heroSampleActive = true;
-        player.switchABMode("restored");
-        if (!player.abActive || player.abAudio.paused) {
-          try { await player.toggleABPlay(); } catch (_) {}
-        }
-        syncHeroSampleUI();
-      });
+      };
+      playEl.addEventListener("click", () => playSample());
+      origEl.addEventListener("click", () => playSample("original"));
+      pureEl.addEventListener("click", () => playSample("restored"));
       player.audio.addEventListener("play", () => {
         if (heroSampleActive) {
           heroSampleActive = false;
@@ -4872,7 +4678,7 @@ function bindEvents() {
       });
       const prevABStateCb = player.onABStateChange;
       player.onABStateChange = () => {
-        if (typeof prevABStateCb === "function") prevABStateCb();
+        prevABStateCb();
         syncHeroSampleUI();
       };
       syncHeroSampleUI();
@@ -4881,20 +4687,8 @@ function bindEvents() {
 
   player.onABTimeUpdate = (cur, dur) => updateCompareProgressUI(cur, dur);
 
-  $("compareReciterSel").addEventListener("change", (e) => {
-    const wasPlaying = player.abActive && !player.abAudio.paused;
-    state.compareReciterId = e.target.value;
-    if (typeof renderCompare === "function") renderCompare();
-    syncUrl(buildRoutePath("compare"), { replace: true });
-    if (wasPlaying) player.toggleABPlay().catch(() => {});
-  });
-  $("compareSurahSel").addEventListener("change", (e) => {
-    const wasPlaying = player.abActive && !player.abAudio.paused;
-    state.compareSurah = Number(e.target.value);
-    if (typeof renderCompare === "function") renderCompare();
-    syncUrl(buildRoutePath("compare"), { replace: true });
-    if (wasPlaying) player.toggleABPlay().catch(() => {});
-  });
+  $("compareReciterSel").addEventListener("change", (e) => selectCompareTrack(e.target.value));
+  $("compareSurahSel").addEventListener("change", (e) => selectCompareTrack(state.compareReciterId, Number(e.target.value)));
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopABVisualizer();
@@ -4959,7 +4753,8 @@ function bindEvents() {
   $("timingToggleBtn")?.addEventListener("click", () => {
     state.ayahStripOpen = !state.ayahStripOpen;
     safeSet("l2q_ayah_strip", state.ayahStripOpen ? "1" : "0");
-    quranTimeline.updateVisibility();
+    if (state.ayahStripOpen) quranTimeline.syncTrack(state.playingReciter, state.currentSurah);
+    else quranTimeline.updateVisibility();
   });
   $("abVisToggle")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-vis]");
@@ -4987,14 +4782,12 @@ function bindEvents() {
   // Hold-to-Hear-Original tactile peek (mouse + touch)
   const peekBtn = $("abPeekBtn");
   if (peekBtn) {
-    let peekPriorMode = "restored";
     let isPeeking = false;
     const startPeek = (e) => {
       if (peekBtn.disabled || !player.abUrls.original) return;
       e.preventDefault();
       if (isPeeking) return;
       isPeeking = true;
-      peekPriorMode = player.abMode;
       peekBtn.classList.add("is-peeking");
       player.switchABMode("original");
       startABVisualizer();
@@ -5003,7 +4796,7 @@ function bindEvents() {
       if (!isPeeking) return;
       isPeeking = false;
       peekBtn.classList.remove("is-peeking");
-      player.switchABMode(peekPriorMode === "original" ? "restored" : peekPriorMode);
+      player.switchABMode("restored");
       startABVisualizer();
     };
     peekBtn.addEventListener("pointerdown", startPeek);
@@ -5141,38 +4934,26 @@ function bindEvents() {
 
   // Browser Back/Forward support driven directly by URL path
   window.addEventListener("popstate", () => {
-    if (state.catalog) {
-      applyRouteFromLocation({ fromPopState: true });
-    } else {
-      showView("home", { fromPopState: true, skipHistory: true });
-    }
+    if (state.catalog) applyRouteFromLocation({ fromPopState: true });
   });
 
-  // Developer API Page controls (2026 Pro Workbench)
+  // Developer API page
+  const copyWithToast = (text) => copyTextToClipboard(text).then((ok) => { if (ok) showToast(t("copied")); });
   $("view-api")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-api-ep]");
     if (!btn) return;
     state.apiEndpoint = btn.dataset.apiEp;
     syncUrl(buildRoutePath("api", { endpoint: state.apiEndpoint }), { replace: true });
-    ensureApiModule().then(() => { if (typeof renderApi === "function") renderApi(); });
+    renderApi();
   });
   const closeAiMenu = () => {
     $("aiMenu")?.classList.remove("is-open");
     $("aiMenuToggle")?.setAttribute("aria-expanded", "false");
   };
-  $("copyBaseBtn")?.addEventListener("click", () => {
-    copyTextToClipboard(CANONICAL_API_BASE).then((ok) => { if (ok) showToast(t("copied")); });
-  });
-  $("apiCopyUrlBtn")?.addEventListener("click", () => {
-    copyTextToClipboard($("apiInspUrl")?.textContent || "").then((ok) => { if (ok) showToast(t("copied")); });
-  });
-  $("apiCopyConsoleBtn")?.addEventListener("click", () => {
-    const pre = $("apiConsolePre");
-    copyTextToClipboard(pre?.dataset.raw || pre?.textContent || "").then((ok) => { if (ok) showToast(t("copied")); });
-  });
-  $("copyAiPromptBtn")?.addEventListener("click", () => {
-    ensureApiModule().then(() => { if (typeof buildApiAiPrompt === "function") copyTextToClipboard(buildApiAiPrompt("full")).then((ok) => { if (ok) showToast(t("copied")); }); });
-  });
+  $("copyBaseBtn")?.addEventListener("click", () => copyWithToast(CANONICAL_API_BASE));
+  $("apiCopyUrlBtn")?.addEventListener("click", () => copyWithToast($("apiInspUrl").textContent));
+  $("apiCopyConsoleBtn")?.addEventListener("click", () => copyWithToast($("apiConsolePre").dataset.raw));
+  $("copyAiPromptBtn")?.addEventListener("click", () => copyWithToast(buildApiAiPrompt("full")));
   $("aiMenuToggle")?.addEventListener("click", (e) => {
     e.stopPropagation();
     const open = $("aiMenu")?.classList.toggle("is-open");
@@ -5185,46 +4966,40 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       const act = btn.dataset.aiAction;
       closeAiMenu();
-      if (act === "copy-full" || act === "copy-audio" || act === "copy-timing") {
-        const sc = act.replace("copy-", "");
-        ensureApiModule().then(() => { if (typeof buildApiAiPrompt === "function") copyTextToClipboard(buildApiAiPrompt(sc)).then((ok) => { if (ok) showToast(t("copied")); }); });
-      }
-      if (act === "copy-llms") copyTextToClipboard(`${CANONICAL_API_BASE}/llms.txt`).then((ok) => { if (ok) showToast(t("copied")); });
       if (act === "preview") {
-        ensureApiModule().then(() => { if ($("apiModalPre") && typeof buildApiAiPrompt === "function") $("apiModalPre").textContent = buildApiAiPrompt(state.apiModalScope); });
-        $("apiPromptModal")?.classList.add("is-open");
-      }
+        $("apiModalPre").textContent = buildApiAiPrompt(state.apiModalScope);
+        $("apiPromptModal").classList.add("is-open");
+      } else if (act === "copy-llms") copyWithToast(`${CANONICAL_API_BASE}/llms.txt`);
+      else copyWithToast(buildApiAiPrompt(act.replace("copy-", "")));
     });
   });
   $("apiModalCloseBtn")?.addEventListener("click", () => $("apiPromptModal")?.classList.remove("is-open"));
   $("apiPromptModal")?.addEventListener("click", (e) => { if (e.target === $("apiPromptModal")) $("apiPromptModal").classList.remove("is-open"); });
-  $("apiModalCopyBtn")?.addEventListener("click", () => {
-    ensureApiModule().then(() => { if (typeof buildApiAiPrompt === "function") copyTextToClipboard(buildApiAiPrompt(state.apiModalScope)).then((ok) => { if (ok) showToast(t("copied")); }); });
-  });
+  $("apiModalCopyBtn")?.addEventListener("click", () => copyWithToast(buildApiAiPrompt(state.apiModalScope)));
   document.querySelectorAll("[data-mscope]").forEach((b) => b.addEventListener("click", () => {
     state.apiModalScope = b.dataset.mscope;
     document.querySelectorAll("[data-mscope]").forEach((x) => x.classList.toggle("is-active", x === b));
-    ensureApiModule().then(() => { if ($("apiModalPre") && typeof buildApiAiPrompt === "function") $("apiModalPre").textContent = buildApiAiPrompt(state.apiModalScope); });
+    $("apiModalPre").textContent = buildApiAiPrompt(state.apiModalScope);
   }));
-  $("apiSendBtn")?.addEventListener("click", () => ensureApiModule().then(() => { if (typeof runApiLiveRequest === "function") runApiLiveRequest(); }));
+  $("apiSendBtn")?.addEventListener("click", runApiLiveRequest);
   document.querySelectorAll(".api-c-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       state.apiConsoleTab = tab.dataset.ctab || "response";
       document.querySelectorAll(".api-c-tab").forEach((x) => x.classList.toggle("is-active", x === tab));
-      if (typeof renderApi === "function") renderApi(true);
+      renderApi(true);
     });
   });
   document.querySelectorAll("[data-rmode]").forEach((b) => {
     b.addEventListener("click", () => {
       state.apiRespMode = b.dataset.rmode || "body";
       document.querySelectorAll("[data-rmode]").forEach((x) => x.classList.toggle("is-active", x === b));
-      if (typeof renderApi === "function") renderApi(true);
+      renderApi(true);
     });
   });
   document.addEventListener("keydown", (e) => {
     if (state.view === "api" && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
-      ensureApiModule().then(() => runApiLiveRequest());
+      runApiLiveRequest();
     }
     if (e.key === "Escape") {
       closeAiMenu();
@@ -5234,18 +5009,25 @@ function bindEvents() {
 
   // Standard audio player keyboard shortcuts
   document.addEventListener("keydown", (e) => {
-    const tag = (e.target && e.target.tagName) || "";
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) {
+    if (e.defaultPrevented) return; // the focused control already handled this key
+    const isSearchCombo = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
+    const typing = e.target.matches?.("input:not([type=range]), textarea, select, audio");
+    if (isSearchCombo || (e.key === "/" && !typing)) {
+      const search = { home: $("reciterSearch"), reciter: $("surahSearch") }[state.view];
+      if (!search) return;
+      e.preventDefault();
+      search.focus();
+      search.select();
+      return;
+    }
+    if (typing) {
       if (e.key === "Escape") e.target.blur();
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "/") {
-      e.preventDefault();
-      const target = state.view === "reciter" ? $("surahSearch") : $("reciterSearch");
-      if (target) { target.focus(); target.select(); }
-      return;
-    }
+    if (e.key.startsWith("Arrow") && e.target.type === "range") return;
+    // A button reached with the Tab key is pressed by Space, as everywhere else on the web.
+    if (e.code === "Space" && e.target.matches?.("button:focus-visible")) return;
     if (e.code === "Space" || e.key === "k" || e.key === "K") {
       e.preventDefault();
       if (state.view === "compare") $("abPlayBtn").click();
@@ -5285,134 +5067,65 @@ function bindEvents() {
   });
 }
 
-function readCachedCatalogSync() {
-  try {
-    const raw = safeGet("l2q_catalog_cache");
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.reciters) && parsed.reciters.length) {
-        return parsed;
-      }
-    }
-  } catch (_) {}
-  return null;
-}
+const isCatalog = (c) => Array.isArray(c?.reciters) && c.reciters.length > 0;
 
 async function fetchLiveCatalog() {
-  const catalogUrl = isHostedEdgeOrigin() ? "/api/v1/catalog.json" : `${CANONICAL_API_BASE}/api/v1/catalog.json`;
   try {
-    const res = await fetch(catalogUrl);
-    if (res.ok) {
-      const live = await res.json();
-      if (live && Array.isArray(live.reciters) && live.reciters.length) {
-        try { safeSet("l2q_catalog_cache", JSON.stringify(live)); } catch (_) {}
-        return live;
-      }
-    }
-  } catch (_) {}
-  return null;
+    const res = await fetch(`${API_BASE}/api/v1/catalog.json`);
+    const live = res.ok ? await res.json() : null;
+    if (!isCatalog(live)) return null;
+    safeSet("l2q_catalog_cache", JSON.stringify(live));
+    return live;
+  } catch (_) { return null; }
 }
 
 function hydrateFromCatalog(catalog) {
-  if (catalog && Array.isArray(catalog.reciters)) {
-    for (const r of catalog.reciters) {
-      if (r && r.name_en) r.name_en = normalizeDisplayNameEn(r.name_en);
-    }
-  }
   state.catalog = catalog;
-  const defRec = getReciterById(catalog.default_reciter_id) || catalog.reciters[0];
-  if (!state.compareReciterId || !getReciterById(state.compareReciterId)) {
-    state.compareReciterId = defRec.id;
-  }
-  if (!state.apiReciterId || !getReciterById(state.apiReciterId)) {
-    state.apiReciterId = defRec.id;
-  }
-  if (catalog.default_surah && !state.compareSurah) {
-    state.compareSurah = catalog.default_surah;
-  }
+  state.compareReciterId = catalog.reciters[0].id;
+  state.resumeCandidate = safeGetJson("l2q_last");
   applyLang();
 
-  // Support clean SPA paths (/reciter, /reciter/surah, /compare/..., /api/...) + legacy query links
-  const handledDeepRoute = applyRouteFromLocation({ isInitial: true });
-  if (!handledDeepRoute) {
-    try {
-      const prevSaved = JSON.parse(safeGet("l2q_last") || "null");
-      if (prevSaved && prevSaved.recId && prevSaved.num) {
-        state.resumeCandidate = prevSaved;
-      }
-    } catch (_) {}
-    renderResumeBar();
-    if (!state.didAutoStart) {
-      state.didAutoStart = true;
-      const introRec = getReciterById("islam-sobhi") || getReciterById("islam-sobhi-murattal-hafs") || defRec;
-      if (introRec) {
-        const introAvail = getAvailableSurahs(introRec);
-        const introSurah = introAvail.includes(20) ? 20 : introAvail[0];
-        playSurah(introRec, introSurah, 0, { autoplay: true });
-      }
-    }
-  }
+  // Clean SPA paths (/reciter, /reciter/surah, /compare/..., /api/...) and legacy query links
+  if (applyRouteFromLocation()) return;
+  const introRec = getReciterById("islam-sobhi") || catalog.reciters[0];
+  playSurah(introRec, pickSurah(introRec, 20), 0, { autoplay: true });
+}
+
+function refreshCatalog(fresh) {
+  if (!fresh || (fresh.version === state.catalog.version && fresh.updated === state.catalog.updated)) return;
+  state.catalog = fresh;
+  const latest = (rec) => (rec ? getReciterById(rec.id) || rec : null);
+  state.viewedReciter = latest(state.viewedReciter);
+  state.playingReciter = latest(state.playingReciter);
+  if (state.playerActive) quranTimeline.syncTrack(state.playingReciter, state.currentSurah);
+  applyLang();
 }
 
 async function init() {
-  // Kick off live catalog fetch immediately on millisecond 0 (reuses <link rel="preload">)
-  const liveCatalogPromise = fetchLiveCatalog();
-
-  if (location.hash === "#/" || location.hash === "#") {
-    try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
-  }
+  // Start the live catalog request at once (it reuses the <link rel="preload">)
+  const liveCatalog = fetchLiveCatalog();
   applyTheme();
   preActivateInitialView();
   initCustomSelects();
   bindEvents();
+  if (IS_HOSTED) navigator.serviceWorker?.register("/sw.js", { updateViaCache: "all" }).catch(() => {});
 
-  if ("serviceWorker" in navigator && (location.hostname === "listen2quran.app" || location.hostname === "listen2quraan.pages.dev")) {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  const cached = safeGetJson("l2q_catalog_cache");
+  if (isCatalog(cached)) {
+    state.catalog = cached;
+    // Returning visitor: paint at once from the cached catalog and refresh it quietly, unless the
+    // link points to something newer than the cache.
+    if (!parseLocationRoute().unknown) {
+      hydrateFromCatalog(cached);
+      refreshCatalog(await liveCatalog);
+      return;
+    }
+    state.catalog = null;
   }
-
-  const cached = readCachedCatalogSync();
-  if (cached) {
-    // Returning visitor: 0 ms instant paint from cached catalog, quiet background refresh
-    hydrateFromCatalog(cached);
-    liveCatalogPromise.then((fresh) => {
-      if (!fresh) return;
-      if (Array.isArray(fresh.reciters)) {
-        for (const r of fresh.reciters) {
-          if (r && r.name_en) r.name_en = normalizeDisplayNameEn(r.name_en);
-        }
-      }
-      const timingSig = (r) => r
-        ? `${r.has_timing ? 1 : 0}:${(r.timing_available_surahs || []).join(",")}`
-        : "";
-      const prevPlayingTiming = timingSig(state.playingReciter);
-      const prevSig = `${state.catalog.version}|${state.catalog.updated || state.catalog.updated_at}|${state.catalog.reciters.length}`;
-      const nextSig = `${fresh.version}|${fresh.updated || fresh.updated_at}|${fresh.reciters.length}`;
-      state.catalog = fresh;
-      if (state.viewedReciter) {
-        state.viewedReciter = getReciterById(state.viewedReciter.id) || state.viewedReciter;
-      }
-      if (state.playingReciter) {
-        state.playingReciter = getReciterById(state.playingReciter.id) || state.playingReciter;
-      }
-      const nextPlayingTiming = timingSig(state.playingReciter);
-      if (prevSig !== nextSig || prevPlayingTiming !== nextPlayingTiming) {
-        if (state.playingReciter && state.playerActive && state.currentSurah) {
-          quranTimeline.syncTrack(state.playingReciter, state.currentSurah);
-        }
-        applyLang();
-      }
-    });
-    return;
-  }
-
-  // First-time cold start: render shell UI immediately (0 ms) while live catalog finishes loading
   applyLang();
-  const fresh = await liveCatalogPromise;
-  if (fresh) {
-    hydrateFromCatalog(fresh);
-  } else if ($("reciterGrid")) {
-    $("reciterGrid").innerHTML = `<div class="empty-state">${state.lang === "ar" ? "تعذر تحميل قائمة القراء. تحقق من الاتصال ثم أعد المحاولة." : "Unable to load catalog. Check your connection and reload."}</div>`;
-  }
+  const catalog = (await liveCatalog) || (isCatalog(cached) ? cached : null);
+  if (catalog) hydrateFromCatalog(catalog);
+  else $("reciterGrid").innerHTML = `<div class="empty-state">${state.lang === "ar" ? "تعذر تحميل قائمة القراء. تحقق من الاتصال ثم أعد المحاولة." : "Unable to load catalog. Check your connection and reload."}</div>`;
 }
 
 init();

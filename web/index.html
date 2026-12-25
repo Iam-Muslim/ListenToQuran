@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Listen2Quran — Pure 48 kHz Restored Quran Recitations</title>
-  <meta name="description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — plus a free keyless Audio &amp; Letter/Word Timing Sync API " />
+  <meta name="description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — plus a free keyless Audio &amp; Letter/Word Timing Sync API" />
   <meta property="og:title" content="Listen2Quran - Listen to the Great Quran" />
   <meta property="og:description" content="Pure 48 kHz Quran recitations with zero noise and zero effects — free Audio &amp; Letter/Word Timing API." />
   <meta property="og:type" content="website" />
@@ -20,21 +20,20 @@
   <meta id="themeColorMeta" name="theme-color" content="#f6f4ef" />
   <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "WebApplication", "name": "Listen2Quran", "alternateName": "استمع للقرآن العظيم", "url": "https://listen2quran.app/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Web", "inLanguage": ["en", "ar"], "isAccessibleForFree": true, "description": "Listen to noise-free, SAWT V6.2 Pro 48 kHz restored Quranic recitations with live A/B comparison and a free keyless developer API.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}, {"@type": "Dataset", "name": "Listen2Quran Restored 48 kHz Quran Audio Catalog", "description": "Pure 48 kHz mono Quranic recitations (lossless FLAC & fast-start FDK-AAC M4A) with a free keyless Audio and Letter/Word Timing Sync REST API.", "url": "https://listen2quraan.pages.dev/api/v1/catalog.json", "sameAs": "https://huggingface.co/datasets/TheGreatQuran/Listen2Quran", "isAccessibleForFree": true}]}</script>
   <script>(function(){try{var s=localStorage.getItem("l2q_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(_){}})();</script>
-  <link rel="icon" type="image/png" href="/assets/favicon.png?v=71" />
-  <link rel="apple-touch-icon" href="/assets/logo.png?v=71" />
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=befab633" />
+  <link rel="apple-touch-icon" href="/assets/logo.png?v=4ba6ff78" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preload" href="/api/v1/catalog.json" as="fetch" crossorigin />
-  <link rel="preconnect" href="https://huggingface.co" crossorigin />
-  <link rel="preconnect" href="https://us.aws.cdn.hf.co" crossorigin />
-  <link rel="preconnect" href="https://cas-bridge.xethub.hf.co" crossorigin />
+  <link rel="preconnect" href="https://huggingface.co" />
+  <link rel="preconnect" href="https://us.aws.cdn.hf.co" />
   <link rel="dns-prefetch" href="https://cdn.mp3quran.net" />
   <link rel="dns-prefetch" href="https://download.quranicaudio.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" media="print" onload="this.media='all'" />
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" /></noscript>
-  <style>:root { --hero-bg: url("/assets/hero-banner.webp?v=71"); --feature-bg: url("/assets/feature-banner.webp?v=71"); }</style>
-  <link rel="stylesheet" href="/css/style.css?v=107" />
+  <style>:root { --hero-bg: url("/assets/hero-banner.webp?v=58016043"); --feature-bg: url("/assets/feature-banner.webp?v=43f27ab9"); }</style>
+  <link rel="stylesheet" href="/css/style.css?v=80edfb18" />
 </head>
 <body>
 
@@ -42,7 +41,7 @@
     <div class="wrap topbar-inner">
       <button id="brandBtn" type="button" class="brand">
         <span class="brand-logo">
-          <img src="/assets/logo.png?v=71" alt="Listen2Quran" class="brand-logo-img" width="34" height="34" />
+          <img src="/assets/logo.png?v=4ba6ff78" alt="Listen2Quran" class="brand-logo-img" width="34" height="34" />
         </span>
         <span class="brand-title" data-i18n="brand">Listen2Quran</span>
       </button>
@@ -249,11 +248,10 @@
           <div class="ab-wave-deck">
             <div id="abStage" class="ab-stage" role="application" tabindex="0" aria-label="Interactive real audio waveform — drag to scrub or click to play">
               <canvas id="abCanvas" class="ab-canvas"></canvas>
-              <div id="abWaveBadge" class="ab-wave-badge" aria-live="polite"></div>
               <div id="abCenterTime" class="ab-center-time" dir="ltr" aria-hidden="true"><span id="abPillLeft" class="ab-pill-side">Denoised</span><span class="ab-pill-sep">·</span><span id="abPillClock">0:00</span><span class="ab-pill-sep">·</span><span id="abPillRight" class="ab-pill-side">Original</span></div>
             </div>
 
-            <div id="abScrubber" class="ab-overview-wrap" role="slider" tabindex="0" aria-label="Surah timeline overview" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="abScrubber" class="ab-overview-wrap">
               <canvas id="abOverviewCanvas" class="ab-overview-canvas"></canvas>
               <div id="abHoverLine" class="ab-hover-line" aria-hidden="true">
                 <span id="abHoverTime" class="ab-hover-time">0:00</span>
@@ -444,7 +442,7 @@
     <div class="wrap footer-inner">
       <div class="footer-row">
         <div class="footer-brand">
-          <span class="brand-logo"><img src="/assets/logo.png?v=71" alt="Listen2Quran" class="brand-logo-img" width="24" height="24" /></span>
+          <span class="brand-logo"><img src="/assets/logo.png?v=4ba6ff78" alt="Listen2Quran" class="brand-logo-img" width="24" height="24" /></span>
           <span data-i18n="brand">Listen2Quran</span>
         </div>
         <nav class="footer-links" aria-label="Footer">
@@ -504,6 +502,6 @@
       <p>Free keyless Audio API: <a href="https://listen2quraan.pages.dev/api/v1/catalog.json">/api/v1/catalog.json</a></p>
     </section>
   </noscript>
-  <script defer src="/js/app.js?v=123"></script>
+  <script defer src="/js/app.js?v=62484972"></script>
 </body>
 </html>

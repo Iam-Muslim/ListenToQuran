@@ -4,7 +4,7 @@
 
 Base URL: https://listen2quraan.pages.dev
 Website: https://listen2quran.app
-Interactive Docs: https://listen2quraan.pages.dev/docs.html
+Interactive Docs: https://listen2quraan.pages.dev/docs
 OpenAPI 3.1: https://listen2quraan.pages.dev/openapi.json
 Full Copy-Paste Recipes (JS, Flutter, Python, Caching & Backoff): https://listen2quraan.pages.dev/llms-full.txt
 
@@ -13,6 +13,7 @@ Full Copy-Paste Recipes (JS, Flutter, Python, Caching & Backoff): https://listen
 - **No Query Parameters:** `/api/v1/*.json` are static CDN files — do NOT pass `?lang=`, `?q=`, `?country=`, or `?surah=`. Fetch `/api/v1/catalog.json` once (~5 KB Brotli), cache locally, and filter/search in memory.
 - **3-Digit Zero-Padding on `/audio/*` and `/timing/*`:** Always pass `001`–`114` (e.g. `/audio/yasser-al-dosari/001` and `/timing/yasser-al-dosari/001`, NOT `/1`). `/api/v1/text/{surah}.json` uses unpadded `1`–`114`.
 - **Direct Static Timing & Audio Redirects:** `/timing/*` serves static JSON directly (`HTTP 200`, Brotli-compressed, CORS `*`, zero redirects) from Cloudflare's edge CDN. `/audio/*` returns HTTP `302` redirects to the audio CDN (handled automatically by `fetch`, `just_audio`, `ExoPlayer`, `AVPlayer`, `Dio`, and `requests`; use `curl -L` in CLI).
+- **Recover From the 1-Hour Link Limit:** The `/audio/*` URL never expires, but the CDN link it redirects to stops working (HTTP `403`) 1 hour after it was issued. A surah longer than that, or one left paused, can therefore stop partway in players that keep using the redirected link. On a playback error partway, load the same `/audio/*` URL again and continue from the same second. Never store or cache the redirected link.
 - **Check Availability Locally:** Check `reciter.stream_available_surahs` (`.m4a`), `reciter.available_surahs` (`.flac`), and `reciter.has_timing` / `reciter.timing_available_surahs` before requesting. Missing files return standard HTTP `404`.
 - **Cache Updates:** Poll `GET /api/v1/health.json` on startup; re-fetch `/api/v1/catalog.json` only when `version` changes.
 

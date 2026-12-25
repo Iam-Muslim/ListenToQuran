@@ -4,7 +4,7 @@ Free, keyless, 100% static CDN platform serving SAWT V6.2 Pro 48 kHz restored Qu
 
 - **Web App:** [https://listen2quran.app](https://listen2quran.app)
 - **Canonical Static API:** [https://listen2quraan.pages.dev/api/v1/catalog.json](https://listen2quraan.pages.dev/api/v1/catalog.json)
-- **Interactive API Docs:** [https://listen2quraan.pages.dev/docs.html](https://listen2quraan.pages.dev/docs.html)
+- **Interactive API Docs:** [https://listen2quraan.pages.dev/docs](https://listen2quraan.pages.dev/docs)
 - **OpenAPI 3.1 Spec:** [https://listen2quraan.pages.dev/openapi.json](https://listen2quraan.pages.dev/openapi.json)
 - **LLM Integration Guides:** [`/llms.txt`](https://listen2quraan.pages.dev/llms.txt) · [`/llms-full.txt`](https://listen2quraan.pages.dev/llms-full.txt)
 - **Raw Audio & Timing Storage:** [Hugging Face — `TheGreatQuran/Listen2Quran`](https://huggingface.co/datasets/TheGreatQuran/Listen2Quran)
@@ -17,7 +17,7 @@ Free, keyless, 100% static CDN platform serving SAWT V6.2 Pro 48 kHz restored Qu
   - Runs daily at `03:17 UTC` (`17 3 * * *`), on manual `workflow_dispatch`, or via `repository_dispatch` (`hf-dataset-updated`).
   - Runs `python3 scripts/build_and_sync.py sync` to scan `Restored-Audios/` on Hugging Face, rebuild `_timings_bundle.zip` if timing files changed, and commit updated `web/api/v1/catalog.json`, `web/api/v1/health.json`, `web/openapi.json`, and `web/sitemap.xml` only when changes exist.
 - **Cloudflare Pages Build (`python3 scripts/build_and_sync.py build`):**
-  - Pure Python stdlib (zero `pip install`). Generates per-reciter SEO HTML pages, `web/api/v1/reciters/<slug>.json`, and extracts static `/timing/<slug>/<001..114>` files from `_timings_bundle.zip`.
+  - Pure Python stdlib (zero `pip install`). Generates one SEO page per reciter (`web/<slug>.html`), `web/api/v1/reciters/<slug>.json`, and extracts static `/timing/<slug>/<001..114>` files from `_timings_bundle.zip`.
 
 ## Local Commands
 
@@ -40,5 +40,5 @@ HF_TOKEN=hf_xxx python3 scripts/sync_timings_to_hf.py
 
 - `web/` — Zero-build Cloudflare Pages web app, static API (`web/api/v1/`), `_redirects`, `_headers`, `llms.txt`, `llms-full.txt`, `docs.html`, and `openapi.json`.
 - `app/` — Cross-platform Flutter app (Android, iOS, Windows, Web). See [`app/README.md`](app/README.md).
-- `scripts/` — Unified CI sync & Pages builder (`build_and_sync.py`), upstream timing syncer (`sync_timings_to_hf.py`), and Kaggle restoration/packaging notebooks (`sawt_v6_kaggle.ipynb`, `flac_refine_and_m4a_kaggle.ipynb`, `quran_timing_kaggle.ipynb`).
+- `scripts/` — Unified CI sync & Pages builder (`build_and_sync.py`), upstream timing syncer (`sync_timings_to_hf.py`), and Kaggle restoration/packaging notebooks (`sawt_v6_kaggle.ipynb`, `m4a_kaggle.ipynb`, `quran_timing_kaggle.ipynb`).
 - `.github/workflows/` — Automated daily & dispatch catalog/timing sync workflow (`sync-static-api.yml`).
